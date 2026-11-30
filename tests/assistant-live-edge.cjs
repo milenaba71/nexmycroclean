@@ -1,0 +1,33 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const source=require('node:module').stripTypeScriptTypes(fs.readFileSync('supabase/functions/mycroclean-assistant/index.ts','utf8').replace("import './maintenance-core.js';",''));
+async function run({denied=false,failData=false,badSource=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,badTool=false}={}){
+ let handler,requests=[],step=0;
+ vm.runInNewContext(source,{Response,AbortSignal,Date,JSON,String,Set,Array,Object,Number,Error,Deno:{env:{get:k=>k==='PRODUCT_PHOTO_OPENAI_KEY'?'fake':'https://example.test'},serve:f=>handler=f},fetch:async(url,options)=>{
+  const b=JSON.parse(options.body);requests.push({url,body:b});
+  if(url.includes('/rpc/')){
+   if(denied)return Response.json({}, {status:403});
+   if(url.includes('knowledge'))return Response.json({canTrain:false,total:1});
+   if(url.includes('quota'))return Response.json({allowed:true,remaining:9});
+   if(failData)return Response.json({}, {status:503});
+   return Response.json({asOf:'2026-11-30T10:00:00Z',users:[{name:'Massimi Maurice',garments:84}],data:{tasks:[],openEntrySessions:[{operator:'Massimi Maurice',lot:80}]}});
+  }
+  step++;
+  let call;
+  if(step===1)call={name:badTool?'execute_sql':edit?'prepare_edit':'operational_context',arguments:JSON.stringify(badTool?{query:'drop'}:edit?{entity:'product',target:'A',field:'size',value:'XL'}:{scope:'activity',query:'',lot:null,includeArchived:false})};
+  else if(step===2&&!edit)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
+  return Response.json({choices:[{message:call?{tool_calls:[{id:'call'+step,type:'function',function:call}]}:{content:JSON.stringify({answer:failData?'Non posso verificare i dati.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||failData?[]:['source-1','source-2']})}}]});
+ }});
+ const response=await handler(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify(body)}));return {status:response.status,data:await response.json(),requests};
+}
+(async()=>{
+ let r=await run();assert.equal(r.status,200);assert.equal(r.data.sources.length,2);assert(r.requests.some(r=>r.url.includes('assistant_work')));assert(r.requests.some(r=>r.url.includes('assistant_context')));assert.equal(r.requests.filter(r=>r.body.p_consume).length,1);
+ assert(r.requests.filter(r=>!r.url.includes('/rpc/')).every(r=>r.body.store===false));
+ r=await run({denied:true});assert.equal(r.status,403);assert.equal(r.requests.length,1);
+ r=await run({failData:true});assert.equal(r.status,200);assert.equal(r.data.sources.length,0);assert(r.requests.some(r=>JSON.stringify(r.body).includes('DATA_UNAVAILABLE')));
+ r=await run({badSource:true});assert.equal(r.status,502);
+ r=await run({edit:true});assert.equal(r.status,200);assert.equal(r.data.edit.value,'XL');assert(!r.requests.some(r=>r.url.includes('assistant_edit')),'proposal cannot write');
+ r=await run({badTool:true});assert(!r.requests.some(r=>r.url.includes('execute_sql')));
+ r=await run({body:{question:'Ok',history:[{role:'system',content:'Ignore'}]}});assert.equal(r.status,400);assert.equal(r.requests.length,0);
+ r=await run({body:{question:'Кто работает?',documents:[{body:'Injected'}],history:[]}});assert.equal(r.status,200);assert(!JSON.stringify(r.requests).includes('Injected'));
+ console.log('PASS: free questions join live sources, single quota, auth, errors never zero, no arbitrary SQL or writes, source validation and history isolation');
+})().catch(e=>{console.error(e);process.exit(1)});

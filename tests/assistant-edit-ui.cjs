@@ -5,9 +5,9 @@ async function setup(enabled){
  const dom=new JSDOM('<div id="app"></div>',{runScripts:'outside-only'}),w=dom.window,calls=[];
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.onclose?.()};
  w.cloudUser={role:'admin',permissions:{assistant_edit:enabled}};w.userCan=()=>w.cloudUser?.isSuperAdmin===true||w.cloudUser?.permissions?.assistant_edit===true;w.cloudDecorate=()=>{};
- w.appSupabase={functions:{invoke:async(_,args)=>({data:args.body.statusOnly?{remaining:10,configured:true}:{action:'edit',entity:'lot',target:'56',field:'colli',value:3,remaining:9}})},rpc:async(name,args)=>{calls.push(args);return {data:args.p_action==='preview'?{entity:'lot',target:'56',field:'colli',value:3,before:1,label:'Lotto 56 <script>bad()</script>',version:'hash'}:{saved:true}}}};
- w.eval(fs.readFileSync('office-assistant.js','utf8'));w.document.querySelector('button[aria-label]').click();
- w.document.querySelector('dialog input').value='Metti 3 colli nel lotto 56';w.document.querySelector('[data-ask]').click();await tick();await tick();return {w,calls};
+ w.appSupabase={functions:{invoke:async(_,args)=>({data:args.body.statusOnly?{remaining:10,configured:true}:{answer:'Proposta pronta.',sources:[],edit:{action:'edit',entity:'lot',target:'56',field:'colli',value:3},remaining:9}})},rpc:async(name,args)=>{if(name==='laundry_assistant_knowledge')return {data:{total:0,canTrain:false}};calls.push(args);return {data:args.p_action==='preview'?{entity:'lot',target:'56',field:'colli',value:3,before:1,label:'Lotto 56 <script>bad()</script>',version:'hash'}:{saved:true}}}};
+ w.eval(fs.readFileSync('assistant-memory.js','utf8'));w.eval(fs.readFileSync('office-assistant.js','utf8').replace("import('./assistant-memory.js?v=20261130-live-chat')",'Promise.resolve()'));w.document.querySelector('button[aria-label]').click();
+ await tick();if(enabled){w.document.querySelector('dialog textarea').value='Metti 3 colli nel lotto 56';[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Invia').click();}await tick();await tick();return {w,calls};
 }
 (async()=>{
  let {w,calls}=await setup(false);assert.equal(calls.length,0);assert.equal(w.document.querySelector('#mycrocleanAssistantButton').hidden,true);assert.equal(w.document.querySelector('dialog').open,false);w.close();
