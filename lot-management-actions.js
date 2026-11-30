@@ -11,6 +11,16 @@
      if(/archiveLot\(|planningDeleteDialog\('delete_lot'/.test(action))cell.insertBefore(b,fold);
     }
    }
+   for(const card of app.querySelectorAll('button[data-floor-lot-id]')){
+    const id=Number(card.dataset.floorLotId),lot=db.lots.find(l=>Number(l.id)===id);
+    let group=card.parentElement;
+    if(!group.classList.contains('floor-lot-with-actions')){
+     group=document.createElement('section');group.className='floor-lot-with-actions';card.before(group);group.append(card);
+    }
+    let archive=group.querySelector('[data-archive-lot]');
+    if(!lot||lot.archived||!userCan('lots_work')){archive?.remove();continue}
+    if(!archive){archive=document.createElement('button');archive.type='button';archive.className='floor-button floor-lot-archive';archive.dataset.archiveLot=String(id);archive.textContent='Archivia';archive.setAttribute('aria-label','Archivia lotto '+lotno(lot));archive.onclick=()=>{if(!userCan('lots_work'))return notify('Non hai il permesso di archiviare i lotti.');if(lotBusy()||washBusy||dryBusy||prodBusy)return notify('Attendi la registrazione in corso.');archiveLot(id)};group.append(archive)}
+   }
    return;
   }
   const anchor=document.body.classList.contains('floor-mode')?document.getElementById('floorLotHeader'):app.querySelector('.heading');if(!anchor)return;

@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const {JSDOM}=require(process.env.JSDOM_PATH);
+const dom=new JSDOM('<main id="app"><div class="floor-lots"><button data-floor-lot-id="50">Apri lotto</button></div></main><dialog id="modal"></dialog>',{runScripts:'outside-only'}),ctx=dom.getInternalVMContext();
+Object.assign(ctx,{current:null,db:{lots:[{id:50,rows:[{code:'A',state:'Uscito'}],events:[]}]},cloudUser:{isSuperAdmin:true},userCan:()=>ctx.cloudUser.isSuperAdmin,lotno:l=>'L.'+l.id,render(){},notify(){},lotBusy:()=>false,washBusy:false,dryBusy:false,prodBusy:false,archiveLot:id=>ctx.opened=id});
+vm.runInContext(fs.readFileSync('lot-management-actions.js','utf8'),ctx);
+const card=dom.window.document.querySelector('[data-floor-lot-id]');let button=dom.window.document.querySelector('[data-archive-lot]');assert(button);assert.equal(button.textContent,'Archivia');assert.equal(card.contains(button),false);button.click();assert.equal(ctx.opened,50);
+ctx.LotManagement.mount();assert.equal(dom.window.document.querySelectorAll('[data-archive-lot]').length,1);
+ctx.cloudUser.isSuperAdmin=false;ctx.LotManagement.mount();assert.equal(dom.window.document.querySelector('[data-archive-lot]'),null);
+ctx.cloudUser.isSuperAdmin=true;ctx.LotManagement.mount();ctx.db.lots[0].archived=true;ctx.LotManagement.mount();assert.equal(dom.window.document.querySelector('[data-archive-lot]'),null);
+const history=fs.readFileSync('lot-history.js','utf8');
+for(const name of ['lotStatus','lotMissing'])vm.runInContext(history.split('\n').find(l=>l.startsWith('function '+name+'(')),ctx);
+assert.equal(ctx.lotStatus({rows:[{state:'Uscito'},{state:'Dismesso'}]}),'Chiuso');assert.equal(ctx.lotMissing({rows:[{state:'Uscito'},{state:'Dismesso'}]}),0);
+ctx.db.lots[0].archived=false;
+Object.assign(ctx,{lotMutationAllowed:()=>true,cloudFlush:async()=>{},lotActionBusy:false,scanQueue:[],page:'Reparto',floor:{active:true,phase:'fold',screen:'lots',draw(){ctx.drawn=true}},$:q=>q==='#modal'?{close(){}}:null,log(action){ctx.current.events.push({action})}});
+vm.runInContext(history.split('\n').find(l=>l.startsWith('async function saveLotArchive(')),ctx);
+(async()=>{const form=dom.window.document.createElement('form');form.innerHTML='<textarea name="reason">Finito</textarea>';const rows=JSON.stringify(ctx.db.lots[0].rows);await ctx.saveLotArchive({preventDefault(){},target:form},50);assert.equal(ctx.db.lots[0].archived,true);assert.equal(JSON.stringify(ctx.db.lots[0].rows),rows);assert.equal(ctx.db.lots[0].archiveReason,'Finito');assert.equal(ctx.page,'Reparto');assert.equal(ctx.floor.phase,'fold');assert.equal(ctx.drawn,true);assert.equal(ctx.lotActionBusy,false);dom.window.close();console.log('PASS archive placement, super admin, denied role, idempotent rendering, history preservation and floor navigation');})().catch(e=>{console.error(e);dom.window.close();process.exit(1)});
