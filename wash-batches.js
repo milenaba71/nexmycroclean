@@ -18,7 +18,18 @@ enqueueBarcode=function(value){if(washBusy||!washState)return notify('Attendi il
 const requestBeforeWashBatches=cloudRequest;
 cloudRequest=async function(action,payload){let pair=washChoiceParts();if(action==='lot_acquire'&&pair){return washRpc('acquire',{...payload,lotId:payload.lot_id,programId:pair[0],machineId:pair[1]})}return requestBeforeWashBatches(action,payload)};
 const checkedBeforeWashBatches=checkedProcess;
-checkedProcess=async function(code){let err=await checkedBeforeWashBatches(code);if(!err&&stage==='Entrata'&&washChoiceParts()){try{const batchId=current.rows.at(-1)?.washBatchId;await washRpc('read',{lotId:current.id});washPopupReady(batchId)}catch(e){notify('Entrata salvata. Riepilogo carrelli da aggiornare: '+washMessage(e))}}return err};
+checkedProcess=async function(code){
+ const lotId=current?.id,phase=stage,pair=washChoiceParts();
+ const err=await checkedBeforeWashBatches(code);
+ if(!err&&phase==='Entrata'&&stage===phase&&current?.id===lotId&&pair){
+  try{
+   const batchId=current.rows.find(r=>r.code===resolveBarcode(code))?.washBatchId;
+   await washRpc('read',{lotId});
+   if(current?.id===lotId&&stage===phase)washPopupReady(batchId,pair);
+  }catch(e){notify('Entrata salvata. Riepilogo carrelli da aggiornare: '+washMessage(e))}
+ }
+ return err;
+};
 const openBeforeWashBatches=openLot;
 openLot=function(id){if(lotBusy()||washBusy)return notify('Attendi l’operazione in corso.');openBeforeWashBatches(id);if(current?.id!==id)return;washChoice=current.entryWashChoice||'';chosenProcessing=washOptions().find(o=>o.key===washChoice)?.processingId||(washChoice.startsWith('plain:')?washChoice.slice(6):'');detail();if(lotWritable()){washBusy=true;cloudFlush().then(()=>washRpc('switch',{lotId:id})).then(()=>{washRender()}).catch(e=>{washError=washMessage(e);washRender()}).finally(()=>{washBusy=false;washRender()})}else void washRefresh()};
 const detailBeforeWashBatches=detail;
@@ -36,7 +47,30 @@ function washCartNumberMarkup(batch){
 }
 function washCard(b){let remaining=Math.max(0,Math.ceil((new Date(b.expected_end)-Date.now())/60000)),l=db.lots.find(l=>l.id===b.lot_id);return `<article class="wash-cart ${b.state}" data-wash-batch="${esc(b.id)}" data-wash-state="${esc(b.state)}">${washCartNumberMarkup(b)}<div><b>${esc(b.program_name)} · ${esc(b.machine_name)}</b>${washLotIdentity(b)}</div><strong>${b.quantity}/${b.capacity} prodotti</strong><p data-wash-timer>${washStatus(b)}${b.state==='running'?` · ${remaining} min · fine prevista ${washTime(b.expected_end)}`:''}</p>${['gathering','ready','blocked'].includes(b.state)&&userCan('production_execute')?`<button class="btn" onclick="washStartDialog('${b.id}')">${b.state==='blocked'?'Riavvia ciclo completo':b.quantity<b.capacity?'Avvia macchinata parziale':'Avvia macchinata'}</button>`:''}${b.state==='running'&&userCan('production_execute')?`<button class="btn secondary" onclick="washInterrupt('${b.id}')">Segnala interruzione</button>`:''}</article>`}
 function washRender(){if(!current)return;let scan=$('#scan'),panel=scan?.closest('.panel');if(!panel)return;let root=$('#washCarts');if(!root){root=document.createElement('section');root.id='washCarts';root.className='lot-work-section';let entry=$('#entryProcessing')?.closest('.lot-work-section');if(entry)entry.after(root);else panel.querySelector('.steps')?.after(root)}let batches=(washState?.batches||[]).filter(b=>b.lot_id===current.id),o=washOptions().find(o=>o.key===washChoice);root.innerHTML=`<h2>Carrelli e macchinate</h2>${washError?`<p class="notice">${esc(washError)} <button class="link" onclick="washRefresh()">Riprova</button></p>`:''}${o?`<p>${esc(o.t.name)} · ${esc(o.m.name)} — capacità ${o.m.capacity||'da definire'} · ciclo ${o.t.value?o.t.value+' min':'da definire'}</p>`:''}<div class="wash-carts">${washDistinctLoads(batches).map(washCard).join('')||'<p>Seleziona lavaggio e macchina, poi scansiona. Ogni carrello contiene solo prodotti di questo lotto e dello stesso programma.</p>'}</div><p class="muted">Passando a un altro lotto, i carrelli parziali diventano pronti. Puoi preparare altri carrelli per una macchina occupata: restano in coda e l’avvio si sblocca quando termina il ciclo precedente. Il tempo parte da “Avvia macchinata”. La fine è stimata dal programma, senza sensore sulla macchina.</p>`;if(washState&&stage==='Entrata'){let old=$('#entryProcessing');if(old&&document.activeElement!==old){let holder=old.closest('.tools');holder.outerHTML=entryProcessing()}}}
-function washPopupReady(batchId){if(!batchId||stage!=='Entrata'||!current||$('#modal').open)return;let pair=washChoiceParts();let b=(washState?.batches||[]).find(b=>b.id===batchId&&String(b.lot_id)===String(current.id)&&pair&&b.program_id===pair[0]&&b.machine_id===pair[1]&&b.state==='ready'&&Number(b.capacity)>0&&Number(b.quantity)>=Number(b.capacity)&&!washNoticeSeen.has(b.id)&&washCanOperate(b));if(!b)return;washNoticeSeen.add(b.id);show(`<h2>Il tuo carrello è pronto</h2>${washCartNumberMarkup(b)}<p>${b.quantity} prodotti · ${esc(b.program_name)}</p><p>${esc(b.machine_name)} · ${esc(lotno(db.lots.find(l=>l.id===b.lot_id)||{id:b.lot_id,date:new Date().toISOString()}))}</p><div class="tools"><button class="btn" ${washQueueWaiting(b)?'disabled':''} onclick="washQuickStart('${b.id}')">${washQueueWaiting(b)?'In coda · Macchina occupata':'Avvia macchinata'}</button><button class="btn secondary" onclick="$('#modal').close();$('#scan')?.focus()">Continua le scansioni</button></div>`)}
+// Notify entry operators too: permission to start machinery is checked separately.
+const washNoticePending=new Map();
+function washNoticeKey(id){return 'mycroclean.cart-ready.'+id}
+function washNoticeWasSeen(id){try{return washNoticeSeen.has(id)||sessionStorage.getItem(washNoticeKey(id))==='1'}catch{return washNoticeSeen.has(id)}}
+function washPopupReady(batchId,pair=washChoiceParts()){
+ if(!batchId||!pair||stage!=='Entrata'||!current)return;
+ washNoticePending.set(batchId,{lotId:current.id,pair});
+ washShowReadyNotice();
+}
+function washShowReadyNotice(){
+ if($('#modal')?.open)return;
+ for(const [id,notice] of washNoticePending){
+  washNoticePending.delete(id);
+  if(stage!=='Entrata'||!current||current.archived||String(current.id)!==String(notice.lotId)||!userCan('lots_work')||washNoticeWasSeen(id))continue;
+  const b=(washState?.batches||[]).find(b=>b.id===id&&String(b.lot_id)===String(current.id)&&b.program_id===notice.pair[0]&&b.machine_id===notice.pair[1]);
+  if(!b||b.state!=='ready'||b.started_at||b.archived_at||b.load_group_id||!(Number(b.capacity)>0)||!(Number(b.quantity)>=Number(b.capacity)))continue;
+  const canStart=washCanOperate(b),waiting=washQueueWaiting(b);
+  washNoticeSeen.add(id);try{sessionStorage.setItem(washNoticeKey(id),'1')}catch{}
+  show(`<h2>Il tuo carrello è pronto</h2>${washCartNumberMarkup(b)}<p><strong>${b.quantity}/${b.capacity} prodotti</strong> · ${esc(b.program_name)}</p><p>${esc(b.machine_name)} · ${esc(lotno(db.lots.find(l=>String(l.id)===String(b.lot_id))||{id:b.lot_id,date:new Date().toISOString()}))}</p>${waiting?'<p>Carrello completo, in coda: la macchina è occupata.</p>':!canStart?'<p>Carrello completo. Può essere avviato dall’operatore abilitato al lavaggio.</p>':''}<div class="tools">${canStart?`<button class="btn" ${waiting?'disabled':''} onclick="washQuickStart('${b.id}')">${waiting?'In coda · Macchina occupata':'Avvia macchinata'}</button>`:''}<button class="btn secondary" onclick="$('#modal').close();$('#scan')?.focus({preventScroll:true})">Continua le scansioni</button></div>`);
+  return;
+ }
+}
+// Preserve a ready notification if a product dialog was still open at the threshold.
+document.addEventListener('close',event=>{if(event.target.id==='modal')setTimeout(washShowReadyNotice,0)},true);
 function washStartPrograms(batch){
  return washPrograms().filter(t=>t.machineKind===batch.machine_kind&&Number(t.value)>0&&
   (batch.machine_kind!=='water'||washState.admin===true||(washState.myStations||[]).includes(t.station))&&
