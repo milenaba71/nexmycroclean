@@ -23,4 +23,32 @@ await page.evaluate(()=>{permissions=new Set(['lots_work']);floor.draw()});asser
 await page.evaluate(()=>{permissions=new Set(['products_manage']);floor.draw()});assert.equal(await page.locator('#sewingBulkOpen').count(),0);assert.equal(await page.locator('#sewingPrintLabels').count(),1);await page.locator('.floor-product-cards [data-sewing-pick="W"]').check();await page.locator('#sewingPrintLabels').click();assert.deepEqual(await page.evaluate(()=>printed.at(-1)),['A','B','W']);
 await page.evaluate(()=>{permissions=new Set();floor.draw()});assert.equal(await page.locator('[data-sewing-pick]').count(),0);assert(await page.locator('#sewingSelectAll').isDisabled());
 await page.evaluate(()=>{permissions=new Set(['products_manage','lots_work']);db.lots.push({id:101,rows:[{code:'A',state:'In lavorazione',relabel:true}]});repairLotId=101;floor.draw()});assert.match(await page.locator('#sewingBulkCount').textContent(),/^0 /);await page.locator('.floor-product-cards [data-sewing-pick="A"]').check();await page.evaluate(()=>{db.lots[1].archived=true;floor.draw()});assert.match(await page.locator('#sewingBulkCount').textContent(),/^0 /);assert(await page.locator('#sewingPrintLabels').isDisabled());
+// Exercise the table toolbar and the real bulk edit dialog using a mocked server.
+await page.evaluate(()=>{
+ permissions=new Set(['products_manage','lots_work']);repairLotId=100;
+ const original=renderFixture;renderFixture=()=>{original();const l=db.lots.find(l=>l.id===repairLotId);$('#app').insertAdjacentHTML('beforeend','<section class="sewing-products"><div class="panelhead"><h2>Prodotti e interventi</h2></div><table><thead><tr><th>Prodotto</th></tr></thead><tbody>'+l.rows.map(r=>'<tr><td>'+repairCode(r.code)+'<button class="sewing-row-open" onclick="sewingOpenProduct('+l.id+',decodeURIComponent(\''+r.code+'\'))">Apri</button></td></tr>').join('')+'</tbody></table></section>')};
+ // The wrappers call the original fixture; append the summary in its innerHTML setter via a new fixture hook.
+ const originalDraw=floor.draw;floor.draw=()=>{originalDraw();renderFixture();repairDetail(100)};
+ window.updateProductSelection=()=>{};window.labelSelection=new Set(['OFFICE']);window.lotBusy=()=>false;window.cloudFlush=async()=>{};window.cloudRequest=async()=>({});window.cloudAccept=()=>{};window.ensureClients=()=>[];window.catalogRows=()=>[];window.cloudRevision=1;
+ window.appSupabase={rpc:async(name,payload)=>{window.editCall={name,payload};return {data:{updated_ids:payload.p_ids,unchanged_ids:[],skipped:[]}}}};
+});
+// Add the summary to the original fixture output before each decorator executes.
+await page.evaluate(()=>{floor.draw=()=>{renderFixture();};repairDetail=()=>{renderFixture();};});
+await page.addScriptTag({path:'product-bulk-edit.js'});
+// Reload the decorator in this isolated fixture to wrap its summary-aware render.
+await page.addScriptTag({path:'sewing-bulk.js'});await page.evaluate(()=>repairDetail(100));
+assert.equal(await page.locator('.sewing-products #sewingTableSearch').count(),1);
+await page.locator('#sewingTableSearch').fill('mesalucha');assert.equal(await page.locator('#sewingCodeSearch').inputValue(),'mesalucha');
+assert.equal(await page.locator('.sewing-products tbody tr:visible').count(),2);
+await page.locator('#sewingSelectAllTable').click();assert.match(await page.locator('#sewingBulkCountTable').textContent(),/^2 /);
+await page.locator('#sewingPrintLabelsTable').click();assert.deepEqual(await page.evaluate(()=>printed.at(-1)),['A','B']);
+await page.locator('#sewingTableSearch').fill('');await page.locator('.sewing-products [data-sewing-pick="B"]').uncheck();
+await page.locator('#sewingEditProductsTable').click();await page.locator('#productBulkEditForm').waitFor();
+assert.match(await page.locator('#modal h2').textContent(),/1 prodotti/);
+await page.locator('[name=apply][value=NOTE]').check();await page.locator('textarea[name=NOTE]').fill('Nota comune');page.once('dialog',dialog=>dialog.accept());
+await page.locator('#productBulkEditForm button[type=submit]').click();await page.waitForFunction(()=>window.editCall);
+assert.deepEqual(await page.evaluate(()=>editCall.payload.p_ids),['A']);assert.deepEqual(await page.evaluate(()=>editCall.payload.p_patch),{NOTE:'Nota comune'});
+assert.deepEqual(await page.evaluate(()=>[...labelSelection]),['OFFICE']);
+await page.evaluate(()=>$('#modal').close());assert.match(await page.locator('#sewingBulkCountTable').textContent(),/^0 /);
+await page.setViewportSize({width:1440,height:1000});await page.locator('.sewing-products').screenshot({path:'/tmp/sewing-table-tools.png'});
 assert.deepEqual(errors,[]);await browser.close();console.log('PASS cards/list shared selection, detailed fields, filtered selection, exact label IDs, sewing completion preview, wash/role/archive guards, repeated renders, lot isolation, desktop/mobile layouts');})().catch(e=>{console.error(e);process.exit(1)});
