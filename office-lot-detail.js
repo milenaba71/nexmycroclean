@@ -47,4 +47,3 @@
  arrange();
 })();
 
-import('./office-assistant.js?v=20261127-pdf').catch(() => {});

@@ -12,7 +12,7 @@
     ['Quanti capi sono da riparare?', 'repair'],
     ['Quanti capi sono da etichettare?', 'relabel']
   ]);
-  const allowed = () => typeof cloudUser !== 'undefined' && (cloudUser?.isSuperAdmin || cloudUser?.role === 'admin' || cloudUser?.permissions?.assistant_edit===true) && (!document.body.classList.contains('floor-mode') || cloudUser?.isSuperAdmin || cloudUser?.permissions?.assistant_edit===true);
+  const allowed = () => typeof userCan === 'function' && userCan('assistant_edit') === true;
   const fold = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   function matchesMetric(row, metric) {
     if (metric==='all' || metric==='entered') return true;
@@ -23,83 +23,46 @@
     }
     return row.state!=='Uscito' && row[metric]===true;
   }
-  function userWork(target) {
-    const container=document.createElement('section');
-    target.replaceChildren(container);
-    const filter=document.createElement('input');
-    filter.type='search';filter.placeholder='Cerca utente';filter.setAttribute('aria-label','Cerca utente');
-    const label=document.createElement('label'),archived=document.createElement('input');
-    archived.type='checkbox';label.append(archived,' Includi lotti archiviati');
-    const result=document.createElement('div');
-    container.append(filter,label,result);
-    let records=[],errors=0,loading=false,version=0;
-    function record(name,action,lot,code,time){
-      records.push({name:name||'Non registrato',action,lot:lotno(lot),code:code||'',time:time||''});
-    }
-    function draw(){
-      const groups=new Map();
-      for(const r of records){
-        if(!fold(r.name).includes(fold(filter.value)))continue;
-        if(!groups.has(r.name))groups.set(r.name,[]);
-        groups.get(r.name).push(r);
-      }
-      result.replaceChildren();
-      for(const [name,rows] of [...groups].sort(([a],[b])=>a.localeCompare(b,'it'))){
-        const details=document.createElement('details'),summary=document.createElement('summary');
-        summary.textContent=name+' · '+rows.length+' operazioni registrate';
-        details.append(summary);
-        details.ontoggle=()=>{
-          if(!details.open||details.children.length>1)return;
-          const list=document.createElement('ul');
-          for(const r of rows){
-            const li=document.createElement('li');
-            const when=/^\d{4}-/.test(r.time)?new Date(r.time).toLocaleString('it-IT'):r.time;
-            li.textContent=[r.action,r.lot,r.code,when].filter(Boolean).join(' · ');
-            list.append(li);
-          }
-          details.append(list);
-        };
-        result.append(details);
-      }
-      const status=document.createElement('p');
-      status.textContent=loading?'Caricamento aperture e avvii macchina…':errors?'Riepilogo parziale: aperture e avvii macchina indisponibili per '+errors+' lotti.':groups.size?'':'Nessuna operazione registrata per questa selezione.';
-      result.append(status);
-    }
+  function userWork(target,plan={}) {
+    const container=document.createElement('section');target.replaceChildren(container);
+    const filter=document.createElement('input');filter.type='search';filter.placeholder='Nome operatore';filter.setAttribute('aria-label','Cerca operatore');filter.value=plan.user||'';
+    const period=document.createElement('select');period.setAttribute('aria-label','Periodo del lavoro');
+    for(const [value,label] of [['today','Oggi'],['yesterday','Ieri'],['all','Tutto lo storico']])period.add(new Option(label,value));period.value=plan.period||'today';
+    const phase=document.createElement('select');phase.setAttribute('aria-label','Fase lavorata');
+    const labels={entry:'Entrata',fold:'Piegatura',out:'Uscita',repair:'Riparazione',relabel:'Etichettatura',verify:'Verifica'};
+    for(const [value,label] of Object.entries({all:'Tutte le fasi registrate',...labels}))phase.add(new Option(label,value));phase.value=plan.phase||'all';
+    const reload=document.createElement('button');reload.type='button';reload.className='btn';reload.textContent='Cerca / Aggiorna';
+    const result=document.createElement('div');result.setAttribute('aria-live','polite');
+    const help=document.createElement('p');help.textContent='Capi distinti per lotto: lo stesso capo in più fasi conta una volta nel totale. Sono incluse le registrazioni dei lotti archiviati. Avvii macchina, attività pianificate e modifiche anagrafiche non sono capi completati.';
+    container.append(filter,period,phase,reload,help,result);
+    let version=0;
     async function load(){
-      const request=++version;
-      const active=()=>request===version&&target.contains(container)&&allowed()&&dialog.open;
-      const lots=db.lots.filter(l=>archived.checked||!l.archived);
-      records=[];errors=0;loading=true;
-      for(const lot of lots){
-        const folded=new Set();
-        for(const e of lot.events||[]){
-          if(/piegatura|piegato/i.test(e.action||''))folded.add(String(e.code));
-          record(LotActors.name(e.actor||e.actorEmail,lot),e.action||'Operazione',lot,e.code,e.at||e.time);
+      const request=++version,active=()=>request===version&&target.contains(container)&&allowed()&&dialog.open;
+      reload.disabled=true;result.textContent='Lettura delle lavorazioni registrate sul database…';
+      try{
+        const {data,error}=await appSupabase.rpc('laundry_assistant_work',{p_user:filter.value.trim(),p_period:period.value,p_phase:phase.value,p_lot:plan.lot?Number(plan.lot):null});
+        if(!active())return;
+        if(error||!data||!Array.isArray(data.users))throw error||Error('INVALID_REPORT');
+        result.replaceChildren();
+        const stamp=document.createElement('p');stamp.textContent='Dati aggiornati al '+new Date(data.asOf).toLocaleString('it-IT',{timeZone:'Europe/Rome'})+(plan.lot?' · Lotto '+plan.lot:'');result.append(stamp);
+        for(const user of data.users){
+          const heading=document.createElement('h3');heading.textContent=user.name+' · '+user.garments+' capi distinti per lotto';result.append(heading);
+          for(const lot of user.lots){
+            const title=document.createElement('strong');title.textContent=lotno({id:lot.lot})+' · '+(lot.client||'Cliente non indicato');result.append(title);
+            const list=document.createElement('ul');
+            for(const p of lot.phases){const li=document.createElement('li');li.textContent=(labels[p.phase]||p.phase)+': '+p.garments+' capi · '+p.operations+' registrazioni';list.append(li)}result.append(list);
+          }
         }
-        for(const row of lot.rows||[]){
-          if(row.foldedAt&&!folded.has(String(row.code)))record(LotActors.name(row.foldedBy,lot),'Piegatura',lot,row.code,row.foldedAt);
-          for(const w of row.repairWork||[])record(LotActors.name(w.completedBy||w.completedByEmail,lot),w.name||'Riparazione',lot,row.code,w.completedAt);
-        }
-      }
-      draw();
-      for(let i=0;i<lots.length&&active();i+=4){
-        await Promise.all(lots.slice(i,i+4).map(async lot=>{
-          try{
-            const {data,error}=await appSupabase.rpc('laundry_lot_operator_summary',{p_lot_id:lot.id});
-            if(!active())return;
-            if(error||!data)throw Error();
-            if(data.creator)record(data.creator.name,'Apertura lotto',lot,'',data.creator.at);
-            for(const m of [...data.machines,...data.dryers])record(m.operator,'Avvio '+m.machine+' · '+m.program,lot,'',m.started_at);
-          }catch{if(active())errors++}
-        }));
-      }
-      if(active()){loading=false;draw()}
+        if(!data.users.length){const empty=document.createElement('p');empty.textContent='Nessuna lavorazione registrata trovata con questi filtri. Verifica nome e periodo: questo non significa che l’operatore non stia lavorando.';result.append(empty)}
+        if(data.unknownDates){const warning=document.createElement('p');warning.textContent=data.unknownDates+' registrazioni senza data leggibile escluse dal conteggio.';result.append(warning)}
+      }catch{if(active())result.textContent='Lavorazioni non disponibili: impossibile verificare il conteggio. Premi Cerca / Aggiorna per riprovare.'}
+      finally{if(active())reload.disabled=false}
     }
-    filter.oninput=draw;archived.onchange=load;load();
+    reload.onclick=load;filter.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();load()}};period.onchange=load;phase.onchange=load;load();
   }
   function answer(plan, target) {
     if(plan.action==='edit'){previewEdit(plan,target);return}
-    if(plan.metric==='users'){userWork(target);return}
+    if(plan.metric==='users'){userWork(target,plan);return}
     if(plan.metric==='conversation'){
       const id=generation,active=()=>dialog.open&&id===generation&&allowed();
       target.textContent='Apertura chat aziendale…';
@@ -177,9 +140,9 @@
       };
     }catch(e){if(dialog.open&&id===generation)target.textContent=editError(e)}
   }
-  const button=document.createElement('button');button.type='button';button.textContent='🤖';button.setAttribute('aria-label','Apri assistente Mycroclean');button.title='Chiedi al gestionale';
-  button.style.cssText='position:fixed;right:12px;bottom:56px;z-index:20;border:1px solid #ccd7e4;border-radius:50%;background:white;height:44px;width:44px;font-size:23px;cursor:pointer';
-  const dialog=document.createElement('dialog');dialog.style.cssText='width:min(92vw,500px);max-height:80vh;overflow:auto;padding:18px;border:1px solid #ccd7e4;border-radius:12px';
+  const button=document.createElement('button');button.id='mycrocleanAssistantButton';button.type='button';button.textContent='🤖';button.setAttribute('aria-label','Apri assistente Mycroclean');button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','mycrocleanAssistantDialog');button.title='Assistente IA';button.hidden=true;
+  button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));z-index:20;border:1px solid #ccd7e4;border-radius:50%;background:white;height:56px;width:56px;min-height:56px;padding:0;font-size:26px;cursor:pointer;box-shadow:0 2px 8px #203b7826';
+  const dialog=document.createElement('dialog');dialog.id='mycrocleanAssistantDialog';dialog.setAttribute('aria-label','Assistente IA Mycroclean');dialog.style.cssText='width:min(92vw,500px);max-height:80vh;overflow:auto;padding:18px;border:1px solid #ccd7e4;border-radius:12px';
   dialog.innerHTML='<h2>Chiedi al gestionale</h2><p>Apri la chat aziendale per parlare con l’IA e insegnarle procedure, oppure consulta i dati operativi del gestionale.</p><div data-examples></div><p data-quota aria-live="polite">Massimo 10 domande libere al giorno per utente abilitato.</p><label>Domanda<input type="text" maxlength="450" style="width:100%" placeholder="Quanti capi da riparare ha Marelli?"></label><small>La domanda viene interpretata da OpenAI. I conteggi restano nel gestionale; per analizzare manutenzioni, vengono inviate le relative note e i riepiloghi selezionati. Le modifiche richiedono abilitazione e conferma; nessun salvataggio automatico.</small><p><button class="btn" type="button" data-ask>Chiedi</button> <button class="btn secondary" type="button" data-close>Chiudi</button></p><div role="status"></div>';
   const target=dialog.querySelector('[role=status]'),input=dialog.querySelector('input'),ask=dialog.querySelector('[data-ask]');
   let voiceBusy=false;
@@ -228,6 +191,11 @@
   button.onclick=()=>{if(allowed()){dialog.showModal();quotaLabel.textContent='Massimo 10 domande libere al giorno per utente abilitato.';refreshQuota().catch(()=>{})}};
   function refresh(){button.hidden=!allowed();if(button.hidden&&dialog.open)dialog.close()}
   document.body.append(button,dialog);refresh();
+  // Permission refreshes do not always redraw the current department screen.
+  if(typeof cloudDecorate==='function'){
+    const decorate=cloudDecorate;
+    cloudDecorate=function(...args){try{return decorate.apply(this,args)}finally{refresh()}};
+  }
   new MutationObserver(refresh).observe(document.querySelector('#app'),{childList:true});
   new MutationObserver(refresh).observe(document.body,{attributes:true,attributeFilter:['class']});
 })();

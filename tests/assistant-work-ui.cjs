@@ -1,0 +1,10 @@
+const fs=require('fs'),assert=require('node:assert/strict'),{JSDOM}=require(process.env.JSDOM_PATH||'jsdom');
+const tick=()=>new Promise(r=>setTimeout(r,0));
+(async()=>{const dom=new JSDOM('<div id="app"></div>',{runScripts:'outside-only'}),w=dom.window,calls=[];
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.onclose?.()};
+ w.userCan=()=>true;w.lotno=({id})=>'L.'+id;let fail=false;
+ w.appSupabase={functions:{invoke:async(_,args)=>({data:args.body.statusOnly?{remaining:10}:{metric:'users',user:'massimi maurice',period:'today',phase:'all',lot:'80',remaining:9}})},rpc:async(name,p)=>{calls.push({name,p});return fail?{error:Error('offline')}:{data:{asOf:'2026-11-30T10:22:00Z',users:[{name:'Massimi Maurice',garments:84,operations:85,lots:[{lot:80,client:'TECHNOPROBE AGRATE',phases:[{phase:'entry',garments:84,operations:85}]}]}],unknownDates:0}}}};
+ w.eval(fs.readFileSync('office-assistant.js','utf8'));w.document.querySelector('#mycrocleanAssistantButton').click();w.document.querySelector('dialog input').value='quanti capi ha lavorato oggi massimi maurice';w.document.querySelector('[data-ask]').click();await tick();await tick();
+ assert.equal(calls[0].name,'laundry_assistant_work');assert.equal(calls[0].p.p_user,'massimi maurice');assert.equal(calls[0].p.p_lot,80);assert.match(w.document.querySelector('dialog').textContent,/84 capi distinti/);assert.match(w.document.querySelector('dialog').textContent,/Entrata: 84 capi · 85 registrazioni/);
+ fail=true;[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Cerca / Aggiorna').click();await tick();assert.match(w.document.querySelector('dialog').textContent,/impossibile verificare/);assert.doesNotMatch(w.document.querySelector('dialog').textContent,/0 capi/);w.close();console.log('PASS: natural question routes to fresh work RPC with actor/day/lot; server evidence shown; failures never display zero');
+})().catch(e=>{console.error(e);process.exit(1)});
