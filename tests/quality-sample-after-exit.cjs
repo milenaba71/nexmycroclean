@@ -1,0 +1,36 @@
+const fs=require('fs'),assert=require('node:assert/strict');const {PGlite}=require(process.env.PGLITE_PATH);
+(async()=>{const pg=new PGlite();await pg.exec(`create role anon;create role authenticated;create schema laundry_private;create schema auth;
+create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
+create table laundry_lots(id bigint primary key,data jsonb);create table laundry_products(id text primary key,data jsonb);create table laundry_meta(id boolean primary key,revision bigint);insert into laundry_meta values(true,1);
+create function laundry_private.laundry_authenticated(a text,p jsonb) returns jsonb language sql as $$select '{"user":{"name":"Test","email":"test@example.invalid"}}'::jsonb$$;
+create function laundry_private.require_permission(cap text) returns void language plpgsql as $$begin if current_setting('test.denied',true)='yes' then raise exception 'PERMISSION_DENIED';end if;end $$;`);
+for(const f of ['sql/lot_quality.sql','sql/quality_product_identity.sql','sql/quality_sampling_three.sql','sql/quality_lot45_customer_return.sql','sql/quality-scan-read.sql','supabase/migrations/20261127111631_wash_limit_return_flow.sql'])await pg.exec(fs.readFileSync(f,'utf8'));
+const checks={clean:'ok',dry:'ok',integrity:'ok',identity:'ok',packing:'ok'};
+const call=async(a,p={})=>(await pg.query('select public.laundry_quality($1,$2) q',[a,JSON.stringify({lot_id:69,...p})])).rows[0].q;
+const record=async(code,outcome='pass',extra={})=>{const q=await call('read');return call('record',{revision:q.revision,rows:q.rows,sample_code:code,outcome,checks:outcome==='pass'?checks:{...checks,clean:'ko'},notes:outcome==='fail'?'Macchia da trattare':'',...extra})};
+const setRows=async rows=>pg.query("update laundry_lots set data=jsonb_set(data,'{rows}',$1) where id=69",[JSON.stringify(rows)]);
+const rows=Array.from({length:12},(_,i)=>({code:i<9?'old-'+i:String(115446573+i-9),state:'In lavorazione',completed:true,processingId:'water'}));
+await pg.query('insert into laundry_lots values(69,$1)',[JSON.stringify({rows})]);
+let q=await record('old-0');const originalCheck=JSON.stringify(q.checks[0]);assert.equal(q.released.length,12);
+rows.slice(0,9).forEach(r=>r.state='Uscito');rows.slice(9).forEach(r=>r.processingId='label');await setRows(rows);
+q=await call('read');assert.equal(q.eligible.length,3);assert.equal(q.released.length,0);
+await assert.rejects(()=>record('115446573'),/QUALITY_SAMPLE_LIMIT/); // reported regression
+await pg.exec(fs.readFileSync('supabase/migrations/20261130084706_quality_sample_after_exit.sql','utf8'));
+q=await call('read');assert.equal(q.additional_sample_allowed,true);assert.equal(q.sample_target,2);assert.deepEqual(q.sample_candidates,['115446573','115446574','115446575']);assert.equal(q.checks.length,1);assert.equal(q.released.length,0,'opening selector is not a quality approval');
+await assert.rejects(()=>setRows(rows.map(r=>r.code==='115446573'?{...r,state:'Uscito'}:r)),/QUALITY_RELEASE_REQUIRED/);
+await assert.rejects(()=>record('missing'),/QUALITY_SAMPLE_NOT_READY/);await assert.rejects(()=>record('old-0'),/QUALITY_SAMPLE_NOT_READY/);
+await assert.rejects(()=>record('115446573','pass',{revision:0}),/REVISION_CONFLICT/);
+await pg.exec("set test.denied='yes'");await assert.rejects(()=>record('115446573'),/PERMISSION_DENIED/);await pg.exec("set test.denied='no'");
+q=await record('115446573');assert.equal(q.samples.length,2);assert.equal(q.sample_target,2);assert.equal(q.checks.length,2);assert.equal(JSON.stringify(q.checks[1]),originalCheck);assert.deepEqual(q.released,['115446573','115446574','115446575']);
+assert.deepEqual(q.sample_candidates,['115446573'],'existing sample must be reused while present');await assert.rejects(()=>record('115446574'),/QUALITY_SAMPLE_LIMIT/);
+// A pending repair on the current sample is not permission to bypass it.
+rows[9].repair=true;rows[10].processingId='changed';await setRows(rows);q=await call('read');assert.equal(q.additional_sample_allowed,false);assert.deepEqual(q.sample_candidates,[]);await assert.rejects(()=>record('115446574'),/QUALITY_SAMPLE_LIMIT/);
+rows[9].repair=false;await setRows(rows);
+q=await record('115446573','fail');assert.equal(q.expanded,true);assert.equal(q.sample_target,3);assert.equal(q.released.length,0);
+q=await record('115446574');assert.equal(q.samples.length,3);assert.equal(q.released.length,0,'a failed sample must actually be rechecked');await assert.rejects(()=>record('115446575'),/QUALITY_SAMPLE_LIMIT/);
+q=await record('115446573');assert.equal(q.released.length,3);assert.equal(q.checks.length,5);assert.equal(q.samples.length,3);
+for(const code of ['115446573','115446574','115446575']){const compact=await call('read',{scan_code:code});assert.deepEqual(compact.released,[code]);}
+rows[9].state='Uscito';rows[10].state='Uscito';await setRows(rows);rows[11].processingId='changed-again';await setRows(rows);q=await call('read');assert.equal(q.additional_sample_allowed,false);assert.deepEqual(q.sample_candidates,[]);await assert.rejects(()=>record('115446575'),/QUALITY_SAMPLE_LIMIT/);
+// The helper is private; clients cannot invoke it to change sampling decisions.
+for(const role of ['anon','authenticated'])assert.equal((await pg.query("select has_function_privilege($1,'laundry_private.quality_additional_sample_allowed(bigint,jsonb,jsonb,boolean)','EXECUTE') ok",[role])).rows[0].ok,false);
+await pg.close();console.log('PASS regression: 9/12 exited, changed remaining codes selectable, actual control required, original history preserved, failure expansion, no fourth sample, permissions, concurrency and final exit guard');})().catch(e=>{console.error(e);process.exit(1)});

@@ -26,21 +26,23 @@ Q.open=async function(id){
   const remaining=q.rows.filter(r=>!['Uscito','Dismesso'].includes(r.state));
   const complete=remaining.length>0&&remaining.every(r=>q.released.includes(r.code));
   const canAdd=samples.length<target;
-  const options=q.rows.filter(r=>q.eligible.includes(r.code)&&(canAdd||samples.some(s=>s.code===r.code)));
+  const options=q.rows.filter(r=>q.sample_candidates?q.sample_candidates.includes(r.code):q.eligible.includes(r.code)&&(canAdd||samples.some(s=>s.code===r.code)));
+  const noSampleMessage=q.eligible.length?'I campioni già registrati non sono disponibili per il ricontrollo. Chiedi al responsabile qualità di verificare il lotto: il limite resta di tre capi distinti.':'Nessun capo è ancora pronto per il controllo. Completa le lavorazioni e gli interventi aperti, poi riapri questa scheda.';
   const codeLabel=code=>{const g=db.garments.find(g=>g.id===code);return g?.barcode||code};
   show(`<h2>Qualità · ${esc(l?lotno(l):String(id))}</h2><p>${esc(l?.client||'')}</p>
-   <p class="notice">Un capo iniziale. Se il primo è non conforme, controlla altri due capi: massimo tre distinti per lotto (o tutti, se il lotto ne contiene meno). I capi non conformi devono essere sistemati e ricontrollati, senza aggiungere altri campioni.</p>
+   <p class="notice">Un capo iniziale. Se il primo è non conforme, controlla altri due capi: massimo tre distinti per lotto (o tutti, se il lotto ne contiene meno). I capi non conformi devono essere sistemati e ricontrollati. Se i dati dei capi cambiano e i campioni precedenti sono già usciti, puoi controllare un altro capo rimasto, sempre entro tre distinti per lotto.</p>
    <p>${q.eligible.length} capi pronti · ${q.released.length} autorizzati all’uscita.</p>
    ${samples.length?`<h3>Campioni registrati: ${samples.length} / ${target}</h3><ul>${samples.map((s,i)=>`<li>Capo ${i+1} · <b>${esc(codeLabel(s.code))}</b>: ${outcome(s.outcome)}</li>`).join('')}</ul>`:''}
+   ${q.additional_sample_allowed?'<p class="notice" role="status">Il controllo precedente resta nello storico. I dati di alcuni capi sono cambiati e il campione precedente non è più disponibile: seleziona e controlla un capo tra quelli ancora da autorizzare.</p>':''}
    ${complete?'<p role="status"><b>Controllo conforme già salvato.</b> Puoi chiudere e continuare le scansioni in Uscita.</p>':''}
-   ${userCan('lots_work')?(!q.enabled?'<button type="button" class="btn" id="qualityEnable">Attiva controllo qualità</button>':remaining.length&&!complete?`<form id="qualityForm">
-   <label class="wide">Capo controllato a campione<select name="sample_code" required><option value="">Seleziona il capo effettivamente controllato</option>${options.map(r=>`<option value="${esc(r.code)}">${esc(codeLabel(r.code))}${samples.some(s=>s.code===r.code)?' · ricontrolla questo campione':''}</option>`).join('')}</select></label>
+   ${userCan('lots_work')?(!q.enabled?'<button type="button" class="btn" id="qualityEnable">Attiva controllo qualità</button>':remaining.length&&!complete?(options.length?`<form id="qualityForm">
+   <label class="wide">Capo controllato a campione<select name="sample_code" required><option value="">Seleziona il capo effettivamente controllato</option>${options.map(r=>`<option value="${esc(r.code)}">${esc(codeLabel(r.code))}</option>`).join('')}</select></label>
    ${Object.entries(labels).map(([k,label])=>`<label>${label}<select name="${k}" required><option value="">Scegli esito</option><option value="ok">Conforme</option><option value="ko">Non conforme</option>${['dry','packing'].includes(k)?'<option value="na">Non applicabile</option>':''}</select></label>`).join('')}
    <label>Esito di questo capo<select name="outcome" required><option value="">Scegli esito</option><option value="pass">Conforme</option><option value="fail">Non conforme</option></select></label>
    <label class="wide">Note / motivo della non conformità<textarea name="notes" maxlength="2000" rows="3"></textarea></label>
    <label class="wide">Riferimento prova o documento (facoltativo)<input name="evidence" maxlength="1000"></label>
    <p class="wide">Registra solo controlli realmente eseguiti. Questa scheda non certifica risultati microbiologici o particellari.</p>
-   <p class="wide" id="qualityError" role="alert"></p><div class="wide"><button class="btn" type="submit">Registra controllo</button></div></form>`:''):'<p>Registrazione riservata agli utenti con permesso di lavorare sui lotti.</p>'}
+   <p class="wide" id="qualityError" role="alert"></p><div class="wide"><button class="btn" type="submit">Registra controllo</button></div></form>`:`<p role="status">${esc(noSampleMessage)}</p>`):''):'<p>Registrazione riservata agli utenti con permesso di lavorare sui lotti.</p>'}
    ${history(q)}<div class="tools"><button class="btn secondary" type="button" id="qualityReport">Report amministrazione / PDF</button><button type="button" class="btn secondary" onclick="document.querySelector('#modal').close()">Chiudi</button></div>`);
   $('#qualityReport').onclick=()=>Q.report(id);
   if($('#qualityEnable'))$('#qualityEnable').onclick=async e=>{e.currentTarget.disabled=true;try{await Q.rpc('enable',{lot_id:id});cloudAccept(await cloudRequest(),false);await Q.open(id)}catch(ex){notify(err(ex));e.target.disabled=false}};
