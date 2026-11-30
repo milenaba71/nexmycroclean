@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('wash-batches.js','utf8');
-const start=source.indexOf('async function washUpdateSelectedRoute()');
+const start=source.indexOf('async function washUpdateSelectedRoute(');
 (async()=>{
  let calls=[],messages=[];
  const c={current:{id:1},stage:'Entrata',washChoice:'plain:label',washBusy:false,cloudRevision:4,

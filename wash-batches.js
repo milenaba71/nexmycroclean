@@ -212,9 +212,10 @@ async function endMachineCycle(phase,id,start){
 }
 
 // Apply the chosen entry route atomically to the selected garments.
-async function washUpdateSelectedRoute(){
+async function washUpdateSelectedRoute(explicitCodes,explicitChoice,expectedLotId){
  if(!lotMutationAllowed()||washBusy)return;
- const lotId=current?.id,codes=selected(),choice=washChoice;
+ const lotId=current?.id,codes=Array.isArray(explicitCodes)?[...new Set(explicitCodes)]:selected(),choice=explicitChoice??washChoice;
+ if(expectedLotId!=null&&lotId!==expectedLotId)return notify('Schermata cambiata: percorso non aggiornato.');
  if(stage!=='Entrata'||!lotId)return;
  if(!codes.length)return notify('Seleziona i capi da aggiornare oppure premi Seleziona tutto il lotto.');
  if(!choice)return notify('Scegli il nuovo percorso prima di aggiornare.');
@@ -231,6 +232,7 @@ async function washUpdateSelectedRoute(){
   notify(result.routeUpdated+' capi aggiornati al percorso '+(plain?.name||option.t.name)+'.');
   try{await washRpc('read',{lotId})}catch(e){washError='Percorso salvato. Ricarica l’elenco dei carrelli.'}
   detail();
+  return true;
  }catch(e){
   notify(({ROUTE_CONFLICT:'Il lotto è stato aggiornato da un altro utente. Ricarica l’elenco e riprova.',ROUTE_ALREADY_STARTED:'Nessun capo aggiornato: nella selezione ci sono capi già avviati, lavorati o usciti. Seleziona solo quelli ancora in entrata.',SELECT_PRODUCTS:'Seleziona almeno un capo.',PRODUCT_NOT_IN_LOT:'La selezione non è più valida. Ricarica il lotto.'})[e.message]||washMessage(e));
  }finally{washBusy=false;washRender()}
