@@ -585,7 +585,7 @@ F.productRowStatus=function(row){
   if(row.repair)pending.push('Da riparare');
   if(row.relabel)pending.push('Da etichettare');
   if(row.verify)pending.push('Da verificare');
-  state=pending.length?pending.join(' · '):'Completamento da verificare';
+  state=pending.length>1?'Entrato':pending[0]||'Completamento da verificare';
  }
  return state+(row.discardForReturn?' · Scarto da restituire al cliente':'');
 };
