@@ -2,6 +2,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
 (async()=>{const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{} )});try{const p=await browser.newPage({viewport:{width:1440,height:1100}});p.setDefaultTimeout(8000);const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
 await p.addInitScript(()=>{
+ sessionStorage.setItem('mycroclean-briefing-seen:operator@example.invalid','true');
  window.guideCalls=[];window.mockGuide=async(name,{body})=>{guideCalls.push(body);return {data:{answer:'Il lotto richiede etichettature. Registra solo quelle eseguite.',sources:[],remaining:9}}};
 
  window.dryWrites=0;window.calls=[];window.foldWrites=0;window.testUser={email:'operator@example.invalid',name:'Giulia Rossi',role:'operator',permissions:{lots_work:true,production_execute:true,tickets_manage:true}};

@@ -5,3 +5,5 @@
 @media(max-width:600px){#sewingGuideDialog{padding:12px;font-size:15px}.support-thread{max-height:28dvh}.support-message{font-size:15px;padding:10px!important}.sewing-guide-heading h2{font-size:21px}}
 
 #sewingGuideDialog .support-message>p{color:#172b4d;font-weight:700;font-size:17px;line-height:1.6;opacity:1}#sewingGuideDialog .support-overdue{color:#9e1b16;background:#fff0ee;border-left:4px solid #c62828;padding:12px;border-radius:6px;font-weight:800;font-size:16px;line-height:1.5}
+
+#mycrocleanAssistantDialog .support-message>p{color:#172b4d;font-weight:700;line-height:1.55}#mycrocleanAssistantDialog .support-overdue{color:#9e1b16;font-weight:800}#mycrocleanAssistantDialog [data-briefing]{max-height:38dvh;overflow:auto}#mycrocleanAssistantDialog [data-briefing] section{padding:10px;margin:8px 0;border-radius:8px}

@@ -35,6 +35,7 @@ Deno.serve(async(req:Request)=>{
   const quota=await rpc('laundry_assistant_quota',{p_consume:true});remaining=quota.remaining;
   if(!quota.allowed)return reply({error:'Hai raggiunto le 10 domande di oggi. La memoria resta consultabile.',remaining},429);
   const sources:any[]=[],messages:any[]=[{role:'system',content:system},{role:'user',content:JSON.stringify({question,conversation:history})}];
+  if(body.support===true&&!guide){const briefing=await rpc('laundry_assistant_briefing',{});sources.push({id:'source-1',title:'Il tuo lavoro e le priorità',updatedAt:briefing.asOf||new Date().toISOString()});messages.push({role:'system',content:'Assistenza personale all’utente autenticato. Usa il riepilogo verificato per rispondere a cosa devo fare. Piano stale significa precedenti assegnazioni da verificare. Non attribuire all’utente i lavori non assegnati. Rispondi in massimo 3 frasi brevi, con un passo concreto e le consegne scadute per prime. Non dichiarare di assegnare lavori o aprire schermate automaticamente.'},{role:'user',content:JSON.stringify({sourceId:'source-1',briefing})})}
   if(guide){
    const context=await rpc('laundry_assistant_context',{p_scope:'lots',p_query:'',p_lot:guide.lotId,p_archived:true});
    const priorities=await rpc('laundry_assistant_context',{p_scope:'guide',p_query:'',p_lot:null,p_archived:false});
