@@ -390,7 +390,7 @@ F.scanBlocked=async function(code,message){
  F.feedback={tone:'stop',title:'USCITA NON REGISTRATA',message:message+' Codice: '+code};
  await acknowledge('USCITA NON REGISTRATA',message+' Codice: '+code);
 };
-const oldMismatch=showLotMismatch;showLotMismatch=function(code,info){if(!F.active)return oldMismatch(code,info);F.feedback={tone:'stop',title:'FERMATI',message:info.reason};return acknowledge('FERMATI',info.reason+' Codice: '+code)};
+const oldMismatch=showLotMismatch;showLotMismatch=function(code,info){if(!F.active)return oldMismatch(code,info);const lots=info.others?.length?' Lotto'+(info.others.length>1?'i':'')+' di appartenenza: '+info.others.map(l=>lotno(l)).join(', ')+'.':'';const message=info.reason+lots+' Codice: '+code;F.feedback={tone:'stop',title:'FERMATI',message};return acknowledge('FERMATI',message)};
 const oldAlert=timedProductAlert;timedProductAlert=async function(title,lines,seconds,code){if(title==='Attenzione prodotto'&&(productAtWashLimit(db.garments.find(g=>g.id===code))||(['Lavorazione','Uscita'].includes(stage)&&current?.rows.find(r=>r.code===code)?.discardForReturn))){
  lines=lines.filter(line=>!line.startsWith('Prodotto segnato come SCARTO.')&&!line.startsWith('Limite lavaggi RAGGIUNTO O SUPERATO:'));
  if(!lines.length)return true;
