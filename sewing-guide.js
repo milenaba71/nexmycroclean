@@ -15,10 +15,10 @@
   if(lotBusy()||washBusy||dryBusy||cloudBusy)return notify('Attendi la registrazione in corso.');
   const id=++generation;context={...selected,email:cloudUser.email};controller=null;
   const lot=db.lots.find(l=>l.id===selected.lotId);if(!lot)return;
-  dialog.innerHTML=`<div class="sewing-guide-heading"><div><h2>La tua guida IA</h2><p>${esc(lotno(lot))} · ${esc(lot.client)}</p></div>${button('Chiudi guida','close')}</div>
-   <p>Ti aiuto a scegliere il prossimo passo. Le priorità sono proposte da verificare con il responsabile.</p>
-   <div class="sewing-guide-prompts">${button('Cosa faccio prima?','priority')}${button('Cosa manca in questo lotto?','remaining')}${button('Ho un problema','problem')}</div>
-   <details class="sewing-guide-actions"><summary>Apri una funzione del gestionale</summary>
+  dialog.innerHTML=`<div class="sewing-guide-heading"><div><h2>🤖 Ti aiuto io</h2><p>${esc(lotno(lot))} · ${esc(lot.client)}</p></div>${button('Chiudi guida','close')}</div>
+   <p class="support-intro">Un passo alla volta, sul lotto che stai lavorando.</p>
+   <div class="sewing-guide-prompts">${button('Da dove inizio?','priority')}${button('Cosa manca?','remaining')}${button('Ho un problema','problem')}</div>
+   <details class="sewing-guide-actions"><summary>Azioni sul capo</summary>
     <label>Codice / tag del capo<input data-guide-code type="text" autocomplete="off" placeholder="Scansiona o scrivi il codice"></label>
     <div>${button('Apri capo','product')}${userCan('lots_work')?button('Registra etichettatura','label')+button('Registra riparazione','repair')+button('Segnala intervento da fare','request'):''}${button('Apri elenco del lotto','list')}</div>
     <p>Questi pulsanti aprono le schermate di lavoro. Controlla il capo e conferma lì la registrazione.</p><p data-guide-error role="alert"></p>
@@ -26,7 +26,7 @@
   dialog.querySelector('[data-guide-code]').value=selected.code;
   dialog.showModal();
   try{
-   await import('./assistant-memory.js?v=20261201-guide');
+   await import('./assistant-memory.js?v=20261201-support');
    if(!valid()||id!==generation)return;
    const historyKey=context.email+'|'+selected.lotId;
    if(!conversations.has(historyKey))conversations.set(historyKey,[]);
@@ -73,7 +73,7 @@
   if(dialog.open&&context?.lotId!==selected.lotId)dialog.close();
   if(existing&&existing.dataset.lot===String(selected.lotId))return;
   existing?.remove();const host=document.createElement('section');host.id='sewingGuidePanel';host.dataset.lot=selected.lotId;host.className='sewing-guide-panel';
-  host.innerHTML=isHidden()?button('Riapri guida IA','open'):`<div><strong>La tua guida IA · Reparto cucito</strong><p>Ti aiuto a capire cosa fare prima e il prossimo passo per questo lotto.</p></div>${button('Guidami','open')}${button('Chiudi guida','hide')}`;
+  host.innerHTML=isHidden()?button('Riapri guida IA','open'):`<div><strong>La tua guida IA · Reparto cucito</strong><p>Hai bisogno di una mano? Chiedimi da dove iniziare.</p></div>${button('Guidami','open')}${button('Chiudi guida','hide')}`;
   host.addEventListener('click',event=>{const action=event.target.closest('[data-guide-action]')?.dataset.guideAction;if(action==='open')void open();if(action==='hide')hide(true)});
   const title=document.querySelector('#app .floor-title');if(title)title.after(host);else document.getElementById('app').prepend(host);
  }
