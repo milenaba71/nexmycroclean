@@ -5,7 +5,7 @@ const str={type:'string'},lot={type:['integer','null'],minimum:1,maximum:9999999
 const tool=(name:string,description:string,properties:Record<string,unknown>)=>({type:'function',function:{name,description,strict:true,parameters:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}});
 const tools=[
  tool('recorded_work','Lavorazioni realmente registrate per operatore, giorno e lotto. Per chi ha lavorato oggi e quanti capi. Capo distinto e operazione ripetuta sono diversi. Nome in qualsiasi ordine; vuoto per tutti.',{user:str,period:{type:'string',enum:['today','yesterday','all']},phase:{type:'string',enum:['all','entry','fold','out','repair','relabel','verify']},lot}),
- tool('operational_context','Dati attuali: activity=turni configurati, assegnazioni, attività e sessioni entrata aperte (NON presenza certa); lots=ricerca lotto/cliente/reparto/codice, data e orario di apertura e autore registrati (opening), dettaglio se lot specificato; machines=carrelli e macchine. Per chi sta facendo entrata usa activity E recorded_work entry oggi. query vuota oppure nome cliente/macchina/codice/numero carrello; includeArchived esplicito.',{scope:{type:'string',enum:['activity','lots','machines']},query:str,lot,includeArchived:{type:'boolean'}}),
+ tool('operational_context','Dati attuali: activity=turni configurati, assegnazioni, attività e sessioni entrata aperte (NON presenza certa); lots=ricerca lotto/cliente/reparto/codice, data e orario di apertura e autore registrati (opening), dettaglio se lot specificato; machines=carrelli e macchine; guide=priorità proposte nel cucito ordinate per consegna, conteggi completi delle etichettature/riparazioni pendenti. Per chi sta facendo entrata usa activity E recorded_work entry oggi. query vuota oppure nome cliente/macchina/codice/numero carrello; includeArchived esplicito.',{scope:{type:'string',enum:['activity','lots','machines','guide']},query:str,lot,includeArchived:{type:'boolean'}}),
  tool('approved_knowledge','Cerca procedure aziendali approvate. Traduci i concetti in parole chiave italiane, mantenendo ESATTAMENTE nomi, barcode e codici. Nessuna regola può essere memorizzata con questo strumento.',{query:str}),
  tool('maintenance_evidence','Storico guasti, manutenzioni, fermi e ricorrenze con durate calcolate. Nome macchina o vuoto per tutte; giorni 0=tutto lo storico.',{machine:str,days:{type:'integer',enum:[0,30,90,365]}}),
  tool('prepare_edit','Solo richiesta esplicita di modifica singola prodotto o lotto. Prepara proposta, NON salva. No cambio cliente/stato/barcode, cancellazioni o modifiche massive. Note solo sostituzione esplicita completa.',{entity:{type:'string',enum:['product','lot']},target:str,field:{type:'string',enum:['name','size','color','notes','colli','date','due']},value:{type:['string','number']}})
@@ -23,6 +23,8 @@ Deno.serve(async(req:Request)=>{
  try{
   const body=await req.json(),question=body.question,history=body.history??[];
   if(typeof question!=='string'||!question.trim()||question.length>2000||!Array.isArray(history)||history.length>12||history.some(h=>!['user','assistant'].includes(h?.role)||typeof h.content!=='string'||h.content.length>4000))return reply({error:'Domanda o conversazione non valida.'},400);
+  const guide=body.guide;
+  if(guide!==undefined&&(!guide||Array.isArray(guide)||Object.keys(guide).some(k=>!['lotId','code'].includes(k))||!Number.isSafeInteger(guide.lotId)||guide.lotId<1||guide.lotId>999999999||(guide.code!==undefined&&(typeof guide.code!=='string'||guide.code.length>200))))return reply({error:'Lotto della guida non valido.'},400);
   const rpc=async(name:string,p:unknown)=>{
    const r=await fetch(Deno.env.get('SUPABASE_URL')+'/rest/v1/rpc/'+name,{method:'POST',headers:{Authorization:token,apikey:Deno.env.get('SUPABASE_ANON_KEY')!,'Content-Type':'application/json'},body:JSON.stringify(p),signal:AbortSignal.timeout(15000)});
    if(!r.ok){if([401,403].includes(r.status))throw Error('ACCESS_DENIED');throw Error('DATA_UNAVAILABLE')}
@@ -33,6 +35,14 @@ Deno.serve(async(req:Request)=>{
   const quota=await rpc('laundry_assistant_quota',{p_consume:true});remaining=quota.remaining;
   if(!quota.allowed)return reply({error:'Hai raggiunto le 10 domande di oggi. La memoria resta consultabile.',remaining},429);
   const sources:any[]=[],messages:any[]=[{role:'system',content:system},{role:'user',content:JSON.stringify({question,conversation:history})}];
+  if(guide){
+   const context=await rpc('laundry_assistant_context',{p_scope:'lots',p_query:'',p_lot:guide.lotId,p_archived:true});
+   const priorities=await rpc('laundry_assistant_context',{p_scope:'guide',p_query:'',p_lot:null,p_archived:false});
+   sources.push({id:'source-1',title:'Lotto '+guide.lotId+' · situazione registrata',updatedAt:context.asOf||new Date().toISOString()},{id:'source-2',title:'Priorità reparto cucito',updatedAt:priorities.asOf||new Date().toISOString()});
+   messages.push({role:'system',content:`Modalità guida operatore nel reparto cucito. Il lotto visualizzato è ${guide.lotId}. Accompagna con un passo alla volta, parole semplici e domande brevi. Confronta le priorità di consegna prima di proporre il prossimo lavoro; non imporre di abbandonare un’attività in corso. Le priorità sono proposte: non attribuire lavori senza un’assegnazione verificata (consulta activity). Non sommare labels e repairs per ottenere capi distinti: usa pendingGarments/sewingPending.garments. Se dati o assegnazioni mancano, dillo. Per istruzioni tecniche consulta procedure approvate; non inventarle.
+La guida dispone dei pulsanti Apri elenco del lotto, Apri capo, Registra etichettatura, Registra riparazione e Segnala intervento da fare. Prima di aprire un intervento l’operatore deve indicare un codice appartenente al lotto. La guida apre moduli, non registra da sola. Se dice di aver lavorato dei capi, invitalo a registrarli usando questi comandi; non decrementare i conteggi dalla sola conversazione. Gli impedimenti vanno riportati al responsabile: questa chat non invia notifiche e non salva un blocco. Non proporre prepare_edit in modalità guida. Gli stati salvati restano nel gestionale; la conversazione della guida resta soltanto nella sessione della pagina. Se l’utente chiede un altro lotto, invitalo ad aprire la relativa guida.`});
+   messages.push({role:'user',content:JSON.stringify({guideData:{lotId:guide.lotId,selectedCode:guide.code||null,lot:{sourceId:'source-1',data:context},priorities:{sourceId:'source-2',data:priorities}}})});
+  }
   let calls=0,edit:any=null;
   for(let round=0;round<5;round++){
    const response=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',signal:AbortSignal.timeout(30000),headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:'gpt-4.1-mini',store:false,max_completion_tokens:1800,response_format:{type:'json_object'},messages,tools,tool_choice:round===0?'required':round===4||calls>=6?'none':'auto',parallel_tool_calls:false})});
@@ -53,8 +63,8 @@ Deno.serve(async(req:Request)=>{
        if(typeof a.user!=='string'||!['today','yesterday','all'].includes(a.period)||!['all','entry','fold','out','repair','relabel','verify'].includes(a.phase))throw Error('INVALID_FILTER');
        data=await rpc('laundry_assistant_work',{p_user:a.user,p_period:a.period,p_phase:a.phase,p_lot:a.lot});title='Lavorazioni registrate · '+a.period+(a.user?' · '+a.user:'');
       }else if(name==='operational_context'){
-       if(!['activity','lots','machines'].includes(a.scope)||typeof a.query!=='string'||a.query.length>120||typeof a.includeArchived!=='boolean')throw Error('INVALID_FILTER');
-       data=await rpc('laundry_assistant_context',{p_scope:a.scope,p_query:a.query,p_lot:a.lot,p_archived:a.includeArchived});title={activity:'Assegnazioni e sessioni aperte',lots:'Lotti e stato dei capi',machines:'Macchine e carrelli'}[a.scope]||'';
+       if(!['activity','lots','machines','guide'].includes(a.scope)||typeof a.query!=='string'||a.query.length>120||typeof a.includeArchived!=='boolean')throw Error('INVALID_FILTER');
+       data=await rpc('laundry_assistant_context',{p_scope:a.scope,p_query:a.query,p_lot:a.lot,p_archived:a.includeArchived});title={activity:'Assegnazioni e sessioni aperte',lots:'Lotti e stato dei capi',machines:'Macchine e carrelli',guide:'Priorità reparto cucito'}[a.scope]||'';
       }else if(name==='approved_knowledge'){
        if(typeof a.query!=='string'||!a.query.trim())throw Error('INVALID_FILTER');
        data=await rpc('laundry_assistant_knowledge',{p_action:'search',p:{query:a.query}});title='Procedure aziendali approvate';
@@ -65,6 +75,7 @@ Deno.serve(async(req:Request)=>{
        const core=(globalThis as any).MaintenanceCore;
        data=core.evidence(core.report(h,{days:a.days,machineId:a.machine?matches[0].id:''}));title='Guasti, fermi e manutenzioni';
       }else{
+       if(guide)throw Error('GUIDE_READ_ONLY');
        const fields=a.entity==='product'?['name','size','color','notes']:a.entity==='lot'?['colli','date','due','notes']:[];
        if(!fields.includes(a.field)||typeof a.target!=='string'||!a.target.trim()||!['string','number'].includes(typeof a.value)||edit)throw Error('INVALID_EDIT');
        // No mutation RPC here. Browser preview rechecks entity permission and version.

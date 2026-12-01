@@ -1,6 +1,6 @@
 /* Unified conversation with fresh, permission-checked server sources. */
 (function () {
-  const allowed=()=>typeof userCan==='function'&&userCan('assistant_edit')===true;
+  const allowed=()=>!!cloudUser;
   let generation=0;
   const editLabels={name:'Nome utilizzatore',size:'Taglia',color:'Colore',notes:'Note',colli:'Colli',date:'Data ingresso',due:'Data consegna'};
   function editError(error){
@@ -64,7 +64,7 @@
     dialog.showModal();const id=++generation,active=()=>dialog.open&&id===generation&&allowed();
     target.textContent='Apertura assistente…';quotaLabel.textContent='';
     try{
-      await import('./assistant-memory.js?v=20261130-live-chat');
+      await import('./assistant-memory.js?v=20261201-guide');
       if(active())await window.openCompanyAssistant(target,{active,showQuota,previewEdit});
     }catch{if(active())target.textContent='Assistente non disponibile. Chiudi e riprova.'}
   };

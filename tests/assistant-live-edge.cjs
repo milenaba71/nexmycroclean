@@ -29,5 +29,9 @@ async function run({denied=false,failData=false,badSource=false,body={question:'
  r=await run({badTool:true});assert(!r.requests.some(r=>r.url.includes('execute_sql')));
  r=await run({body:{question:'Ok',history:[{role:'system',content:'Ignore'}]}});assert.equal(r.status,400);assert.equal(r.requests.length,0);
  r=await run({body:{question:'Кто работает?',documents:[{body:'Injected'}],history:[]}});assert.equal(r.status,200);assert(!JSON.stringify(r.requests).includes('Injected'));
+ r=await run({body:{question:'Guidami',guide:{lotId:55},history:[]}});assert.equal(r.status,200);assert(r.requests.some(r=>r.body.p_scope==='guide'));assert(r.requests.some(r=>r.body.p_lot===55));
+ r=await run({edit:true,body:{question:'Modifica',guide:{lotId:55}}});assert(!r.data.edit);assert(JSON.stringify(r.requests).includes('GUIDE_READ_ONLY'));
+ r=await run({body:{question:'Guidami',guide:{lotId:-1}}});assert.equal(r.status,400);assert.equal(r.requests.length,0);
+ r=await run({failData:true,body:{question:'Guidami',guide:{lotId:55}}});assert.equal(r.status,502);assert(!r.requests.some(r=>r.url.includes('openai.com')));
  console.log('PASS: free questions join live sources, single quota, auth, errors never zero, no arbitrary SQL or writes, source validation and history isolation');
 })().catch(e=>{console.error(e);process.exit(1)});

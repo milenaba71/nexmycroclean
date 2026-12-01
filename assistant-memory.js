@@ -1,10 +1,10 @@
 /* Persistent approved knowledge; conversation stays in this open panel only. */
-window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit}){
+window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,guide,conversation}){
  const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
  const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.className='btn secondary';b.onclick=fn;return b};
  const label=(text,input)=>{const l=el('label',text);l.append(input);input.style.width='100%';return l};
- const errorText=e=>/KNOWLEDGE_CONFLICT/.test(e?.message||'')?'La regola è stata aggiornata. Il tuo testo resta qui: riapri la memoria per confrontare la versione attuale.':/FORBIDDEN|PERMISSION_DENIED|SUPER_ADMIN/.test(e?.message||'')?'Questa operazione richiede il Super amministratore.':e?.message||'Operazione non completata.';
- let canTrain=false,epoch=0,sending=false,saving=false,dictating=false;const history=[];
+ const errorText=e=>/KNOWLEDGE_CONFLICT/.test(e?.message||'')?'La regola è stata aggiornata. Il tuo testo resta qui: riapri la memoria per confrontare la versione attuale.':/FORBIDDEN|PERMISSION_DENIED|SUPER_ADMIN|TRAINING_PERMISSION_REQUIRED/.test(e?.message||'')?'Serve un amministratore abilitato a Insegna all’IA.':e?.message||'Operazione non completata.';
+ let canTrain=false,epoch=0,sending=false,saving=false,dictating=false;const history=conversation||[];
  const nav=el('div'),view=el('div'),chat=el('div'),thread=el('div'),input=el('textarea'),status=el('p');input.maxLength=2000;input.rows=3;input.dir='auto';input.placeholder='Scrivi la domanda nella tua lingua…';status.setAttribute('role','status');
  const teach=btn('Insegna all’IA',()=>edit());teach.hidden=true;
  const chatButton=btn('Conversazione',()=>{epoch++;view.replaceChildren(chat)}),memoryButton=btn('Memoria approvata',()=>list());
@@ -13,13 +13,13 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit}
  function message(who,text,sources=[],question=''){
   const box=el('section');box.style.cssText='border:1px solid #dce2ef;border-radius:10px;padding:12px;margin:12px 0;overflow-wrap:anywhere';box.append(el('strong',who),paragraph(text));
   if(sources.length){const d=el('details');d.append(el('summary','Dati e fonti consultati'));for(const s of sources)d.append(el('p',s.title+(s.revision?' · versione '+s.revision:'')+' · '+new Date(s.updatedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));box.append(d)}
-  if(who==='IA'&&canTrain)box.append(btn('Correggi / insegna la regola',()=>edit({title:question.slice(0,120),body:'',source:'Correzione approvata dal Super amministratore'})));
+  if(who==='IA'&&canTrain)box.append(btn('Correggi / insegna la regola',()=>edit({title:question.slice(0,120),body:'',source:'Correzione approvata da un amministratore abilitato'})));
   thread.append(box);
  }
  const send=btn('Invia',async()=>{
   const question=input.value.trim();if(!question||sending||dictating||!active())return;sending=true;send.disabled=true;status.textContent='L’IA sta verificando i dati del gestionale…';
   try{
-   const {data,error}=await appSupabase.functions.invoke('mycroclean-assistant',{body:{question,history:history.slice(-12)}});
+   const {data,error}=await appSupabase.functions.invoke('mycroclean-assistant',{body:{question,history:history.slice(-12),...(guide?{guide}:{})}});
    if(!active())return;
    if(error){const detail=await error.context?.json?.().catch(()=>null);if(!active())return;showQuota(detail?.remaining);throw Error(detail?.error||'Servizio IA non disponibile.')}
    showQuota(data.remaining);message('Tu',question);message('IA',data.answer,data.sources,question);
@@ -29,7 +29,8 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit}
   }catch(e){if(active())status.textContent=errorText(e)}finally{if(active()){sending=false;send.disabled=false}}
  });
  const clear=btn('Nuova conversazione',()=>{if(sending)return;voice?.cancel();history.length=0;thread.replaceChildren();input.value='';status.textContent='Conversazione azzerata. La memoria approvata resta salvata.'});
- chat.append(el('h3','Cosa vuoi sapere?'),el('p','Chiedi di operatori, lotti, carrelli, guasti o procedure. Per esempio: «Chi ha fatto l’entrata oggi?» oppure «Cosa manca per terminare il lotto 80?». Puoi scrivere o dettare nella tua lingua.'),el('small','L’IA consulta i dati aggiornati disponibili e distingue attività registrate e assegnazioni. Domanda, conversazione e dati pertinenti vengono elaborati da OpenAI. Le modifiche richiedono anteprima e conferma.'),thread,label('Messaggio',input),send,clear,status);
+ if(guide)for(const h of history)message(h.role==='user'?'Tu':'IA',h.content);
+ chat.append(el('h3',guide?'La tua guida nel reparto cucito':'Cosa vuoi sapere?'),el('p','Chiedi di operatori, lotti, carrelli, guasti o procedure. Per esempio: «Chi ha fatto l’entrata oggi?» oppure «Cosa manca per terminare il lotto 80?». Puoi scrivere o dettare nella tua lingua.'),el('small','L’IA consulta i dati aggiornati disponibili e distingue attività registrate e assegnazioni. Domanda, conversazione e dati pertinenti vengono elaborati da OpenAI. Le modifiche richiedono anteprima e conferma.'),thread,label('Messaggio',input),send,clear,status);
  const voice=window.attachDictation?.(input,{isActive:()=>!sending&&active()&&view.contains(chat),onBusy:busy=>{dictating=busy;send.disabled=busy||sending}});if(voice)input.closest('label').after(voice.element);
  input.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send.click()}};
  target.replaceChildren(nav,view);view.append(chat);
@@ -39,7 +40,7 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit}
   try{const data=await rpc('list',{query});if(!active()||id!==epoch)return;canTrain=data.canTrain;teach.hidden=!canTrain;
    const search=el('input');search.value=query;search.maxLength=120;const results=el('div');
    view.replaceChildren(el('h3','Memoria aziendale approvata'),el('p',data.total+' regole attive. Le regole approvate sono consultabili dagli utenti abilitati all’assistente.'),label('Cerca nelle regole',search),btn('Cerca',()=>list(search.value)),results);
-   for(const d of data.documents){const box=el('section');box.style.cssText='border-bottom:1px solid #dce2ef;padding:12px 0';const details=el('details');details.append(el('summary',d.title+' · v'+d.revision),paragraph(d.body),el('p','Fonte: '+(d.source||'Inserimento del Super amministratore')));box.append(details);if(canTrain)box.append(btn('Modifica',()=>edit(d)),btn('Disattiva regola',async()=>{if(saving)return;saving=true;try{await rpc('archive',{id:d.id,revision:d.revision});saving=false;if(active()&&id===epoch)list(query)}catch(e){if(active())box.append(paragraph(errorText(e)))}finally{saving=false}}));results.append(box)}
+   for(const d of data.documents){const box=el('section');box.style.cssText='border-bottom:1px solid #dce2ef;padding:12px 0';const details=el('details');details.append(el('summary',d.title+' · v'+d.revision),paragraph(d.body),el('p','Fonte: '+(d.source||'Inserimento di un amministratore abilitato')));box.append(details);if(canTrain)box.append(btn('Modifica',()=>edit(d)),btn('Disattiva regola',async()=>{if(saving)return;saving=true;try{await rpc('archive',{id:d.id,revision:d.revision});saving=false;if(active()&&id===epoch)list(query)}catch(e){if(active())box.append(paragraph(errorText(e)))}finally{saving=false}}));results.append(box)}
    if(!data.documents.length)results.append(el('p','Nessuna regola trovata. Usa Insegna all’IA per inserire la prima procedura.'));
    if(data.documents.length===100)results.append(el('p','Mostrate le prime 100 regole. Usa la ricerca per restringere l’elenco.'));
   }catch(e){if(active()&&id===epoch)view.replaceChildren(paragraph(errorText(e)),btn('Riprova',()=>list(query)))}
@@ -65,4 +66,5 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit}
   };
  }
  try{const data=await rpc('status');if(active()){canTrain=data.canTrain;teach.hidden=!canTrain;status.textContent=data.total?'Memoria disponibile: '+data.total+' regole approvate.':'Puoi già chiedere informazioni sui dati operativi. Per aggiungere procedure usa Insegna all’IA.'}}catch(e){if(active())status.textContent=errorText(e)}
+ return {ask(question){if(sending||!active())return;input.value=question;send.click()}};
 };
