@@ -42,7 +42,7 @@
    if(!conversations.has(historyKey))conversations.set(historyKey,[]);
    controller=await window.openCompanyAssistant(dialog.querySelector('[data-guide-chat]'),{
     active:()=>valid()&&id===generation,support:true,...(lot?{guide:{lotId:selected.lotId,department:selected.department,...(selected.code?{code:selected.code}:{})}}:{}),conversation:conversations.get(historyKey),
-    showQuota:n=>{if(valid()&&Number.isInteger(n))dialog.querySelector('[data-guide-quota]').textContent='Domande IA disponibili oggi: '+n+' su 10.'}
+    showQuota:n=>{if(valid())dialog.querySelector('[data-guide-quota]').textContent='Domande senza limite giornaliero.'}
    });
    if(valid()&&id===generation&&conversations.get(historyKey).length===0)controller.ask('Sono in '+selected.department+(lot?', lotto '+selected.lotId:'')+'. Guidami: verifica lavoro assegnato e priorità, poi dimmi il primo passo concreto per questo reparto.');
   }catch{if(valid()&&id===generation)dialog.querySelector('[data-guide-chat]').textContent='Guida non disponibile. Chiudi e riprova.'}

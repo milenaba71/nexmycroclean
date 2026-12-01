@@ -19,7 +19,7 @@ Restituisci JSON {answer:string,sourceIds:string[]}. Risposta concreta, breve, l
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response(null,{headers});if(req.method!=='POST')return reply({},405);
  const token=req.headers.get('authorization');if(!token)return reply({},401);
- let remaining:number|undefined;
+ let remaining:number|null|undefined;
  try{
   const body=await req.json(),question=body.question,history=body.history??[];
   if(typeof question!=='string'||!question.trim()||question.length>2000||!Array.isArray(history)||history.length>12||history.some(h=>!['user','assistant'].includes(h?.role)||typeof h.content!=='string'||h.content.length>4000))return reply({error:'Domanda o conversazione non valida.'},400);
@@ -33,7 +33,7 @@ Deno.serve(async(req:Request)=>{
   await rpc('laundry_assistant_knowledge',{p_action:'status',p:{}});
   const key=Deno.env.get('PRODUCT_PHOTO_OPENAI_KEY');if(!key)return reply({error:'Servizio IA da configurare.'},503);
   const quota=await rpc('laundry_assistant_quota',{p_consume:true});remaining=quota.remaining;
-  if(!quota.allowed)return reply({error:'Hai raggiunto le 10 domande di oggi. La memoria resta consultabile.',remaining},429);
+  if(!quota.allowed)return reply({error:'Accesso alle domande non disponibile.',remaining},429);
   const sources:any[]=[],messages:any[]=[{role:'system',content:system},{role:'user',content:JSON.stringify({question,conversation:history})}];
   if(body.support===true&&!guide){const briefing=await rpc('laundry_assistant_briefing',{});sources.push({id:'source-1',title:'Il tuo lavoro e le priorità',updatedAt:briefing.asOf||new Date().toISOString()});messages.push({role:'system',content:'Assistenza personale all’utente autenticato. Usa il riepilogo verificato per rispondere a cosa devo fare. Piano stale significa precedenti assegnazioni da verificare. Non attribuire all’utente i lavori non assegnati. Rispondi in massimo 3 frasi brevi, con un passo concreto e le consegne scadute per prime. Non dichiarare di assegnare lavori o aprire schermate automaticamente.'},{role:'user',content:JSON.stringify({sourceId:'source-1',briefing})})}
   if(guide){

@@ -57,7 +57,7 @@
 
   dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>🤖 Consegne e priorità</h2><button class="btn secondary" type="button" data-close>Chiudi</button></div><div data-briefing></div><div data-conversation></div><small data-quota aria-live="polite"></small>';
   const target=dialog.querySelector('[data-conversation]'),quotaLabel=dialog.querySelector('[data-quota]');
-  function showQuota(n){if(Number.isInteger(n))quotaLabel.textContent='Domande disponibili oggi: '+n+' su 10. Rinnovo a mezzanotte (Italia).'}
+  function showQuota(){quotaLabel.textContent='Domande senza limite giornaliero.';}
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
   dialog.onclose=()=>{generation++;target.replaceChildren()};
   async function openAssistant(){

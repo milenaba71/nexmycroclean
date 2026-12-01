@@ -57,7 +57,7 @@ window.openMaintenanceAssistant=async function(target,{active,showQuota,machine=
    for(const m of state.machines){const o=el('option',m.name);o.value=m.id;machineSelect.append(o)}
    machineSelect.value=state.machines.some(m=>m.id===chosen)?chosen:'';
    if(machine){const matches=state.machines.filter(m=>m.name.toLowerCase().includes(machine.toLowerCase())||m.id===machine);if(matches.length===1)machineSelect.value=matches[0].id;else filterNotice='Il nome macchina nella domanda non è univoco o non è presente: seleziona la macchina dal menu. Per ora sono mostrate tutte.';machine=''}
-   target.replaceChildren(controls,result,analyze,el('p','L’analisi invia a OpenAI solo dati di guasti e manutenzioni selezionati, incluse le note pertinenti. Consuma una delle 10 domande giornaliere. I riepiloghi non consumano domande.'),ai);draw();
+   target.replaceChildren(controls,result,analyze,el('p','L’analisi invia a OpenAI solo dati di guasti e manutenzioni selezionati, incluse le note pertinenti. Le domande non hanno un limite giornaliero.'),ai);draw();
   }catch(e){if(active()&&id===version){ai.textContent='Impossibile leggere lo storico. Verifica accesso e connessione, poi premi Aggiorna.';target.replaceChildren(controls,ai)}}
   finally{if(active())refresh.disabled=false}
  }
