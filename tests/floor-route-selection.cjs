@@ -18,7 +18,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
  });
  const operator=fs.readFileSync('operator-view.js','utf8');
  await page.addScriptTag({content:operator.split('\n').find(l=>l.startsWith('F.drawProducts=function(){'))});
- await page.addScriptTag({content:fs.readFileSync('wash-batches.js','utf8').split('// Apply the chosen entry route atomically to the selected garments.')[1]});
+ await page.addScriptTag({content:fs.readFileSync('wash-batches.js','utf8').split('// Apply the chosen entry route atomically to the selected garments.')[1].split('// Edit a pending cart')[0]});
  await page.addScriptTag({path:'floor-route-selection.js'});
  await page.evaluate(()=>F.drawProducts());
  assert.equal(await page.locator('[data-floor-route-pick]').count(),10);

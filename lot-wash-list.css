@@ -1,0 +1,4 @@
+.entry-wash-heading th{background:#e8f1fb!important;color:#163d67;font-size:16px;text-align:left;padding:16px!important;border-top:3px solid #6395c4;white-space:normal}
+.cart-contents{width:100%;min-width:0}.cart-contents label{display:grid;gap:8px}.cart-contents input{width:100%;box-sizing:border-box}.cart-contents td{white-space:normal;overflow-wrap:anywhere}.cart-contents .tools{position:sticky;bottom:0;background:white;padding:12px 0;margin-bottom:0}.wash-cart [data-cart-contents]{padding:10px 0;font-weight:700;text-align:left}
+@media(max-width:760px){#floorProducts .floor-products-table .entry-wash-heading{display:block;background:#e8f1fb;padding:0!important}#floorProducts .floor-products-table .entry-wash-heading th{display:block;width:auto}.cart-contents .scroll{max-width:100%;overflow:auto}.cart-contents th,.cart-contents td{min-width:100px}}
+.floor-lot .wash-cart [data-cart-contents]{display:inline-block}
