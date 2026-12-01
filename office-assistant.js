@@ -55,7 +55,7 @@
   button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));z-index:20;border:1px solid #ccd7e4;border-radius:50%;background:white;height:56px;width:56px;min-height:56px;padding:0;font-size:26px;cursor:pointer;box-shadow:0 2px 8px #203b7826';
   const dialog=document.createElement('dialog');dialog.id='mycrocleanAssistantDialog';dialog.setAttribute('aria-label','Assistente IA Mycroclean');dialog.style.cssText='width:min(94vw,760px);max-height:88dvh;overflow:auto;padding:18px;border:1px solid #ccd7e4;border-radius:12px';
 
-  dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>🤖 Il tuo lavoro e le priorità</h2><button class="btn secondary" type="button" data-close>Chiudi</button></div><div data-briefing></div><div data-conversation></div><small data-quota aria-live="polite"></small>';
+  dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>🤖 Consegne e priorità</h2><button class="btn secondary" type="button" data-close>Chiudi</button></div><div data-briefing></div><div data-conversation></div><small data-quota aria-live="polite"></small>';
   const target=dialog.querySelector('[data-conversation]'),quotaLabel=dialog.querySelector('[data-quota]');
   function showQuota(n){if(Number.isInteger(n))quotaLabel.textContent='Domande disponibili oggi: '+n+' su 10. Rinnovo a mezzanotte (Italia).'}
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
@@ -71,14 +71,19 @@
   };
   button.onclick=openAssistant;
   async function loadBriefing(active){
-   const box=dialog.querySelector('[data-briefing]');box.textContent='Controllo il lavoro assegnato e le scadenze…';
+   const box=dialog.querySelector('[data-briefing]');box.textContent='Controllo i lotti da consegnare e le scadenze…';
    try{const {data,error}=await appSupabase.rpc('laundry_assistant_briefing',{});if(!active())return;if(error)throw error;
     box.replaceChildren();const text=(tag,value,parent=box)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
     text('p','Ciao '+(data.name||'')+'. Ecco da dove iniziare.').style.fontWeight='700';
-    if(data.planStale)text('p','Piano da aggiornare: queste sono le precedenti assegnazioni. Verifica le priorità con il responsabile.').className='support-overdue';
+    const lots=data.deliveries||[],late=lots.filter(l=>l.due&&l.due.slice(0,10)<data.today);
+    const renderLots=(rows,host)=>{for(const l of rows){const row=text('section','',host);row.className='support-message support-assistant';text('strong','Lotto '+l.id+' · '+(l.client||'Cliente non indicato'),row);const due=l.due?.slice(0,10),overdue=due&&due<data.today;const days=overdue?Math.round((Date.parse(data.today)-Date.parse(due))/86400000):0;text('p',due?(overdue?'IN RITARDO DI '+days+' GIORNI · PRIORITÀ. Consegna scaduta: ':due===data.today?'DA CONSEGNARE OGGI · ':'Consegna: ')+due.split('-').reverse().join('/'):'Data di consegna da definire',row).style.color=overdue?'#9e1b16':'#172b4d';text('p',l.total===0?'Lotto senza capi caricati: verifica il carico.':l.remaining+' capi ancora da registrare in uscita su '+l.total+'.',row)}};
+    text('h3',late.length?'Lotti in ritardo da consegnare · '+late.length:'Nessun lotto in ritardo');renderLots(late,box);
+    const todayLots=lots.filter(l=>l.due?.slice(0,10)===data.today);if(todayLots.length){text('h3','Consegne di oggi');renderLots(todayLots,box)}
+    const upcoming=lots.filter(l=>!l.due||l.due.slice(0,10)>data.today);if(upcoming.length){const more=text('details','');text('summary','Prossime consegne e date da definire · '+upcoming.length,more);renderLots(upcoming,more)}
+    if(data.planStale&&data.assigned?.length)text('p','Le assegnazioni di lavoro sotto riportate devono essere aggiornate. Le scadenze sopra sono lette direttamente dai lotti.');
     const render=(rows,host)=>{for(const t of rows){const row=document.createElement('section');row.className='support-message support-assistant';text('strong',t.title||'Lavorazione',row);text('p',(t.lots||[]).map(l=>'Lotto '+l.id+' · '+l.client).join(' / '),row);if(t.due){const due=t.due.slice(0,10),late=due<data.today;text('p',(late?'Consegna scaduta: in ritardo, priorità. ':'Consegna: ')+due.split('-').reverse().join('/'),row).style.color=late?'#9e1b16':'#172b4d'}text('p',(t.quantity??'—')+' capi · '+(t.status==='running'?'Lavoro avviato':t.status==='paused'?'In pausa':'Da svolgere'),row);const slots=t.segments||[];if(slots.length)text('small','Pianificato: '+[...new Set(slots.map(s=>s.date))].map(d=>d.split('-').reverse().join('/')).join(', '),row);host.append(row)}};
     if(data.assigned?.length){text('h3',data.planStale?'Precedente lavoro assegnato':'Il tuo lavoro · prima le scadenze più vicine');render(data.assigned.slice(0,3),box);if(data.assigned.length>3){const more=text('details','');text('summary','Altre attività assegnate',more);render(data.assigned.slice(3),more)}}
-    else text('p','Non hai lavori assegnati nel piano salvato. Chiedi al responsabile quale attività prendere in carico.');
+
     if(data.unassigned?.length){const more=text('details','');text('summary','Priorità ancora da assegnare · verifica con il responsabile',more);render(data.unassigned,more)}
    }catch{if(active()){box.textContent='Non riesco a leggere il piano. Non posso confermare le priorità: riprova.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Riprova';retry.onclick=()=>loadBriefing(active);box.append(retry)}}
   }

@@ -87,7 +87,7 @@ function pAttendance(){
   return `<div><label>${esc(pMember(op.email))}<select data-presence="${esc(op.email)}"${disabled}>${pOptions(choices,multiple?'multi':saved,'Da confermare')}</select></label><fieldset data-stations ${multiple?'':'hidden'}><legend>Postazioni disponibili</legend>${checks||'Configura le abilitazioni in Operatori e turni.'}</fieldset></div>`;
  }).join('');
  const range=pAdmin()&&operators.length?'<details><summary>Registra assenza dal giorno al giorno</summary><div class="tools">'+pSelect('absenceEmail','Operatore assente',operators.map(op=>[op.email,pMember(op.email)]))+pField('absenceFrom','Dal',day,'date')+pField('absenceTo','Al (compreso)',day,'date')+'</div></details>':'';
- $('#prodBody').innerHTML=pPanel('Presenze e postazioni','<div class="tools">'+pDateControl()+'</div><p>Per ogni persona scegli Assente oppure Presente con la postazione del giorno. Il piano usa solo le presenze salvate.</p><form id="dailyAttendance"><div class="prod-grid">'+rows+'</div>'+range+'<p role="alert"></p>'+(pAdmin()&&operators.length?'<button class="btn" type="submit">Salva presenze</button>':'')+'</form>'+(operators.length?'':'<p>Associa le persone in Operatori e turni.</p>')+pBtn('tab','board','Vai alla pianificazione'));
+ $('#prodBody').innerHTML=pPanel('Presenze e postazioni','<div class="tools">'+pDateControl()+'</div><p>Per ogni persona scegli Assente oppure Presente con la postazione del giorno. Il piano usa solo le presenze salvate.</p><form id="dailyAttendance">'+pField('presenceTo','Al giorno (compreso)',day,'date')+'<p>Le scelte selezionate si applicano a tutti i giorni dal giorno indicato fino al giorno finale. Le persone lasciate senza scelta mantengono le presenze già salvate.</p><div class="prod-grid">'+rows+'</div>'+range+'<p role="alert"></p>'+(pAdmin()&&operators.length?'<button class="btn" type="submit">Salva presenze</button>':'')+'</form>'+(operators.length?'':'<p>Associa le persone in Operatori e turni.</p>')+pBtn('tab','board','Vai alla pianificazione'));
  $('#dailyAttendance').onchange=event=>{
   if(event.target.matches('[data-presence]'))event.target.closest('label').nextElementSibling.hidden=event.target.value!=='multi';
  };
@@ -111,7 +111,12 @@ function pAttendance(){
     if(shifts.some(x=>!op.skills.includes(x.station)||!state.stations.some(s=>s.id===x.station&&s.active!==false)))throw Error(pMember(email)+' · Verifica le postazioni abilitate.');
     if(!shifts.length||!result.slots.length||result.error)warnings.push(pMember(email)+' · '+(result.error||'Turno da verificare'));
    }
-   next.attendance={...next.attendance,[day]:values};
+   const until=form.elements.presenceTo.value;
+   if(!until||until<day)throw Error('Il giorno finale deve essere uguale o successivo al giorno iniziale.');
+   const days=Math.round((Date.parse(until)-Date.parse(day))/86400000)+1;
+   if(!Number.isFinite(days)||days>366)throw Error('Scegli un intervallo massimo di 366 giorni.');
+   next.attendance={...next.attendance};
+   for(let i=0;i<days;i++){const date=PC.dateAdd(day,i);next.attendance[date]={...next.attendance[date],...values};}
    const email=form.elements.absenceEmail?.value;
    if(email)pApplyAbsenceRange(next,email,form.elements.absenceFrom.value,form.elements.absenceTo.value);
    await pRpc('save',{revision,data:next});
