@@ -13,6 +13,7 @@ const rpc=async(action,p={})=>(await db.query('select public.laundry_mask_stock(
 const move=(lineId,kind,quantity)=>rpc('move',{requestId:randomUUID(),lineId,kind,quantity});
 const oldpack=await move(c,'pack',100),oldship=await move(c,'ship',100);
 await db.exec(fs.readFileSync(path.join(__dirname,'../sql/mask-global-shipments.sql'),'utf8'));
+await db.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261201113000_mask_latest_load.sql'),'utf8'));
 assert.equal((await rpc('read')).stock,0);assert.equal((await rpc('history',{scope:'shipments'})).rows[0].quantity,100);
 const pa=await move(a,'pack',150),pb=await move(b,'pack',100);let state=await rpc('read',{query:'A'});assert.equal(state.stock,250);assert.equal(state.packed,350);assert.equal(state.shipped,100);assert.equal(state.total,3); // description also matches A
 state=await rpc('read',{query:'Old'});assert.equal(state.total,1);assert.equal(state.stock,250);assert.equal(state.rows[0].packed,100);
@@ -53,4 +54,5 @@ assert.equal((await rpc('read')).stock,beforeCustom);
 const competing=await Promise.allSettled([move(null,'ship',beforeCustom),move(null,'ship',1)]);
 assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);
 assert((await rpc('read')).stock>=0);
+const listed=await rpc('read');const dates=listed.rows.map(r=>r.last_loaded_at).filter(Boolean);assert.deepEqual(dates,[...dates].sort().reverse());assert(listed.rows.some(r=>r.last_loaded_by==='Test'));
 console.log('PASS pooled stock across DDTs, fixed 250, legacy preservation, filtered totals, idempotency, competing requests, notes correction, cancellations, negative stock and permissions');await db.close();})().catch(e=>{console.error(e);process.exit(1)});
