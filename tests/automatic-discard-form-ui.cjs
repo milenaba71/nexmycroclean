@@ -1,0 +1,14 @@
+const fs=require('fs'),assert=require('assert');
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
+(async()=>{const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{} )});
+try{const page=await browser.newPage();await page.setContent('<form id="productForm"><input name="wash" value="79"><input name="max" value="80"><div><label><input type="checkbox" name="SCARTO">Scarto</label></div></form>');
+ await page.evaluate(()=>{window.save=()=>{};window.productCard=()=>{};window.yes=x=>x==='SI'});
+ await page.addScriptTag({content:fs.readFileSync('discard.js','utf8')});await page.evaluate(()=>bindAutomaticProductDiscard(document.querySelector('form')));
+ const flag=page.locator('input[type=checkbox]');assert.equal(await flag.isChecked(),false);assert.equal(await flag.isEnabled(),true);
+ await page.locator('[name=wash]').fill('81');assert.equal(await flag.isChecked(),true);assert.equal(await flag.isEnabled(),false);
+ assert.equal(await page.evaluate(()=>new FormData(document.querySelector('form')).get('SCARTO')),'SI');await page.getByText(/Non serve indicare un motivo/).waitFor();
+ await page.locator('[name=max]').fill('100');assert.equal(await flag.isChecked(),false);assert.equal(await flag.isEnabled(),true);
+ await flag.check();await page.locator('[name=wash]').fill('101');await page.locator('[name=wash]').fill('10');assert.equal(await flag.isChecked(),true,'manual discard preserved');
+ assert.equal(await page.locator('[name=reason]').count(),0);assert.equal(await page.locator('[data-auto-discard-note]').count(),1);
+ console.log('PASS automatic discard form: threshold, immediate flag, submitted SI, custom limit, manual discard preserved, no reason requested');
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

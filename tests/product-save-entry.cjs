@@ -10,7 +10,7 @@ const ctx={current:{id:56,client:'CLIENT',rows:[]},stage:'Entrata',chosenProcess
  cloudAccept:data=>{ctx.db=data.db},prepareLabel:()=>{assert.equal(entries,1);assert.equal(ctx.current.rows.length,1);printed++},
  enqueueBarcode:async code=>{entries++;assert.equal(code,'NEW001');await Promise.resolve();if(!entryError)ctx.current.rows.push({code,state:'Entrato'});else messages.push('Errore scansione');}
 };
-vm.createContext(ctx);vm.runInContext(s.slice(s.indexOf('async function registerSavedProductInEntry'),s.indexOf('const garmentTableBeforeEditableBarcode')),ctx);
+vm.createContext(ctx);const discard=fs.readFileSync('discard.js','utf8');vm.runInContext(discard.slice(discard.indexOf('function productAtWashLimit'),discard.indexOf('function productIsDiscard')),ctx);vm.runInContext(s.slice(s.indexOf('async function registerSavedProductInEntry'),s.indexOf('const garmentTableBeforeEditableBarcode')),ctx);
 const event=print=>({target:form,submitter:{name:print?'print':''},preventDefault(){}});
 (async()=>{
  await ctx.saveProduct(event(true),null);
@@ -26,6 +26,7 @@ const event=print=>({target:form,submitter:{name:print?'print':''},preventDefaul
  entryError=false;ctx.washChoice='OTHER';await ctx.saveProduct(event(false),null);assert.equal(entries,2);ctx.washChoice='W|M';
  ctx.userCan=cap=>cap!=='lots_work';await ctx.saveProduct(event(false),null);assert.equal(entries,2);ctx.userCan=()=>true;
  values.client='OTHER CLIENT';await ctx.saveProduct(event(false),null);assert.equal(entries,2);
+ values.client='CLIENT';values.wash='81';await ctx.saveProduct(event(false),null);assert.equal(ctx.db.garments[0].raw.SCARTO,'SI');assert.equal(ctx.db.garments[0].lifecycleState,undefined);
  console.log('PASS: one save registers entry, print waits for entry, existing row not duplicated, office/navigation/route/client/permission guards, failure never resaves product');
  // Preserve the existing bounded conflict retry through the machine RPC adapter.
  const wash=fs.readFileSync('wash-batches.js','utf8'),flow=fs.readFileSync('lot-workflow.js','utf8');let calls=0,refreshed=0;
