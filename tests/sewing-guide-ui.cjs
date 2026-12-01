@@ -54,6 +54,13 @@ await p.locator('[data-guide-action="close"]').click();
 await p.evaluate(()=>{cloudUser.role='viewer';cloudUser.permissions={};floor.repairLot(1)});await p.locator('#sewingGuidePanel [data-guide-action="open"]').click();await p.waitForFunction(()=>!!document.querySelector('[data-guide-chat] textarea'));
 assert.equal(await p.locator('[data-guide-action="repair"]').count(),0,'read-only roles cannot register interventions');
 assert.equal(await p.locator('#mycrocleanAssistantButton').isVisible(),true);
+await p.locator('[data-guide-action="close"]').click();
+for(const [screen,phase,expected] of [['lot','entry','Controllo entrata'],['lot','fold','Piegatura'],['lot','out','Uscita'],['water','entry','Reparto acqua'],['machines','entry','Lavaggio'],['mask','entry','Mascherine'],['maintenance','entry','Manutenzione']]){
+ await p.evaluate(({screen,phase})=>{floor.screen=screen;floor.phase=phase;current=screen==='lot'?db.lots[0]:null;document.getElementById('app').innerHTML='<div class="floor-title">Reparto</div>';}, {screen,phase});
+ await p.locator('#sewingGuidePanel').waitFor();await p.locator('#sewingGuidePanel [data-guide-action="open"]').click();await p.waitForFunction(()=>!!document.querySelector('[data-guide-chat] textarea'));
+ assert((await p.locator('.sewing-guide-heading').innerText()).includes(expected));if(screen!=='lot')assert.equal(await p.locator('[data-guide-code]').count(),0);
+ await p.locator('[data-guide-action="close"]').click();
+}
 await p.evaluate(()=>{cloudUser=null;cloudDecorate=()=>{};document.getElementById('app').replaceChildren()});await p.waitForFunction(()=>!document.getElementById('sewingGuideDialog').open);assert.equal(await p.locator('#sewingGuidePanel').count(),0);
 assert.deepEqual(errors,[]);console.log('PASS guide all roles, close/reopen persistence, conversation by lot, dictation, priority prompts, checked code membership, no automatic writes, viewer restrictions, mobile and logout');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
