@@ -570,7 +570,23 @@ F.foldListed=function(id,code,control){
 const foldingStatusFlags={repair:'Da riparare',relabel:'Da etichettare',verify:'In verifica',rewash:'Da rilavare',discard:'Scarto'};
 F.productRowStatus=function(row){
  if(F.phase!=='out')return lotRowStatus(row);
- const state=row.state==='Uscito'?'Uscito':row.state==='Dismesso'?'Dismesso':lotReady(row)?'Da uscire':'Da uscire · In lavorazione';
+ let state;
+ if(row.state==='Uscito')state='Uscito';
+ else if(row.state==='Dismesso')state='Dismesso';
+ else if(lotReady(row))state='Da uscire';
+ else {
+  const pending=[];
+  if(row.rewashPending)pending.push('Da rilavare');
+  else if(row.washBatchId){
+   if(!row.washed)pending.push(row.washBatchState==='blocked'?'Lavaggio interrotto':row.washBatchState==='running'||row.state==='In lavaggio'?'In lavaggio':'Da lavare');
+   else if(row.requiresDrying&&row.dryState!=='done')pending.push(row.dryState==='blocked'?'Asciugatura interrotta':row.dryState==='running'?'In asciugatura':'Da asciugare');
+   else if(!row.foldedAt)pending.push('Da piegare');
+  }
+  if(row.repair)pending.push('Da riparare');
+  if(row.relabel)pending.push('Da etichettare');
+  if(row.verify)pending.push('Da verificare');
+  state=pending.length?pending.join(' · '):'Completamento da verificare';
+ }
  return state+(row.discardForReturn?' · Scarto da restituire al cliente':'');
 };
 F.showMissingProducts=function(){
@@ -592,7 +608,7 @@ F.productStatusControl=function(){
  if(!label){label=document.createElement('label');label.id='floorProductStatusLabel';label.innerHTML='Filtra per stato<select id="floorProductStatus" data-native-select aria-label="Filtra capi per stato"></select>';$('#floorProductSearch').closest('label').after(label);
  label.querySelector('select').onchange=e=>{F.productStatus=e.target.value;F.productPage=1;F.drawProducts()};}
  label.hidden=false;
- const options=F.phase==='out'?new Map([['exit:missing','Da uscire (mancanti)'],['exit:out','Usciti'],['exit:working','In lavorazione'],['exit:retired','Dismessi']]):new Map([...new Set(current.rows.map(lotRowStatus))].sort((a,b)=>a.localeCompare(b,'it')).map(s=>['state:'+s,s]));
+ const options=F.phase==='out'?new Map([['exit:missing','Da uscire (mancanti)'],['exit:out','Usciti'],['exit:working','Passaggi da completare'],['exit:retired','Dismessi']]):new Map([...new Set(current.rows.map(lotRowStatus))].sort((a,b)=>a.localeCompare(b,'it')).map(s=>['state:'+s,s]));
  for(const [key,name] of Object.entries(foldingStatusFlags))if(current.rows.some(r=>key==='rewash'?(r.rewash||r.rewashPending):r[key]))options.set('flag:'+key,name);
  if(F.productStatus&&!options.has(F.productStatus))options.set(F.productStatus,F.productStatus.startsWith('state:')?F.productStatus.slice(6):foldingStatusFlags[F.productStatus.slice(5)]);
  const select=label.querySelector('select');select.innerHTML='<option value="">Tutti gli stati</option>'+[...options].map(([value,name])=>'<option value="'+esc(value)+'">'+esc(name)+'</option>').join('');select.value=F.productStatus||'';
