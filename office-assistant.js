@@ -51,8 +51,8 @@
       };
     }catch(e){if(dialog.open&&id===generation)target.textContent=editError(e)}
   }
-  const button=document.createElement('button');button.id='mycrocleanAssistantButton';button.type='button';button.textContent='🤖';button.setAttribute('aria-label','Apri assistente Mycroclean');button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','mycrocleanAssistantDialog');button.title='Assistente IA';button.hidden=true;
-  button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));z-index:20;border:1px solid #ccd7e4;border-radius:50%;background:white;height:56px;width:56px;min-height:56px;padding:0;font-size:26px;cursor:pointer;box-shadow:0 2px 8px #203b7826';
+  const button=document.createElement('button');button.id='mycrocleanAssistantButton';button.type='button';button.textContent='🤖 Responsabile IA';button.setAttribute('aria-label','Apri assistente Mycroclean');button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','mycrocleanAssistantDialog');button.title='Responsabile IA · lavoro e priorità';button.hidden=true;
+  button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));z-index:20;border:1px solid #ccd7e4;border-radius:28px;background:white;height:48px;width:auto;min-height:48px;padding:0 16px;font-size:16px;font-weight:800;color:#172b4d;cursor:pointer;box-shadow:0 2px 8px #203b7826';
   const dialog=document.createElement('dialog');dialog.id='mycrocleanAssistantDialog';dialog.setAttribute('aria-label','Assistente IA Mycroclean');dialog.style.cssText='width:min(94vw,760px);max-height:88dvh;overflow:auto;padding:18px;border:1px solid #ccd7e4;border-radius:12px';
 
   dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>🤖 Consegne e priorità</h2><button class="btn secondary" type="button" data-close>Chiudi</button></div><div data-briefing></div><div data-conversation></div><small data-quota aria-live="polite"></small>';
