@@ -117,10 +117,12 @@ async function cloudCheckView(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudPoll)void cloudCheckView()});
 window.addEventListener('focus',()=>{if(cloudPoll)void cloudCheckView()});
 async function cloudBoot(){
- const attempt=++cloudBootAttempt,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+ const attempt=++cloudBootAttempt;let controller,timer;
  if(cloudPoll){clearInterval(cloudPoll);cloudPoll=null}
  $('#app').innerHTML='<div class="empty" role="status">Collegamento al database Supabase…</div>';
  try{
+  controller=new AbortController();timer=setTimeout(()=>controller.abort(),20000);
+  window.MycroBoot?.ready();
   try{cloudLocalBackup=JSON.parse(localStorage.getItem('mycro-products-v2')||'null')}catch{}
   const {data,error}=await cloudBootDeadline(appSupabase.auth.getSession(),controller.signal);
   if(attempt!==cloudBootAttempt)return;
@@ -131,10 +133,12 @@ async function cloudBoot(){
   if(attempt!==cloudBootAttempt)return;
   cloudStopped=false;cloudAccept(result);
   cloudPoll=setInterval(cloudCheckView,5000);
- }catch(e){if(attempt===cloudBootAttempt)cloudBootError(controller.signal.aborted?'Il collegamento sta impiegando troppo tempo. Riprova oppure accedi di nuovo.':e.message)}finally{clearTimeout(timer)}
+ }catch(e){if(attempt===cloudBootAttempt)cloudBootError(controller?.signal.aborted?'Il collegamento sta impiegando troppo tempo. Riprova oppure accedi di nuovo.':e.message)}finally{clearTimeout(timer)}
 }
 // All page extensions must be installed before rendering the authenticated screen.
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>void cloudBoot(),{once:true});else void cloudBoot();
+let cloudInitialBootStarted=false;
+function cloudStartOnce(){if(cloudInitialBootStarted)return;cloudInitialBootStarted=true;void cloudBoot()}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',cloudStartOnce,{once:true});else cloudStartOnce();
 
 const cloudRender=render;render=function(){cloudRender();if(cloudUser)cloudDecorate()};
 const editableProductCard=productCard;productCard=function(id){editableProductCard(id);if(!userCan('products_manage')){document.querySelectorAll('#productForm input,#productForm select,#productForm textarea,#productForm button[type="submit"]').forEach(el=>el.disabled=true);if(id){let b=document.createElement('button');b.className='btn secondary';b.textContent='Prepara etichetta';b.onclick=()=>prepareLabel(db.garments.find(g=>g.id===id));$('#productForm').appendChild(b)}}};
