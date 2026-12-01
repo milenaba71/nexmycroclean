@@ -24,6 +24,9 @@
     <p>Questi pulsanti aprono le schermate di lavoro. Controlla il capo e conferma lì la registrazione.</p><p data-guide-error role="alert"></p>
    </details><div data-guide-chat>Caricamento guida…</div><small data-guide-quota></small>`;
   dialog.querySelector('[data-guide-code]').value=selected.code;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const due=String(lot.due||'').slice(0,10);
+  if(!lot.archived&&/^\d{4}-\d{2}-\d{2}$/.test(due)&&due<today&&lot.rows.some(r=>!['Uscito','Dismesso'].includes(r.state)&&!r.lifecycleClosed&&!r.replacedBy)){const warning=document.createElement('p');warning.className='support-overdue';warning.textContent='Consegna scaduta il '+due.split('-').reverse().join('/')+': il lotto è in ritardo e ha priorità.';dialog.querySelector('.support-intro').after(warning)}
   dialog.showModal();
   try{
    await import('./assistant-memory.js?v=20261201-support');
