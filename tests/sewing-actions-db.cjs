@@ -15,6 +15,7 @@ create trigger sync_repairs after update on laundry_lots for each row execute fu
 create function test_before_lot() returns trigger language plpgsql as $$begin new.data:=jsonb_set(new.data,'{triggerChecked}','true');return new;end$$;
 create trigger test_before before update on laundry_lots for each row execute function test_before_lot();`);
 await pg.exec(fs.readFileSync('supabase/migrations/20261127104143_sewing_atomic_interventions.sql','utf8'));
+await pg.exec(fs.readFileSync('supabase/migrations/20261201103000_sewing_late_requests.sql','utf8'));
 const call=async(action,p)=>(await pg.query('select public.laundry_sewing_work($1,$2) r',[action,p])).rows[0].r;
 const req=items=>({lotId:1,requestId:randomUUID(),items});const add=(code,extra={})=>({code,kind:'relabel',typeId:'label',quantity:1,minutesHundredths:200,complete:true,...extra});
 const p=req([add('A',{complete:false})]);let x=await call('add',p);assert.equal(x.lot.rows[0].relabel,true);assert.equal(x.lot.rows[0].repairWork[0].costMills,1250);assert.equal(x.products[0].wash,7);assert.equal(x.baseRevision,1);assert.equal(x.lot.triggerChecked,true);
@@ -31,6 +32,28 @@ const audit=(await pg.query("select details from laundry_audit where action='sew
 x=await call('add',req([add('A'),add('B')]));assert.equal(x.lot.rows[0].relabel,false);assert.equal(x.lot.rows[1].relabel,false);
 x=await call('add',req([add('A',{allowRepeat:true})]));original=x.lot.rows[0].repairWork.at(-1);x=await call('delete',req([{code:'A',workId:original.id,expected:original,reason:'duplicate',reopen:false}]));assert.equal(x.lot.rows[0].relabel,false);
 await assert.rejects(call('add',req([add('A',{typeId:'sew',allowRepeat:true}),add('B')])),/SEWING_DUPLICATE/);let live=(await pg.query('select data from laundry_lots where id=1')).rows[0].data;assert.equal(live.rows[0].repairWork.length,2,'bulk rolls back all products');
+// A repair discovered on a labeling-only garment needs no prior entry flag.
+await pg.exec(`update laundry_lots set data=jsonb_set(jsonb_set(data,'{rows,1,relabel}','true'),'{rows,1,repair}','false') where id=1`);
+x=await call('add',req([add('B',{kind:'repair',typeId:'sew'})]));
+assert.equal(x.lot.rows[1].repair,false);assert.equal(x.lot.rows[1].relabel,true);
+assert.equal(x.lot.rows[1].repairWork.at(-1).completedBy,'Test');
+assert.equal(x.products.find(g=>g.id==='B').wash,8);
+// With more work remaining only the newly added repair stays open.
+x=await call('add',req([add('B',{kind:'repair',typeId:'sew',allowRepeat:true,complete:false})]));
+assert.equal(x.lot.rows[1].repair,true);assert.equal(x.lot.rows[1].relabel,true);
+// A newly discovered signal is atomic and never pretends that work was performed.
+await pg.exec(`update laundry_lots set data=jsonb_set(jsonb_set(data,'{rows,1,repair}','false'),'{rows,1,state}','"In lavaggio"') where id=1`);
+const beforeRequest=(await pg.query('select data from laundry_lots where id=1')).rows[0].data;
+const pendingRequest=req([{code:'B',kind:'repair',notes:'Cucitura manica'}]);
+x=await call('request',pendingRequest);assert.equal(x.lot.rows[1].repair,true);assert.equal(x.lot.rows[1].state,'In lavaggio');
+assert.equal(x.lot.rows[1].repairWork.length,beforeRequest.rows[1].repairWork.length);assert.equal(x.lot.rows[1].notes,'Cucitura manica');
+assert.equal((await pg.query("select status from laundry_repairs where product_code='B' and kind='repair'")).rows[0].status,'open');
+const eventCount=x.lot.events.length;x=await call('request',pendingRequest);assert.equal(x.replayed,true);assert.equal(x.lot.events.length,eventCount);
+x=await call('request',req(pendingRequest.items));assert.equal(x.lot.events.length,eventCount,'same request from another station is not duplicated');
+await assert.rejects(call('request',req([{code:'B',kind:'verify'}])),/INVALID_SEWING/);
+await pg.exec(`update laundry_lots set data=jsonb_set(data,'{rows,1,state}','"Uscito"') where id=1`);
+await assert.rejects(call('request',req([{code:'B',kind:'relabel'}])),/SEWING_PRODUCT_CLOSED/);
+await pg.exec(`update laundry_lots set data=jsonb_set(data,'{rows,1,state}','"Entrato"') where id=1`);
 await pg.exec("select set_config('test.permission','denied',false)");await assert.rejects(call('add',req([add('A')])),/PERMISSION_DENIED/);await pg.exec("select set_config('test.permission','allowed',false);select set_config('test.session','revoked',false)");await assert.rejects(call('add',req([add('A')])),/SESSION_REVOKED/);await pg.exec("select set_config('test.session','active',false)");
 await pg.exec(`update laundry_lots set data=jsonb_set(data,'{rows,0,state}','"Uscito"') where id=1`);await assert.rejects(call('add',req([add('A',{allowRepeat:true})])),/SEWING_PRODUCT_CLOSED/);
 await pg.exec(`update laundry_lots set data=jsonb_set(data,'{rows,0,state}','"In lavaggio"') where id=1`);await assert.rejects(call('add',req([add('A',{allowRepeat:true})])),/SEWING_IN_WASH/);

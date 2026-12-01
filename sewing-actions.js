@@ -40,7 +40,7 @@ async function sewingPerform(form,action,lotId,items,onSuccess){
  }
  return saved;
 }
-function sewingRedraw(id,code){if(repairProductCode===code)repairProductDetail(id,code);else repairDetail(id)}
+function sewingRedraw(id,code){if(current?.id===id&&page!=='Riparazioni'){detail();return}if(repairProductCode===code)repairProductDetail(id,code);else repairDetail(id)}
 
 const sewingRegisterBeforeActions=registerRepairWork;
 registerRepairWork=function(id,code,kind='repair'){
@@ -48,6 +48,8 @@ registerRepairWork=function(id,code,kind='repair'){
  if(!row||lot.archived||!userCan('lots_work')||['Uscito','Dismesso'].includes(row.state)||row.lifecycleClosed||row.replacedBy||!lotMutationAllowed())return;
  sewingRegisterBeforeActions(id,code,kind);
  const form=$('#modal form');if(!form||!$('#modal').open)return;
+ // There is nothing to close without a recorded intervention when it was not pending.
+ if(!row[kind])form.querySelectorAll('button[onclick*="finishWithoutRepairCost"]').forEach(button=>button.remove());
  form.insertAdjacentHTML('afterbegin','<p class="wide"><b>'+esc(sewingKindNames[kind])+'</b> · “Salva e aggiungi altro” mantiene aperta questa attività. “Salva intervento e completa” la chiude.</p>');
  form.insertAdjacentHTML('beforeend','<label class="wide"><span><input type="checkbox" name="allowRepeat"> Confermo di ripetere un intervento già registrato</span></label><p class="wide" role="alert"></p>');
 };
@@ -81,4 +83,17 @@ function deleteSewingWork(button){
  show('<h2>Elimina intervento registrato per errore</h2><p><b>'+esc(code)+' · '+esc(work.name)+'</b><br>Quantità '+esc(String(work.quantity))+' · '+repairMinutes(work.minutesHundredths)+' minuti<br>'+esc(work.completedBy||'')+' · '+esc(repairDate(work.completedAt))+'</p><p>La registrazione sarà tolta dai totali. Il motivo e l’operatore resteranno nello storico.</p><form id="sewingDelete"><label class="wide">Dopo l’eliminazione<select name="reopen"><option value="no">Elimina solo la registrazione errata</option>'+(canReopen?'<option value="yes">Elimina e rimetti l’attività da fare</option>':'')+'</select></label><label class="wide">Motivo<textarea name="reason" minlength="3" maxlength="500" required placeholder="Es. intervento inserito due volte"></textarea></label><p role="alert"></p><div class="wide"><button class="btn danger">Conferma eliminazione</button><button type="button" class="btn secondary" onclick="document.querySelector(\'#modal\').close()">Annulla</button></div></form>');
  const form=$('#sewingDelete');form.elements.reopen.value=canReopen&&!hasOther?'yes':'no';
  form.onsubmit=e=>{e.preventDefault();return sewingPerform(form,'delete',lot.id,[{code,workId,expected,reopen:form.elements.reopen.value==='yes',reason:form.elements.reason.value.trim()}],()=>sewingRedraw(lot.id,code))};
+}
+
+// A pending request never records performed work, folding or dispatch.
+function requestRepairWork(id,code){
+ const l=db.lots.find(l=>l.id===id),r=l?.rows.find(r=>r.code===code);
+ const kinds=repairAvailableKinds(l,r).filter(k=>['repair','relabel'].includes(k));
+ if(!kinds.length||!lotMutationAllowed())return;
+ show(`<h2>Segnala intervento da fare</h2><p>${esc(lotno(l))} · ${esc(code)}</p><p>Il capo sarà segnalato al reparto cucito. Usa “Registra intervento” solo dopo aver eseguito il lavoro.</p><form id="sewingRequestForm"><label>Intervento<select name="kind" required>${kinds.map(k=>`<option value="${k}" ${r[k]?'disabled':''}>${k==='repair'?'Da riparare':'Da etichettare'}${r[k]?' · già segnalato':''}</option>`).join('')}</select></label><label>Nota (facoltativa)<textarea name="notes" maxlength="500"></textarea></label><p role="alert"></p><button class="btn" type="submit" ${kinds.every(k=>r[k])?'disabled':''}>Salva segnalazione</button><button type="button" class="btn secondary" onclick="document.querySelector('#modal').close()">Annulla</button></form>`);
+ const form=$('#sewingRequestForm');
+ form.onsubmit=e=>{e.preventDefault();const kind=form.elements.kind.value;
+  if(!['repair','relabel'].includes(kind))return;
+  return sewingPerform(form,'request',id,[{code,kind,notes:form.elements.notes.value.trim()}],()=>sewingRedraw(id,code));
+ };
 }
