@@ -1,5 +1,9 @@
 /* Lot-level entry notes beside the existing scanner; preserve live scan handlers. */
 (function(){
+ // Compare the source we rendered, not browser-normalized HTML (e.g. &#39;).
+ const renderedHtml=new WeakMap();
+ function setHtml(node,html){if(renderedHtml.get(node)!==html){node.innerHTML=html;renderedHtml.set(node,html)}}
+
  const N=window.LotEntryNotes={drafts:new Map(),saving:false};
  const $id=id=>document.getElementById(id);
  function draft(lot){const key=String(lot.id);if(!N.drafts.has(key))N.drafts.set(key,{base:lot.notes||'',text:lot.notes||'',dirty:false,status:''});return N.drafts.get(key)}
@@ -17,7 +21,7 @@
   const area=$id('entryLotNotes');if(area.value!==d.text)area.value=d.text;
   grid.dataset.lotId=key;
   const identity=grid.querySelector('.entry-identity'),identityHtml='<span>Entrata · Lotto</span><strong>'+esc(lotno(current))+(window.LotActors?LotActors.creatorMarkup(current):'')+'</strong><span>Cliente</span><b>'+esc(current.client)+'</b><span>Reparto</span><b>'+esc(current.departmentName||'Reparto non indicato')+'</b>'+lotOrderMarkup(current);
-  if(identity.innerHTML!==identityHtml)identity.innerHTML=identityHtml;
+  setHtml(identity,identityHtml);
   N.arrange(row,grid);
   const allowed=userCan('lots_work')&&!current.archived;
   area.disabled=N.saving||!allowed;
@@ -47,7 +51,7 @@
   for(const r of current.rows||[]){if(r.state==='Dismesso'||seen.has(String(r.code)))continue;seen.add(String(r.code));const type=products.get(String(r.code))?.type||'Da definire';types.set(type,(types.get(type)||0)+1)}
   const html='<b>Capi entrati nel lotto <strong>'+seen.size+'</strong></b><div>'+([...types].map(([name,n])=>'<span><b>'+n+'</b> '+esc(name)+'</span>').join('')||'<span>Nessun capo acquisito</span>')+'</div>';
   const summary=html+(window.floor?.entryPendingSummary?.(current.rows)||'');
-  if(counts.innerHTML!==summary)counts.innerHTML=summary;
+  setHtml(counts,summary);
  };
  N.reset=function(){if(!current||N.saving)return;N.drafts.delete(String(current.id));N.mount()};
  N.save=async function(){

@@ -9,9 +9,9 @@
    (!batch||!batch.started_at&&!batch.archived_at&&!batch.load_group_id&&['gathering','ready'].includes(batch.state));
  }
  function candidates(){
-  const q=(F.productQuery||'').trim().toLocaleLowerCase('it');
+  const q=(F.productQuery||'').trim().toLocaleLowerCase('it'),products=new Map(db.garments.map(g=>[g.id,g]));
   return (current?.rows||[]).filter(r=>{
-   const g=db.garments.find(g=>g.id===r.code);
+   const g=products.get(r.code);
    return eligible(r)&&F.matchesProductStatus(r)&&[r.code,productBarcode(g),g?.name,g?.type,g?.size,g?.dept,r.notes].join(' ').toLocaleLowerCase('it').includes(q);
   });
  }
@@ -34,11 +34,12 @@
   $('#floorRouteAll').onclick=()=>{candidates().forEach(r=>selection.add(r.code));F.drawProducts()};
   $('#floorRouteClear').onclick=()=>{selection.clear();F.drawProducts()};
   $('#floorRouteChange').onclick=open;
+  const products=new Map(db.garments.map(g=>[g.id,g])),rows=new Map(current.rows.map(r=>[r.code,r]));
   for(const tr of document.querySelectorAll('#floorProductCards [data-floor-product-code]')){
-   const code=tr.dataset.floorProductCode,row=current.rows.find(r=>r.code===code);
+   const code=tr.dataset.floorProductCode,row=rows.get(code);
    const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:8px;margin-bottom:10px';
    const input=document.createElement('input');input.type='checkbox';input.dataset.floorRoutePick=code;
-   input.setAttribute('aria-label','Seleziona '+(productBarcode(db.garments.find(g=>g.id===code))||code));
+   input.setAttribute('aria-label','Seleziona '+(productBarcode(products.get(code))||code));
    input.checked=selection.has(code);input.disabled=!row||!eligible(row)||saving;
    if(input.disabled)label.title='Percorso non modificabile: lavorazione già avviata o carrello non disponibile';
    input.onchange=()=>{if(input.checked)selection.add(code);else selection.delete(code);count()};
