@@ -26,3 +26,20 @@ Verifiche:
 Non è una prova sul lettore fisico della postazione e non identifica da sola
 quale condizione fosse presente in quella sessione. Nessuna modifica alle
 regole di qualità, ai permessi o ai dati operativi è richiesta dal rilascio.
+
+## Tag sostituiti
+
+Ulteriore causa riprodotta: la coda risolveva subito un tag attivo nell'ID
+storico del prodotto. Se quell'ID corrispondeva a un vecchio tag disattivato,
+la successiva ricerca per tag restituiva `TAG_NOT_IN_USE`. Il nuovo tag era
+correttamente assegnato: il problema era l'identificatore inviato alla ricerca.
+
+La coda conserva ora anche il codice realmente letto. La ricerca autorevole
+valida quel codice e il flusso usa poi l'ID del prodotto restituito. Le azioni
+sui prodotti selezionati usano il barcode attuale; i lettori RFID mantengono
+il tag letto fino alla risoluzione. Non si riattivano tag rilasciati e non si
+salta il controllo di assegnazione.
+
+Il test DOM riproduce ora un prodotto già in cache, con il vecchio tag/ID
+rilasciato e il nuovo tag attivo: falliva prima di questa modifica. Verifica
+anche il rifiuto della lettura del vecchio tag e il comando di piegatura.

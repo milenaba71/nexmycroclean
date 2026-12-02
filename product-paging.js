@@ -62,10 +62,14 @@ checkedProcess=async function(code){
  try{
   await cloudFlush();
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
-  const r=await productsLookupForScan(code);
+  // The internal product ID may itself be an old, released tag. Validate
+  // the actual scanned tag, then carry its resolved ID through the workflow.
+  const job=typeof activeScanJob!=='undefined'?activeScanJob:null;
+  const lookupCode=job?.code===code&&job.lotId===lotId&&job.phase===phase?job.rawCode||code:code;
+  const r=await productsLookupForScan(lookupCode);
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
   productsHydrate(r.rows);productRemote.pinned=r.rows.map(g=>g.id);
-  const canonical=resolveBarcode(code);
+  const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
   const error=await checkedBeforePaging(canonical);
   status(error?'error':'refresh',error);
   return error;

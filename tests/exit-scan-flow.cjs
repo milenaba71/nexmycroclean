@@ -11,14 +11,14 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
  const rows=products.map(g=>({code:g.id,state:'In lavorazione',completed:true,foldedAt:'2026-01-01',washed:true,washBatchId:'batch',discard:true,discardForReturn:true,dryState:'done'}));
  const server=JSON.parse(JSON.stringify(rows));
  const F={active:true,screen:'lot',phase:'out',feedback:{tone:'done',title:'FATTO',message:'Capo precedente'},ack:0};
- Object.assign(w,{$:s=>w.document.querySelector(s),esc:v=>String(v??''),current:{id:1,rows},db:{garments:[],lots:[]},stage:'Uscita',chosenProcessing:'',scanTimer:null,scanQueue:[],scanResults:[],scanErrors:[],activeScanJob:null,scanningBatch:false,lotActionBusy:false,cloudStopped:false,lotPicks:new Set(),floor:F,F,productRemote:{pinned:[]},process:()=>{},lotWritable:()=>true,notify:()=>{},warningCheck:async()=>null,
- cloudFlush:async()=>{if(dirty){for(let i=0;i<rows.length;i++)server[i]=JSON.parse(JSON.stringify(rows[i]));writes++;dirty=false}},log:()=>{dirty=true},productsRead:async({code},signal)=>{if(hang)return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))));if(lookupFailure)throw Error('Connessione non disponibile');return {rows:products.filter(g=>g.id===code||g.barcode.toLowerCase()===code.toLowerCase())}},productsHydrate:fetched=>{const m=new Map(w.db.garments.map(g=>[g.id,g]));fetched.forEach(g=>m.set(g.id,g));w.db.garments=[...m.values()]},resolveBarcode:code=>w.db.garments.find(g=>g.id===code||g.barcode.toLowerCase()===code.toLowerCase())?.id||code,
+ Object.assign(w,{$:s=>w.document.querySelector(s),esc:v=>String(v??''),current:{id:1,rows},db:{garments:[products[0]],lots:[]},stage:'Uscita',chosenProcessing:'',scanTimer:null,scanQueue:[],scanResults:[],scanErrors:[],activeScanJob:null,scanningBatch:false,lotActionBusy:false,cloudStopped:false,lotPicks:new Set(),floor:F,F,productRemote:{pinned:[]},process:()=>{},lotWritable:()=>true,notify:()=>{},warningCheck:async()=>null,
+ cloudFlush:async()=>{if(dirty){for(let i=0;i<rows.length;i++)server[i]=JSON.parse(JSON.stringify(rows[i]));writes++;dirty=false}},log:()=>{dirty=true},productsRead:async({code},signal)=>{if(hang)return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))));if(lookupFailure)throw Error('Connessione non disponibile');if(products.some(g=>g.id===code))throw Error('TAG_NOT_IN_USE');return {rows:products.filter(g=>g.id===code||g.barcode.toLowerCase()===code.toLowerCase())}},productsHydrate:fetched=>{const m=new Map(w.db.garments.map(g=>[g.id,g]));fetched.forEach(g=>m.set(g.id,g));w.db.garments=[...m.values()]},resolveBarcode:code=>w.db.garments.find(g=>g.id===code||g.barcode.toLowerCase()===code.toLowerCase())?.id||code,
  renderScanFeedback:()=>{},redrawLotKeepingScan:()=>{},restoreEntryScanFocus:()=>{},updatePhaseProgress:()=>{},foldDiscard:()=>false,acknowledge:async()=>{},Q:{rpc:async()=>({enabled:true,eligible:rows.filter(r=>r.completed).map(r=>r.code),released:released?rows.map(r=>r.code):[]})},qualityScanBlocked:async(_,message)=>message,err:e=>e.message});
  w.eval(workflow.slice(workflow.indexOf('const processBeforeWorkflow='),workflow.indexOf('function bindAutoScanner')));
  w.eval(workflow.slice(workflow.indexOf('function bindAutoScanner'),workflow.indexOf('// Restore keyboard-scanner')));
  w.eval(line(workflow,'scanCode=function'));
  w.eval(line(workflow,'async function drainBarcodeQueue'));
- w.eval(operator.slice(operator.indexOf('function feedbackMarkup'),operator.indexOf('const foldDiscardMessage')));
+ w.eval(operator.slice(operator.indexOf('function foldCounterMarkup'),operator.indexOf('const foldDiscardMessage')));
  w.eval(line(operator,'const oldChecked='));
  w.eval(quality.slice(quality.indexOf('const beforeQualityScan='),quality.indexOf('const beforeRequest=')));
  w.eval(paging.slice(paging.indexOf('async function productsLookupForScan'),paging.indexOf('// Legacy aggregate')));
@@ -32,7 +32,14 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
  lookupFailure=true;input.value='PRINT-4';button.click();await settled();assert.equal(writes,3);assert.match(w.$('#floorScanOutcome').textContent,/Connessione non disponibile/);assert.doesNotMatch(w.$('#floorScanOutcome').textContent,/FATTO/);
  lookupFailure=false;released=false;input.value='PRINT-4';button.click();await settled();assert.equal(writes,3);assert.match(w.$('#floorScanOutcome').textContent,/controllo qualità/);
  released=true;hang=true;const originalTimer=w.setTimeout;w.setTimeout=(fn,ms)=>ms===20000?(clock=fn,1):originalTimer(fn,ms);w.clearTimeout=()=>{};input.value='PRINT-4';button.click();await new Promise(r=>setTimeout(r,10));clock();await settled();assert.equal(writes,3);assert.match(w.$('#floorScanOutcome').textContent,/Nessuna registrazione avviata/);
- hang=false;w.setTimeout=originalTimer;input.value='PRINT-4';button.click();await settled();assert.equal(writes,4);assert(server.every(r=>r.state==='Uscito'));assert.match(w.$('#floorScanOutcome').textContent,/4 \/ 4/);
- assert.equal(input.value,'');assert.equal(w.scanQueue.length,0);dom.window.close();
- console.log('PASS actual button, Enter, Tab, uncached barcodes, counts, duplicates, quality rejection, visible network failure, read timeout and successful next scan');
+ hang=false;w.setTimeout=originalTimer;input.value='internal-4';button.click();await settled();assert.equal(writes,3);assert.match(w.$('#floorScanOutcome').textContent,/TAG_NOT_IN_USE/);input.value='PRINT-4';button.click();await settled();assert.equal(writes,4);assert(server.every(r=>r.state==='Uscito'));assert.match(w.$('#floorScanOutcome').textContent,/4 \/ 4/);
+ assert.equal(input.value,'');assert.equal(w.scanQueue.length,0);
+ // The listed folding action must also submit the current tag, never the
+ // product's historical ID, which is deliberately retired by the mock server.
+ w.stage='Lavorazione';F.phase='fold';F.stopped=false;rows[0].state='In lavorazione';rows[0].completed=false;delete rows[0].foldedAt;
+ Object.assign(w,{busy:()=>false,userCan:()=>true,productBarcode:g=>g?.barcode||g?.id||'',foldRows:lot=>lot.rows.filter(r=>!r.foldedAt&&r.washed),foldScope:l=>l,cloudAccept:()=>{},washRpc:async(action,payload)=>{assert.equal(action,'fold');assert.equal(payload.code,'internal-1');assert.equal(payload.lotId,1);rows[0].completed=true;rows[0].foldedAt='now';server[0]=JSON.parse(JSON.stringify(rows[0]));writes++;return {}}});
+ w.eval(operator.slice(operator.indexOf('F.foldListed=function'),operator.indexOf('const foldingStatusFlags=')));
+ w.F.foldListed(1,'internal-1',{disabled:false});await settled();assert.equal(server[0].completed,true);assert.equal(server[0].foldedAt,'now');assert.equal(writes,5);assert.match(w.$('#floorScanOutcome').textContent,/PIEGATI/);
+ dom.window.close();
+ console.log('PASS actual button, Enter, Tab, uncached barcodes, counts, duplicates, quality rejection, visible network failure, read timeout, retired-tag rejection, successful next scan and listed folding with a replaced tag');
 })().catch(e=>{console.error(e);process.exitCode=1});

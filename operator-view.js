@@ -154,7 +154,7 @@ async function openPhaseRfid() {
        }
        if(phase==='out'&&!readyForDispatch(current)) throw Error('Nessun capo pronto per l’uscita. I capi in attesa restano nel lotto.');
        productsHydrate(rows);productRemote.pinned=[id];
-       const error=await checkedProcess(id);
+       const error=await checkedProcess(epc);
        if(error){issues.push(epc+' · '+error);continue;}
        await cloudFlush();seen.add(id);saved++;
      }
@@ -588,7 +588,7 @@ F.foldListed=function(id,code,control){
  const row=current.rows.find(r=>r.code===code);
  if(!row||!foldRows(current).includes(row))return notify('Aggiorna il lotto per verificare lo stato del capo.');
  control.disabled=true;
- try{enqueueBarcode(code)}finally{control.disabled=false;}
+ try{enqueueBarcode(productBarcode(db.garments.find(g=>g.id===code))||code)}finally{control.disabled=false;}
 };
 const foldingStatusFlags={repair:'Da riparare',relabel:'Da etichettare',verify:'In verifica',rewash:'Da rilavare',discard:'Scarto'};
 F.productRowStatus=function(row){

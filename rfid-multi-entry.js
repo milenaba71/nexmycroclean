@@ -98,7 +98,7 @@
           if (!id) message = 'Tag non associato in modo univoco';
           else if (current.rows.some(r=>r.code===id)) message = 'Già nel lotto';
           else {
-            const error = await checkedProcess(id);
+            const error = await checkedProcess(tag);
             message = error || 'Registrato';
             if (!error) saved++;
           }
@@ -306,7 +306,7 @@
             if(!valid())throw Error('Lotto o percorso cambiato.');
             if(current.rows.some(r=>r.code===id)){skipped++;continue;}
             productRemote.pinned=[id];
-            const error=await checkedProcess(id);
+            const error=await checkedProcess(epc);
             if(error) failures.push(epc+' · '+error);
             else {await cloudFlush();entered++;}
           }
