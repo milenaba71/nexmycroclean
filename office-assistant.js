@@ -65,7 +65,7 @@
     dialog.showModal();const id=++generation,active=()=>dialog.open&&id===generation&&allowed();
     target.textContent='Apertura assistente…';quotaLabel.textContent='';void loadBriefing(active);
     try{
-      await import('./assistant-memory.js?v=20261201-login');
+      await import('./assistant-memory.js?v=20261202-voice');
       if(active())await window.openCompanyAssistant(target,{active,showQuota,previewEdit,support:true});
     }catch{if(active())target.textContent='Assistente non disponibile. Chiudi e riprova.'}
   };

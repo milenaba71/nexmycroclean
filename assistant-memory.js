@@ -7,40 +7,42 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,
  const errorText=e=>/KNOWLEDGE_CONFLICT/.test(e?.message||'')?'La regola è stata aggiornata. Il tuo testo resta qui: riapri la memoria per confrontare la versione attuale.':/FORBIDDEN|PERMISSION_DENIED|SUPER_ADMIN|TRAINING_PERMISSION_REQUIRED/.test(e?.message||'')?'Serve un amministratore abilitato a Insegna all’IA.':e?.message||'Operazione non completata.';
  let canTrain=false,epoch=0,sending=false,saving=false,dictating=false;const history=conversation||[];
  const nav=el('div'),view=el('div'),chat=el('div'),thread=el('div'),input=el('textarea'),status=el('p');input.maxLength=2000;input.rows=compact?2:3;input.dir='auto';input.placeholder=compact?'Scrivi qui: ti aiuto io…':'Scrivi la domanda nella tua lingua…';status.setAttribute('role','status');
+ let voice;
+ const speaker=window.createAssistantVoice?.({active:()=>active()&&view.contains(chat)&&!dictating,beforePlay:()=>voice?.cancel()});
  const teach=btn('Insegna all’IA',()=>edit());teach.hidden=true;
  const chatButton=btn('Conversazione',()=>{epoch++;view.replaceChildren(chat)}),memoryButton=btn('Memoria approvata',()=>list());
  nav.append(chatButton,memoryButton,teach);
  function paragraph(text){const p=el('p',text);p.style.whiteSpace='pre-wrap';p.dir='auto';return p}
- function message(who,text,sources=[],question=''){
+ function message(who,text,sources=[],question='',fresh=false){
   const box=el('section');box.style.cssText='border:1px solid #dce2ef;border-radius:10px;padding:12px;margin:12px 0;overflow-wrap:anywhere';box.className=compact?'support-message '+(who==='Tu'?'support-user':'support-assistant'):'';box.append(el('strong',compact&&who==='IA'?'Assistente':who),paragraph(text));
   if(sources.length){const d=el('details');d.append(el('summary','Dati e fonti consultati'));for(const s of sources)d.append(el('p',s.title+(s.revision?' · versione '+s.revision:'')+' · '+new Date(s.updatedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));box.append(d)}
   if(who==='IA'&&canTrain&&!compact)box.append(btn('Correggi / insegna la regola',()=>edit({title:question.slice(0,120),body:'',source:'Correzione approvata da un amministratore abilitato'})));
-  if(!(compact&&text.startsWith('Guidami nel lavoro su questo lotto:')))thread.append(box);if(compact)thread.scrollTop=thread.scrollHeight;
+  if(!(compact&&text.startsWith('Guidami nel lavoro su questo lotto:')))thread.append(box);if(who==='IA')speaker?.add(box,text,{fresh});if(compact)thread.scrollTop=thread.scrollHeight;
  }
  const send=btn('Invia',async()=>{
-  const question=input.value.trim();if(!question||sending||dictating||!active())return;sending=true;send.disabled=true;status.textContent='L’IA sta verificando i dati del gestionale…';
+  const question=input.value.trim();if(!question||sending||dictating||!active())return;speaker?.stop();sending=true;send.disabled=true;status.textContent='L’IA sta verificando i dati del gestionale…';
   try{
    const {data,error}=await appSupabase.functions.invoke('mycroclean-assistant',{body:{question,history:history.slice(-12),...(guide?{guide}:{}),...(support?{support:true}:{})}});
    if(!active())return;
    if(error){const detail=await error.context?.json?.().catch(()=>null);if(!active())return;showQuota(detail?.remaining);throw Error(detail?.error||'Servizio IA non disponibile.')}
-   showQuota(data.remaining);message('Tu',question);message('IA',data.answer,data.sources,question);
+   showQuota(data.remaining);message('Tu',question);message('IA',data.answer,data.sources,question,true);
    if(data.edit&&previewEdit){const proposal=el('section');thread.append(proposal);await previewEdit(data.edit,proposal)}
    history.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,4000)});if(history.length>12)history.splice(0,history.length-12);
    if(input.value.trim()===question)input.value='';status.textContent=compact?'':'Risposta aggiornata. Apri Dati e fonti consultati per verificare la lettura.';
   }catch(e){if(active())status.textContent=errorText(e)}finally{if(active()){sending=false;send.disabled=false}}
  });
- const clear=btn('Nuova conversazione',()=>{if(sending)return;voice?.cancel();history.length=0;thread.replaceChildren();input.value='';status.textContent='Conversazione azzerata. La memoria approvata resta salvata.'});
+ const clear=btn('Nuova conversazione',()=>{if(sending)return;speaker?.stop();voice?.cancel();history.length=0;thread.replaceChildren();input.value='';status.textContent='Conversazione azzerata. La memoria approvata resta salvata.'});
  if(compact)for(const h of history)message(h.role==='user'?'Tu':'IA',h.content);
  const composer=el('div');composer.className=compact?'support-composer':'';
  if(compact){chat.className='support-chat';thread.className='support-thread';chat.append(thread,composer);composer.append(label('Come posso aiutarti?',input),send,status)}
  else chat.append(el('h3','Cosa vuoi sapere?'),el('p','Chiedi di operatori, lotti, carrelli, guasti o procedure. Puoi scrivere o dettare nella tua lingua.'),el('small','Domanda, conversazione e dati pertinenti vengono elaborati da OpenAI. Le modifiche richiedono anteprima e conferma.'),thread,label('Messaggio',input),send,clear,status);
- const voice=window.attachDictation?.(input,{isActive:()=>!sending&&active()&&view.contains(chat),onBusy:busy=>{dictating=busy;send.disabled=busy||sending}});
+ voice=window.attachDictation?.(input,{isActive:()=>!sending&&active()&&view.contains(chat),onBusy:busy=>{if(busy)speaker?.stop();dictating=busy;send.disabled=busy||sending}});
  if(voice){if(compact){const microphone=el('details');microphone.className='support-voice';microphone.append(el('summary','🎤 Usa il microfono'),voice.element);composer.append(microphone)}else input.closest('label').after(voice.element)}
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}};
- if(compact){target.classList.add('support-body');const more=el('details');more.className='support-more';more.append(el('summary','Altre opzioni'),nav,clear,el('small','Le domande e i dati pertinenti sono elaborati da OpenAI. Le priorità sono proposte da verificare con il responsabile.'));target.replaceChildren(view,more)}else target.replaceChildren(nav,view);view.append(chat);
+ if(compact){target.classList.add('support-body');const more=el('details');more.className='support-more';more.append(el('summary','Altre opzioni'),nav,clear,el('small','Le domande e i dati pertinenti sono elaborati da OpenAI. Le priorità sono proposte da verificare con il responsabile.'));target.replaceChildren(view,more)}else target.replaceChildren(nav,view);view.append(chat);if(speaker)chat.prepend(speaker.element);
  async function rpc(action,p={}){const r=await appSupabase.rpc('laundry_assistant_knowledge',{p_action:action,p});if(r.error)throw r.error;return r.data}
  async function list(query=''){
-  if(saving)return;voice?.cancel();const id=++epoch;view.textContent='Caricamento memoria…';
+  if(saving)return;speaker?.stop();voice?.cancel();const id=++epoch;view.textContent='Caricamento memoria…';
   try{const data=await rpc('list',{query});if(!active()||id!==epoch)return;canTrain=data.canTrain;teach.hidden=!canTrain;
    const search=el('input');search.value=query;search.maxLength=120;const results=el('div');
    view.replaceChildren(el('h3','Memoria aziendale approvata'),el('p',data.total+' regole attive. Le regole approvate sono consultabili dagli utenti abilitati all’assistente.'),label('Cerca nelle regole',search),btn('Cerca',()=>list(search.value)),results);
@@ -50,13 +52,13 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,
   }catch(e){if(active()&&id===epoch)view.replaceChildren(paragraph(errorText(e)),btn('Riprova',()=>list(query)))}
  }
  async function importPdf(){
-  if(!canTrain||saving)return;voice?.cancel();const id=++epoch;view.textContent='Apertura caricamento PDF…';
+  if(!canTrain||saving)return;speaker?.stop();voice?.cancel();const id=++epoch;view.textContent='Apertura caricamento PDF…';
   try{await import('./assistant-pdf.js?v=20261127-pdf');if(!active()||id!==epoch)return;
    await window.openAssistantPDF(view,{active:()=>active()&&id===epoch,rpc,back:()=>edit(),setBusy:value=>{saving=value;chatButton.disabled=memoryButton.disabled=teach.disabled=value}});
   }catch(e){if(active()&&id===epoch)view.replaceChildren(paragraph('Caricamento PDF non disponibile. Riprova.'),btn('Torna indietro',()=>edit()))}
  }
  function edit(doc={}){
-  if(!canTrain||saving)return;voice?.cancel();const id=++epoch,draft={id:doc.id||crypto.randomUUID(),revision:doc.revision||0};
+  if(!canTrain||saving)return;speaker?.stop();voice?.cancel();const id=++epoch,draft={id:doc.id||crypto.randomUUID(),revision:doc.revision||0};
   const form=el('form'),title=el('input'),body=el('textarea'),source=el('input'),result=el('p');
   title.required=true;title.minLength=3;title.maxLength=120;title.value=doc.title||'';body.required=true;body.minLength=10;body.maxLength=4000;body.rows=10;body.value=doc.body||'';source.maxLength=300;source.value=doc.source||'';
   body.placeholder='Scrivi la procedura corretta: quando si applica, cosa fare, eccezioni ed eventuale verifica del responsabile.';
