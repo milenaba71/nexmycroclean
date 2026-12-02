@@ -82,7 +82,7 @@
     <dl class="product-consult-fields">${fields.map(([label,v])=>`<div><dt>${text(label)}</dt><dd>${text(value(v))}</dd></div>`).join('')}</dl>
     <h3>Note</h3><p class="product-consult-notes">${text(raw.NOTE||'Nessuna nota.')}</p>
     <details><summary>Altri dati della scheda</summary><dl class="product-consult-fields">${Object.entries(raw).map(([k,v])=>`<div><dt>${text(k)}</dt><dd>${text(value(v))}</dd></div>`).join('')}</dl></details>
-    <h3>Storico prodotto</h3><div class="product-consult-history">${(g.history||[]).slice().reverse().map(h=>`<p>${text(h.action)} · ${text(h.lot||'')} · ${text(h.time||'')}</p>`).join('')||'<p>Nessun movimento registrato.</p>'}</div>${button('Chiudi','close')}`;
+    <h3>Storico prodotto</h3><div class="product-consult-history">${ProductHistory.render(g.history)}</div>${button('Chiudi','close')}`;
   }catch(error){if(valid())host.innerHTML=`<h2>Scheda prodotto</h2><p role="alert">${text(error.message)}</p>${button('Riprova','retry')}${button('Chiudi','close')}`}
  };
  // Product links in every phase use the same read-only detail for users without edit rights.

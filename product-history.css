@@ -1,0 +1,6 @@
+.product-history-caption{color:#53657c;font-size:13px;line-height:1.5;margin:0 0 12px}
+.product-history-list{list-style:none;padding:0;margin:0;max-height:380px;overflow:auto;overscroll-behavior:contain}
+.product-history-list li{padding:13px 15px;margin:0 0 10px;background:#f7f9fd;border:1px solid #dce4ef;border-left:3px solid #34559e;border-radius:7px;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.product-history-list li>strong{display:block;color:#203b78}
+.product-history-meta{display:block;color:#53657c;margin-top:3px;font-size:13px}
+.product-history-operator{display:block;color:#203b78;margin-top:5px}
