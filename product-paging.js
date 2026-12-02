@@ -7,7 +7,7 @@ appSupabase.rpc=function(name,args={},options){
  const ids=[...new Set([...productRemote.pinned,...(db?.garments||[]).slice(-500).map(g=>g.id)])].slice(0,1000);
  return productRpcOriginal('laundry_screen',{p_rpc:name,p_args:args,p_ids:ids,p_scope:productsScreenScope()},options);
 };
-async function productsRead(p={}){const {data,error}=await productRpcOriginal('laundry_products_query',{p});if(error)throw Error(String(error.message).includes('REVISION_CONFLICT')?'I dati sono cambiati. Aggiorna e riprova.':error.message);if(data.revision!==cloudRevision&&cloudBase&&!p.ids&&p.mode!=='lookup')throw Error('I dati sono cambiati. Premi Aggiorna dati prima di continuare.');return data}
+async function productsRead(p={},signal){let request=productRpcOriginal('laundry_products_query',{p});if(signal&&typeof request.abortSignal==='function')request=request.abortSignal(signal);const {data,error}=await request;if(error)throw Error(String(error.message).includes('REVISION_CONFLICT')?'I dati sono cambiati. Aggiorna e riprova.':error.message);if(data.revision!==cloudRevision&&cloudBase&&!p.ids&&p.mode!=='lookup')throw Error('I dati sono cambiati. Premi Aggiorna dati prima di continuare.');return data}
 function productsHydrate(rows){
  const baseline=new Map((cloudBase?.garments||[]).map(g=>[g.id,JSON.stringify(g)]));const dirty=new Set(db.garments.filter(g=>baseline.has(g.id)&&JSON.stringify(g)!==baseline.get(g.id)).map(g=>g.id));
  const merge=items=>{let m=new Map((items||[]).map(g=>[g.id,g]));for(const g of rows){if(dirty.has(g.id))continue;m.set(g.id,clone(g));}return [...m.values()]};
@@ -46,8 +46,31 @@ exportData=async function(format,template=false){if(template)return productExpor
 // Imports explicitly require existing rows to preserve history/fields omitted from the file.
 const productImportBeforePaging=previewImport;
 previewImport=async function(file){try{await productsLoadScope({});return await productImportBeforePaging(file)}catch(e){notify(e.message)}};
+// A printed barcode may not be in the local cache when it enters the queue.
+// Resolve it after hydration, before quality checks and the actual write.
+async function productsLookupForScan(code){
+ const controller=new AbortController();let timer;
+ try{return await Promise.race([productsRead({mode:'lookup',code},controller.signal),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('Ricerca del codice non completata. Nessuna registrazione avviata: riprova.'));controller.abort()},20000)})])}
+ finally{clearTimeout(timer)}
+}
 const checkedBeforePaging=checkedProcess;
-checkedProcess=async function(code){try{await cloudFlush();const r=await productsRead({mode:'lookup',code});productsHydrate(r.rows);productRemote.pinned=r.rows.map(g=>g.id);return await checkedBeforePaging(code)}catch(e){return e.message}};
+checkedProcess=async function(code){
+ const lotId=current?.id,phase=stage;
+ const sameScreen=()=>current?.id===lotId&&stage===phase;
+ const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,code,message)};
+ status('pending');
+ try{
+  await cloudFlush();
+  if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
+  const r=await productsLookupForScan(code);
+  if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
+  productsHydrate(r.rows);productRemote.pinned=r.rows.map(g=>g.id);
+  const canonical=resolveBarcode(code);
+  const error=await checkedBeforePaging(canonical);
+  status(error?'error':'refresh',error);
+  return error;
+ }catch(e){const message=e.message||'Registrazione non completata.';status('error',message);return message}
+};
 // Legacy aggregate screens are loaded only when requested, with their own scope.
 // They must never calculate totals from an accidentally partial page cache.
 function productsScreenScope(){

@@ -381,12 +381,20 @@ function foldCounterMarkup(){
  return `<section class="floor-feedback ready" role="status" aria-live="polite" aria-atomic="true"><div class="floor-feedback-heading"><strong>PIEGATI / TOTALE</strong><span class="floor-feedback-count"><b>${done} / ${rows.length}</b></span></div></section>`;
 }
 function feedbackMarkup(){
- if(F.phase==='fold')return foldCounterMarkup();
+ if(F.phase==='fold'&&!F.feedback)return foldCounterMarkup();
  const f=F.feedback||{tone:'ready',title:'PRONTO',message:'Leggi un codice. Aspetta la risposta prima del capo successivo.'};
  const rows=F.phase==='out'&&current?current.rows.filter(r=>r.state!=='Dismesso'):null;
  const counter=rows?`<span class="floor-feedback-count"><b>${rows.filter(r=>r.state==='Uscito').length} / ${rows.length}</b><span>CARICATI</span></span>`:'';
  return `<section class="floor-feedback ${f.tone}${rows?' floor-feedback-exit':''}" role="status" aria-live="polite"><div class="floor-feedback-heading"><strong>${f.title}</strong>${counter}</div><p>${esc(f.message)}</p>${f.name?`<b>${esc(f.name)}</b>`:''}${f.bin?`<div class="floor-bin">CESTO ${esc(f.bin)}</div>`:''}</section>`;
 }
+// The large outcome must describe this scan, including failures before the
+// workflow is reached, instead of leaving the previous garment's green result.
+F.scanStatus=function(kind,code,message){
+ if(!F.active||F.screen!=='lot'||!['fold','out'].includes(F.phase))return;
+ if(kind==='pending')F.feedback={tone:'ready',title:'REGISTRAZIONE IN CORSO',message:'Verifica e salvataggio del codice '+code+'…'};
+ if(kind==='error')F.feedback={tone:'stop',title:'REGISTRAZIONE NON COMPLETATA',message:(message||'Riprova la lettura.')+' · Codice: '+code};
+ const host=$('#floorScanOutcome');if(host)host.innerHTML=feedbackMarkup();
+};
 const foldDiscardMessage='DEVI IMBUSTARE CON SACCHETTO BOLLO ROSSO';
 function foldDiscard(r,g){return !!(r?.discardForReturn||r?.discard||(r?.discardReview&&r?.verify)||(g&&productIsDiscard(g)))}
 function asideFor(r,g){if(!r?.discardForReturn&&!productAtWashLimit(g)&&foldDiscard(r,g))return ['SCARTI DA VERIFICARE',foldDiscardMessage,'ATTENZIONE SCARTO'];if(r?.repair)return ['RIPARAZIONI','Riparazione ancora aperta. Non registrare la piegatura.'];if(r?.rewashPending)return ['RILAVAGGIO','Il capo deve essere rilavato.'];if(r?.relabel)return ['ETICHETTE','Etichettatura da completare.'];if(r?.verify||r?.replacement)return ['VERIFICHE','Serve il controllo del responsabile.'];return null}
