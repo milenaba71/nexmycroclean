@@ -40,6 +40,35 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
  Object.assign(w,{busy:()=>false,userCan:()=>true,productBarcode:g=>g?.barcode||g?.id||'',foldRows:lot=>lot.rows.filter(r=>!r.foldedAt&&r.washed),foldScope:l=>l,cloudAccept:()=>{},washRpc:async(action,payload)=>{assert.equal(action,'fold');assert.equal(payload.code,'internal-1');assert.equal(payload.lotId,1);rows[0].completed=true;rows[0].foldedAt='now';server[0]=JSON.parse(JSON.stringify(rows[0]));writes++;return {}}});
  w.eval(operator.slice(operator.indexOf('F.foldListed=function'),operator.indexOf('const foldingStatusFlags=')));
  w.F.foldListed(1,'internal-1',{disabled:false});await settled();assert.equal(server[0].completed,true);assert.equal(server[0].foldedAt,'now');assert.equal(writes,5);assert.match(w.$('#floorScanOutcome').textContent,/PIEGATI/);
+ // An incomplete no-wash garment must not claim to be ready for exit. The
+ // explicit exit-row action saves folding only, using the current active tag.
+ w.stage='Uscita';F.phase='out';F.foldDepartment='previous';F.stopped=false;
+ Object.assign(rows[0],{state:'Entrato',completed:false,foldedAt:null,washed:false,washBatchId:null,washRequired:false,processingId:'LABEL',processingName:'Etichettare',discard:false,discardForReturn:false});
+ const beforeWash=products[0].wash;let refresh=()=>{},readIds=()=>{};
+ const scanRead=w.productsRead;
+ Object.assign(w,{cloudUser:{email:'operator@example.invalid'},cloudRevision:1,
+  cloudRequest:async()=>{refresh();return {}},productsRead:async(params,signal)=>{if(params.ids){readIds();return {rows:products.filter(g=>params.ids.includes(g.id))}}return scanRead(params,signal)},
+  pendingFlags:r=>['repair','relabel','verify','replacement','rewashPending'].filter(k=>r[k]),
+  lotReady:r=>['Entrato','In lavorazione'].includes(r.state)&&!r.repair&&!r.relabel&&!r.verify&&!r.rewashPending&&(!r.washBatchId||r.completed&&r.foldedAt),
+  foldWithoutWash:r=>r.washRequired===false&&!r.washBatchId&&!!r.processingId&&!r.rewashPending,
+  button:(label,action)=>`<button onclick='${action}'>${label}</button>`,arg:JSON.stringify});
+ w.eval(operator.slice(operator.indexOf('F.productRowStatus=function'),operator.indexOf('F.showMissingProducts=function')));
+ w.eval(operator.slice(operator.indexOf('F.confirmNoWashFromExit=async'),operator.indexOf('function foldListedButton(')));
+ assert.equal(F.productRowStatus(rows[0]),'Da piegare');assert.match(w.noWashExitButton(rows[0]),/Conferma piegatura senza lavaggio/);
+ // No writes for open interventions, revoked permission or a concurrent change.
+ rows[0].relabel=true;await F.confirmNoWashFromExit('internal-1');assert.equal(writes,5);assert.equal(w.noWashExitButton(rows[0]),'');rows[0].relabel=false;
+ w.userCan=()=>false;await F.confirmNoWashFromExit('internal-1');assert.equal(writes,5);w.userCan=()=>true;
+ refresh=()=>{rows[0].repair=true};await F.confirmNoWashFromExit('internal-1');assert.equal(writes,5);assert.equal(F.phase,'out');assert.equal(w.lotActionBusy,false);assert.equal(input.disabled,false);rows[0].repair=false;refresh=()=>{};
+ readIds=()=>{rows[0].verify=true};await F.confirmNoWashFromExit('internal-1');assert.equal(writes,5);rows[0].verify=false;readIds=()=>{};
+ lookupFailure=true;await F.confirmNoWashFromExit('internal-1');assert.equal(writes,5);assert.equal(F.feedback.title,'PIEGATURA NON CONFERMATA');assert.equal(F.phase,'out');lookupFailure=false;
+ // A second click and scanner input during the operation cannot create a fold job.
+ const folding=F.confirmNoWashFromExit('internal-1');await F.confirmNoWashFromExit('internal-1');w.enqueueBarcode('PRINT-2');assert.equal(w.scanQueue.length,0);await folding;
+ assert.equal(writes,6);assert.equal(server[0].completed,true);assert(server[0].foldedAt);assert.equal(server[0].foldedBy,'operator@example.invalid');assert.equal(server[0].state,'In lavorazione');assert.equal(products[0].wash,beforeWash);assert.equal(server[0].washed,false);
+ assert.equal(F.phase,'out');assert.equal(w.stage,'Uscita');assert.equal(F.foldDepartment,'previous');assert.equal(F.feedback.title,'PIEGATURA SALVATA');assert.equal(w.noWashExitButton(rows[0]),'');assert.equal(F.productRowStatus(rows[0]),'Da uscire');
+ await F.confirmNoWashFromExit('internal-1');assert.equal(writes,6);
+ released=false;input.value='PRINT-1';button.click();await settled();assert.equal(writes,6);assert.equal(server[0].state,'In lavorazione');
+ released=true;input.value='PRINT-1';button.click();await settled();assert.equal(writes,7);assert.equal(server[0].state,'Uscito');assert.equal(products[0].wash,beforeWash);
+ console.log('PASS exit-row no-wash folding, correct status, current tag, saved operator, phase restoration, duplicate/permission/intervention/concurrency/network guards and subsequent quality-gated exit');
  dom.window.close();
  console.log('PASS actual button, Enter, Tab, uncached barcodes, counts, duplicates, quality rejection, visible network failure, read timeout, retired-tag rejection, successful next scan and listed folding with a replaced tag');
 })().catch(e=>{console.error(e);process.exitCode=1});

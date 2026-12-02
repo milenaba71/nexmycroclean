@@ -597,7 +597,7 @@ F.productRowStatus=function(row){
  let state;
  if(row.state==='Uscito')state='Uscito';
  else if(row.state==='Dismesso')state='Dismesso';
- else if(lotReady(row))state='Da uscire';
+ else if(lotReady(row)&&row.completed&&!pendingFlags(row).length&&(!row.requiresDrying||row.dryState==='done'))state='Da uscire';
  else {
   const pending=[];
   if(row.rewashPending)pending.push('Da rilavare');
@@ -638,12 +638,44 @@ F.productStatusControl=function(){
  if(F.productStatus&&!options.has(F.productStatus))options.set(F.productStatus,F.productStatus.startsWith('state:')?F.productStatus.slice(6):foldingStatusFlags[F.productStatus.slice(5)]);
  const select=label.querySelector('select');const html='<option value="">Tutti gli stati</option>'+[...options].map(([value,name])=>'<option value="'+esc(value)+'">'+esc(name)+'</option>').join('');if(select._optionsSource!==html){select.innerHTML=html;select._optionsSource=html}select.value=F.productStatus||'';
 };
+// Complete the missing no-wash folding through the same authenticated workflow.
+// Keep the exit screen and prevent navigation/scans until that operation finishes.
+F.confirmNoWashFromExit=async function(code){
+ if(!F.active||F.screen!=='lot'||F.phase!=='out'||stage!=='Uscita'||!current||!userCan('lots_work'))return;
+ if(busy()||F.loading||F.stopped||F.noWashFoldSaving)return notify('Attendi il completamento della registrazione in corso.');
+ const id=current.id,previousDepartment=F.foldDepartment;
+ const allowed=()=>current?.id===id&&!current.archived&&userCan('lots_work')&&current.rows.some(r=>r.code===code&&['Entrato','In lavorazione'].includes(r.state)&&foldWithoutWash(r)&&!r.completed&&!pendingFlags(r).length&&(!r.requiresDrying||r.dryState==='done'));
+ if(!allowed())return notify('Il capo richiede altri passaggi oppure è già completato. Aggiorna il lotto.');
+ F.noWashFoldSaving=true;lotActionBusy=true;F.scanStatus('pending',code);
+ const scan=$('#scan');if(scan)scan.disabled=true;
+ try{
+  await cloudFlush();cloudAccept(await cloudRequest(),false);
+  if(!allowed()||F.phase!=='out'||stage!=='Uscita')throw Error('Lo stato del capo è cambiato. Aggiorna il lotto.');
+  const result=await productsRead({ids:[code],limit:1,revision:cloudRevision});productsHydrate(result.rows);
+  if(result.rows.length!==1||result.rows[0].id!==code)throw Error('Scheda del capo non disponibile. Aggiorna il lotto.');
+  if(!allowed()||!F.active||F.screen!=='lot'||F.phase!=='out'||stage!=='Uscita')throw Error('Lo stato del capo è cambiato. Aggiorna il lotto.');
+  F.phase='fold';F.foldDepartment=null;stage='Lavorazione';
+  const error=await checkedProcess(productBarcode(result.rows[0]));
+  if(error)throw Error(error);
+  F.feedback={tone:'ready',title:'PIEGATURA SALVATA',message:'Ora scansiona il codice per registrare l’uscita.'};
+ }catch(error){F.feedback={tone:'stop',title:'PIEGATURA NON CONFERMATA',message:error.message};notify(error.message)}
+ finally{
+  if(current?.id===id&&F.screen==='lot'){F.phase='out';stage='Uscita'}
+  F.foldDepartment=previousDepartment;lotActionBusy=false;F.noWashFoldSaving=false;
+  if(scan?.isConnected)scan.disabled=false;
+  if(current?.id===id&&F.active&&F.screen==='lot')redrawLotKeepingScan();
+ }
+};
+function noWashExitButton(r){
+ return F.phase==='out'&&!current.archived&&userCan('lots_work')&&['Entrato','In lavorazione'].includes(r.state)&&foldWithoutWash(r)&&!r.completed&&!pendingFlags(r).length&&(!r.requiresDrying||r.dryState==='done')?
+ button('Conferma piegatura senza lavaggio',`floor.confirmNoWashFromExit(${arg(r.code)})`,'primary'):'';
+}
 function foldListedButton(r){
  if(F.phase!=='fold')return '';
  const reason=current.archived?'Lotto archiviato':!userCan('lots_work')?'Non abilitato':r.state==='Uscito'?'Capo già uscito':r.state==='Dismesso'?'Capo dismesso':r.foldedAt||(!r.washBatchId&&r.completed)?'Piegatura già confermata':!r.washed&&!foldWithoutWash(r)?'Attendi il lavaggio':r.requiresDrying&&r.dryState!=='done'?'Attendi l’asciugatura':'';
  return button('Conferma piegatura',`floor.foldListed(${Number(current.id)},${arg(r.code)},this)`,'primary',reason?'disabled title="'+attr(reason)+'"':'')+(reason?'<small>'+esc(reason)+'</small>':'');
 }
-F.drawProducts=function(){if(!current||!$('#floorProductCards'))return;clearTimeout(F.productSearchTimer);F.productStatusControl();const products=new Map(db.garments.map(g=>[g.id,g])),scope=foldScope(current).rows;const query=(F.productQuery||'').trim().toLocaleLowerCase('it'),rows=(F.phase==='entry'?[...current.rows].reverse():scope).filter(r=>{const g=products.get(r.code);return F.matchesProductStatus(r)&&[r.code,productBarcode(g),g?.name,g?.type,g?.size,g?.dept,r.notes].join(' ').toLocaleLowerCase('it').includes(query)}),limit=F.productPageSize||10,pages=Math.max(1,Math.ceil(rows.length/limit));F.productPage=Math.max(1,Math.min(F.productPage||1,pages));if(F.phase==='entry'&&window.EntryWashList)EntryWashList.sort(rows);const start=(F.productPage-1)*limit;$('#floorProductPageSize').value=String(limit);$('#floorProductPage').textContent='Pagina '+F.productPage+' di '+pages;$('#floorProductPrevious').disabled=F.productPage===1;$('#floorProductNext').disabled=F.productPage===pages;$('#floorProductCount').textContent=rows.length+' capi trovati / '+scope.length+' inseriti nel reparto';$('#floorProducts summary').textContent='Elenco capi del lotto · '+scope.length;$('#floorProductCards').innerHTML=rows.length?`<table class="floor-products-table"><caption class="floor-list-caption">Capi del lotto</caption><thead><tr><th scope="col">Codice</th><th scope="col">Utilizzatore</th><th scope="col">Tipo / Taglia</th><th scope="col">Reparto</th><th scope="col">Stato e segnalazioni</th><th scope="col">Azioni</th></tr></thead><tbody>${rows.slice(start,start+limit).map(r=>{const g=products.get(r.code);return `<tr data-floor-product-code="${esc(r.code)}"><td data-label="Codice"><strong style="user-select:text;-webkit-user-select:text">${esc(productBarcode(g)||r.code)}</strong> ${lotCopyCodeButton(productBarcode(g)||r.code)}</td><td data-label="Utilizzatore">${esc(g?.name||'Non indicato')}</td><td data-label="Tipo / Taglia">${esc(g?.type||'Non indicato')}<small>${esc(g?.size||'—')}</small></td><td data-label="Reparto">${esc(g?.dept||'Non indicato')}</td><td data-label="Stato e segnalazioni">${r.foldedAt&&!(['Uscito','Dismesso'].includes(r.state))?'<strong class="floor-folded-label">PIEGATO</strong>':''}${badge(esc(F.productRowStatus(r)))}<div>${flagBadges(r)}</div>${r.notes?`<p class="floor-list-note" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:text">${esc(r.notes)}</p>`:''}</td><td class="floor-list-actions">${foldListedButton(r)}${button('Segnalazioni e note',`floor.flags(${arg(r.code)})`,'primary floor-product-notes')}${F.phase==='entry'&&userCan('lots_work')?button('Rimuovi dal lotto',`EntryRemove.open([${arg(r.code)}])`,'problem floor-product-remove'):''}</td></tr>`}).join('')}</tbody></table>`:'<p>Nessun capo trovato.</p>';};
+F.drawProducts=function(){if(!current||!$('#floorProductCards'))return;clearTimeout(F.productSearchTimer);F.productStatusControl();const products=new Map(db.garments.map(g=>[g.id,g])),scope=foldScope(current).rows;const query=(F.productQuery||'').trim().toLocaleLowerCase('it'),rows=(F.phase==='entry'?[...current.rows].reverse():scope).filter(r=>{const g=products.get(r.code);return F.matchesProductStatus(r)&&[r.code,productBarcode(g),g?.name,g?.type,g?.size,g?.dept,r.notes].join(' ').toLocaleLowerCase('it').includes(query)}),limit=F.productPageSize||10,pages=Math.max(1,Math.ceil(rows.length/limit));F.productPage=Math.max(1,Math.min(F.productPage||1,pages));if(F.phase==='entry'&&window.EntryWashList)EntryWashList.sort(rows);const start=(F.productPage-1)*limit;$('#floorProductPageSize').value=String(limit);$('#floorProductPage').textContent='Pagina '+F.productPage+' di '+pages;$('#floorProductPrevious').disabled=F.productPage===1;$('#floorProductNext').disabled=F.productPage===pages;$('#floorProductCount').textContent=rows.length+' capi trovati / '+scope.length+' inseriti nel reparto';$('#floorProducts summary').textContent='Elenco capi del lotto · '+scope.length;$('#floorProductCards').innerHTML=rows.length?`<table class="floor-products-table"><caption class="floor-list-caption">Capi del lotto</caption><thead><tr><th scope="col">Codice</th><th scope="col">Utilizzatore</th><th scope="col">Tipo / Taglia</th><th scope="col">Reparto</th><th scope="col">Stato e segnalazioni</th><th scope="col">Azioni</th></tr></thead><tbody>${rows.slice(start,start+limit).map(r=>{const g=products.get(r.code);return `<tr data-floor-product-code="${esc(r.code)}"><td data-label="Codice"><strong style="user-select:text;-webkit-user-select:text">${esc(productBarcode(g)||r.code)}</strong> ${lotCopyCodeButton(productBarcode(g)||r.code)}</td><td data-label="Utilizzatore">${esc(g?.name||'Non indicato')}</td><td data-label="Tipo / Taglia">${esc(g?.type||'Non indicato')}<small>${esc(g?.size||'—')}</small></td><td data-label="Reparto">${esc(g?.dept||'Non indicato')}</td><td data-label="Stato e segnalazioni">${r.foldedAt&&!(['Uscito','Dismesso'].includes(r.state))?'<strong class="floor-folded-label">PIEGATO</strong>':''}${badge(esc(F.productRowStatus(r)))}<div>${flagBadges(r)}</div>${r.notes?`<p class="floor-list-note" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:text">${esc(r.notes)}</p>`:''}</td><td class="floor-list-actions">${foldListedButton(r)}${noWashExitButton(r)}${button('Segnalazioni e note',`floor.flags(${arg(r.code)})`,'primary floor-product-notes')}${F.phase==='entry'&&userCan('lots_work')?button('Rimuovi dal lotto',`EntryRemove.open([${arg(r.code)}])`,'problem floor-product-remove'):''}</td></tr>`}).join('')}</tbody></table>`:'<p>Nessun capo trovato.</p>';};
 F.setProductPageSize=function(value){const size=Number(value);if(!productPageSizes.includes(size))return;F.productPageSize=size;F.productPage=1;try{localStorage.setItem('mycroclean.reparto.pageSize',String(size))}catch{}F.drawProducts()};
 F.productPageTo=function(page){F.productPage=page;F.drawProducts();$('#floorProducts')?.scrollIntoView({block:'start'})};
 const floorRows=renderLotRows;renderLotRows=function(...args){const r=floorRows(...args);if(F.active&&F.screen==='lot'){F.entryTypeSummary();updatePhaseProgress();F.drawProducts()}return r};
