@@ -7,8 +7,14 @@ una garanzia che le lavorazioni residue finiranno in tempo.
 
 Il calcolo prende il primo appuntamento dopo il giorno della scadenza e non
 anteriore all'ora attuale italiana. Usa il giorno di arrivo più i giorni di
-consegna e l'orario configurati; la validità si applica al giorno dell'arrivo.
-Un arrivo precedente a oggi può quindi avere una consegna ancora futura.
+consegna e l'orario configurati per ricavare il giorno settimanale di consegna.
+Per capi già entrati e in ritardo, cerca il prossimo passaggio utile dalla data
+di validità del programma, senza imporre un nuovo ciclo completo di lavorazione.
+Esempio: programma giovedì → giovedì successivo valido dal 3 dicembre: un lotto
+già entrato e scaduto può essere proposto per il 3 dicembre, non deve attendere
+il 10. Gli arrivi nuovi mantengono invece i 7 giorni previsti dal calendario
+ordinario, che questa funzione non modifica. Un arrivo teorico antecedente
+alla validità viene omesso dai dati restituiti, per non inventare un appuntamento.
 Viene cercato il prossimo anno di calendario, senza presumere festività o
 escludere sabati previsti dal programma: fanno fede le eccezioni registrate.
 

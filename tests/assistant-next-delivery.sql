@@ -31,7 +31,7 @@ begin
  x:=laundry_private.next_delivery_slot(l,jsonb_build_array(r||'{"weekday":3,"deliveryDays":0,"deliveryTime":"19:00"}'),'[]',t);
  if x->>'date' is distinct from '2026-12-02' then raise exception 'future time today skipped';end if;
  x:=laundry_private.next_delivery_slot(l,jsonb_build_array(r||'{"start":"2026-12-10"}'),'[]',t);
- if x->>'date' is distinct from '2026-12-18' then raise exception 'start validity ignored';end if;
+ if x->>'date' is distinct from '2026-12-11' then raise exception 'next delivery route after validity start ignored';end if;
  x:=laundry_private.next_delivery_slot(l,'[]',jsonb_build_array(e||'{"recurrenceId":null,"cancelled":false,"due":"2026-12-03T10:00"}'),t);
  if x->>'date' is distinct from '2026-12-03' then raise exception 'manual appointment ignored';end if;
  x:=laundry_private.next_delivery_slot(l||'{"departmentId":null}',jsonb_build_array(r),'[]',t);
@@ -42,6 +42,12 @@ begin
  if x->>'date' is distinct from '2026-12-03' or x->>'time' is not null then raise exception 'day-only pattern invented an hour: %',x;end if;
  x:=laundry_private.next_delivery_slot(l,jsonb_build_array(r||'{"weekday":3,"dateOnly":true,"arrivalTime":null,"deliveryTime":null}'),'[]',t);
  if x->>'date' is distinct from '2026-12-02' then raise exception 'day-only today skipped';end if;
+ -- Regression: Thursday delivery starts Dec 3; old garments do not wait until Dec 10.
+ x:=laundry_private.next_delivery_slot(l,jsonb_build_array(r||'{"weekday":4,"start":"2026-12-03","arrivalTime":"15:00","deliveryTime":"15:00"}'),'[]',t);
+ if x->>'date' is distinct from '2026-12-03' or x->>'time' is distinct from '15:00' or x->>'arrival' is not null then raise exception 'overdue lot incorrectly assigned a new seven-day cycle: %',x;end if;
+ -- A general route serves any department; do not make a new weekly cycle per department.
+ x:=laundry_private.next_delivery_slot(l||'{"departmentId":"other-dept"}',jsonb_build_array(r||'{"departmentId":null,"weekday":4,"start":"2026-12-03","deliveryTime":"15:00"}'),'[]',t);
+ if x->>'date' is distinct from '2026-12-03' then raise exception 'general route not used for all departments';end if;
  if l->>'due' is distinct from '2026-11-27' then raise exception 'original due modified';end if;
 end $$;
-select 'PASS: 18 next delivery cases, no production writes' result;
+select 'PASS: 20 next delivery cases, no production writes' result;

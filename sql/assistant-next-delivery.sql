@@ -26,12 +26,14 @@ begin
   select e from appointments,specific where coalesce(e->>'departmentId','')=case when yes then dep else '' end
  ), candidates as (
   select (day::date+(s->>'deliveryDays')::int)+coalesce(nullif(s->>'deliveryTime','')::time,time '00:00') delivery,
-   day::date+coalesce(nullif(s->>'arrivalTime','')::time,time '00:00') arrival,s->>'id' source_id,'programma arrivi e consegne' source,
+   case when day::date>=(s->>'start')::date then day::date+coalesce(nullif(s->>'arrivalTime','')::time,time '00:00') end arrival,s->>'id' source_id,'programma arrivi e consegne' source,
    coalesce(s->>'departmentId','') department,s->>'courier' courier,coalesce(s->>'dateOnly','false')='true' date_only
   from selected_rules cross join lateral generate_series(
-    greatest(p_now::date-(s->>'deliveryDays')::int,(s->>'start')::date),
+    -- Existing overdue garments need the next delivery route, not a new processing cycle.
+    greatest(p_now::date-(s->>'deliveryDays')::int,(s->>'start')::date-(s->>'deliveryDays')::int),
     least(p_now::date+366,coalesce(nullif(s->>'end','')::date,p_now::date+366)),interval '1 day') day
   where extract(dow from day)::int=(s->>'weekday')::int
+   and day::date+(s->>'deliveryDays')::int>=(s->>'start')::date
    and not exists(select 1 from selected_events where e->>'recurrenceId'=s->>'id'
     and e->>'sourceDate'=day::date::text
     and (e->>'cancelled'='true' or e->>'exception'='true' or nullif(e->>'lotId','') is not null
@@ -48,7 +50,7 @@ begin
  ) select jsonb_build_object('status','scheduled','date',to_char(delivery,'YYYY-MM-DD'),'time',case when date_only then null else to_char(delivery,'HH24:MI') end,'precision',case when date_only then 'day' else 'minute' end,
    'arrival',case when date_only then to_char(arrival,'YYYY-MM-DD') else to_char(arrival,'YYYY-MM-DD"T"HH24:MI') end,'source',source,'sourceId',source_id,
    'scope',case when department='' then 'programma generale del cliente' else 'programma del reparto' end,
-   'courier',courier,'meaning','Prossima opportunità da calendario, da confermare in base a lavorazioni residue e trasporto. La scadenza originale resta invariata.') into result from upcoming;
+   'courier',courier,'meaning','Lotto già entrato: prossimo passaggio utile di consegna, senza aggiungere un nuovo ciclo di lavorazione. Da confermare in base a lavorazioni residue e trasporto. La scadenza originale resta invariata.') into result from upcoming;
  return coalesce(result,jsonb_build_object('status','unavailable','reason','Nessun prossimo appuntamento o programma valido per questo cliente e reparto nei prossimi 12 mesi. Serve confermare una nuova consegna con il responsabile.'));
 end $$;
 revoke all on function laundry_private.next_delivery_slot(jsonb,jsonb,jsonb,timestamp) from public,anon,authenticated;
