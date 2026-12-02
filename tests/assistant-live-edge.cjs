@@ -7,7 +7,7 @@ async function run({denied=false,failData=false,badSource=false,body={question:'
   if(url.includes('/rpc/')){
    if(denied)return Response.json({}, {status:403});
    if(url.includes('knowledge'))return Response.json({canTrain:false,total:1});
-   if(url.includes('quota'))return Response.json({allowed:true,remaining:9});
+   if(url.includes('quota'))return Response.json({allowed:true,remaining:null});
    if(failData)return Response.json({}, {status:503});
    return Response.json({asOf:'2026-11-30T10:00:00Z',users:[{name:'Massimi Maurice',garments:84}],data:{tasks:[],openEntrySessions:[{operator:'Massimi Maurice',lot:80}]}});
   }
@@ -20,7 +20,7 @@ async function run({denied=false,failData=false,badSource=false,body={question:'
  const response=await handler(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify(body)}));return {status:response.status,data:await response.json(),requests};
 }
 (async()=>{
- let r=await run();assert.equal(r.status,200);assert.equal(r.data.sources.length,2);assert(r.requests.some(r=>r.url.includes('assistant_work')));assert(r.requests.some(r=>r.url.includes('assistant_context')));assert.equal(r.requests.filter(r=>r.body.p_consume).length,1);
+ let r=await run();assert.equal(r.status,200);assert.equal(r.data.remaining,null);assert.equal(r.data.sources.length,2);assert(r.requests.some(r=>r.url.includes('assistant_work')));assert(r.requests.some(r=>r.url.includes('assistant_context')));assert.equal(r.requests.filter(r=>r.body.p_consume).length,1);
  assert(r.requests.filter(r=>!r.url.includes('/rpc/')).every(r=>r.body.store===false));
  r=await run({denied:true});assert.equal(r.status,403);assert.equal(r.requests.length,1);
  r=await run({failData:true});assert.equal(r.status,200);assert.equal(r.data.sources.length,0);assert(r.requests.some(r=>JSON.stringify(r.body).includes('DATA_UNAVAILABLE')));

@@ -8,7 +8,7 @@ Aprire il robot **🤖 → Chat aziendale · insegna all’IA**. È una conversa
 
 La chat riconosce la lingua della domanda e risponde nella stessa lingua, salvo una richiesta esplicita diversa. Include armeno, rumeno, ucraino, russo, inglese e farsi; la comprensione dipende dal modello e non è garantita per ogni lingua, dialetto o frase ambigua. In caso di dubbio deve chiedere chiarimenti. Il testo farsi usa la direzione di scrittura automatica.
 
-La memoria aziendale può restare in italiano. Codici, barcode, nomi delle macchine e identificativi devono restare invariati nelle risposte. I nomi dei pulsanti sono riportati come appaiono nel gestionale, con spiegazione nella lingua dell’utente. L’interfaccia del gestionale rimane in italiano. Una domanda consuma una sola unità della quota, anche con la ricerca multilingue; non avvia operazioni di produzione. La riformulazione è una seconda chiamata al modello, eseguita solo dopo autenticazione e verifica della quota. Le verifiche automatiche coprono il percorso di ricerca e i testi Unicode; non certificano la qualità linguistica del modello in tutte le lingue.
+La memoria aziendale può restare in italiano. Codici, barcode, nomi delle macchine e identificativi devono restare invariati nelle risposte. I nomi dei pulsanti sono riportati come appaiono nel gestionale, con spiegazione nella lingua dell’utente. L’interfaccia del gestionale rimane in italiano. Le domande, anche multilingue, non hanno un limite giornaliero e non avviano operazioni di produzione. Le chiamate al modello richiedono autenticazione. Le verifiche automatiche coprono il percorso di ricerca e i testi Unicode; non certificano la qualità linguistica del modello in tutte le lingue.
 
 ## Insegnare una procedura
 
@@ -49,7 +49,7 @@ Non vengono pre-caricate procedure non approvate. La chat non cambia prodotti, l
 
 ## Accesso e dati inviati
 
-La chat usa gli accessi esistenti dell’assistente e la quota condivisa di 10 domande giornaliere per utente. Consultare o modificare la memoria non consuma domande. Domanda, ultimi messaggi della conversazione e regole pertinenti sono inviati a OpenAI per generare la risposta. Non vengono inviati automaticamente tutti i prodotti, lotti o dati degli utenti. La funzione usa `store:false`.
+La chat e le guide di reparto sono disponibili a tutti gli utenti attivi autenticati, senza limite giornaliero di domande. La gestione della memoria conserva i permessi dedicati. Domanda, ultimi messaggi della conversazione e regole pertinenti sono inviati a OpenAI per generare la risposta. Non vengono inviati automaticamente tutti i prodotti, lotti o dati degli utenti. La funzione usa `store:false`.
 
 La tabella privata è protetta da RLS e non consente lettura/scrittura diretta agli utenti API. Gli RPC verificano sessione e permessi; solo il Super amministratore può salvare/disattivare regole. Le modifiche bloccano soltanto la regola interessata, senza bloccare la riga globale della produzione. La funzione Edge recupera le fonti dal database con il token del chiamante e rifiuta riferimenti inventati; non accetta documenti forniti dal browser come fonti approvate.
 
@@ -62,6 +62,6 @@ Il pulsante **🎤 Detta** è sotto la domanda dell’assistente e della Chat az
 
 Il testo viene aggiunto a quello esistente, si può correggere dopo l’arresto e non viene mai inviato o salvato automaticamente. Durante la dettatura bisogna fermarsi prima di inviare o salvare. Si interrompe alla chiusura del pannello, al cambio schermata, passando a un’altra applicazione/scheda o dopo un minuto. Una sola dettatura può essere attiva. La chiusura conserva solo le parole già riconosciute nel campo aperto, senza salvare il modulo.
 
-La disponibilità delle lingue e della funzione dipende dal browser. In caso di incompatibilità o accesso negato, resta possibile digitare o usare la dettatura della tastiera del telefono. Il browser può inviare l’audio al proprio servizio di riconoscimento; il gestionale non registra né conserva file audio. Dettare non consuma domande IA; l’invio alla chat usa la quota normale. I permessi di modifica e salvataggio della manutenzione restano quelli esistenti.
+La disponibilità delle lingue e della funzione dipende dal browser. In caso di incompatibilità o accesso negato, resta possibile digitare o usare la dettatura della tastiera del telefono. Il browser può inviare l’audio al proprio servizio di riconoscimento; il gestionale non registra né conserva file audio. Dettare e inviare domande alla chat non sono soggetti a un limite giornaliero. I permessi di modifica e salvataggio della manutenzione restano quelli esistenti.
 
 Riferimento API: https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition . Verifiche simulate di microfono, eventi, invio e salvataggio; la qualità della trascrizione e i permessi vanno verificati sul dispositivo dell’operatore.

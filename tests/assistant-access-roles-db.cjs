@@ -27,6 +27,8 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
  await db.exec(`create function laundry_private.assistant_work(text,text,text,bigint) returns jsonb language plpgsql as $$begin perform laundry_private.laundry_authenticated('version','{}');perform laundry_private.require_permission('assistant_edit');return '{}';end$$;`);
  await db.exec(fs.readFileSync('supabase/migrations/20261126164725_assistant_knowledge_memory.sql','utf8'));
  await db.exec(fs.readFileSync('sql/assistant-access-roles.sql','utf8'));
+ await db.exec(fs.readFileSync('sql/assistant-unlimited-questions.sql','utf8'));
+ await db.exec("insert into laundry_private.assistant_daily_usage values(auth.uid(),current_date,10)");
  const scalar=async sql=>(await db.query(sql)).rows[0].v;
  const knowledge=async(a,p={})=>(await db.query('select public.laundry_assistant_knowledge($1,$2) v',[a,JSON.stringify(p)])).rows[0].v;
  const rule={id:'00000000-0000-0000-0000-000000000022',revision:0,title:'Istruzione approvata',body:'Verificare il codice del capo prima di registrare il lavoro.',approved:true};
@@ -35,6 +37,12 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
   await db.query('update laundry_private.user_permissions set profile=$1,permissions=$2',[role,JSON.stringify({assistant_train:false,assistant_edit:false})]);
   assert.equal((await knowledge('status')).canTrain,false);
   assert.equal((await scalar('select public.laundry_assistant_quota(false) v')).allowed,true);
+  for(let question=0;question<25;question++){
+   const quota=await scalar('select public.laundry_assistant_quota(true) v');
+   assert.equal(quota.allowed,true,'questions beyond ten remain available for '+role);
+   assert.equal(quota.remaining,null);assert.equal(quota.unlimited,true);assert.equal(quota.canEdit,false);
+  }
+  assert.equal(await scalar('select used v from laundry_private.assistant_daily_usage'),10,'historical usage is preserved');
   assert.deepEqual(await scalar("select laundry_private.assistant_work('','today','all',null) v"),{});
   await assert.rejects(knowledge('save',rule),/TRAINING_PERMISSION_REQUIRED/);
  }
@@ -50,5 +58,8 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
  await assert.rejects(db.query("select laundry_private.permissions_control('save',$1)",[JSON.stringify({email:'other@example.test',profile:'operator',permissions:{...caps,planning_delete:false,production_type_delete:false,products_delete:false},revision:1})]),/ROLE_PERMISSION_LIMIT/);
  const def=await scalar("select pg_get_functiondef('laundry_private.assistant_edit(text,jsonb)'::regprocedure) v");assert(def.includes("require_permission('assistant_edit')"));
  assert.equal(await scalar("select has_function_privilege('anon','public.laundry_assistant_knowledge(text,jsonb)','execute') v"),false);
- console.log('PASS all roles read/chat; admin opt-in training; operator cannot train; super controls grants; edit permission preserved; anonymous denied');await db.close();
+ assert.equal(await scalar("select has_function_privilege('anon','public.laundry_assistant_quota(boolean)','execute') v"),false);
+ await db.exec('create or replace function auth.uid() returns uuid language sql as $$select null::uuid$$');
+ await assert.rejects(db.query('select public.laundry_assistant_quota(true)'),/FORBIDDEN/);
+ console.log('PASS unlimited questions beyond ten for all roles; missing session denied; historical usage retained; all roles read/chat; admin opt-in training; operator cannot train; super controls grants; edit permission preserved; anonymous denied');await db.close();
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -20,7 +20,7 @@ Aprire **🤖 → Fermi macchina e manutenzioni**. Selezionare macchina e period
 
 Il riepilogo mostra nuove segnalazioni di guasto, manutenzioni programmate, riaperture, ticket ancora aperti e ore di fermo documentate. Le ricorrenze numeriche raggruppano stessa macchina, componente e codice errore; non dimostrano da sole la stessa causa. Sono comprese le segnalazioni archiviate.
 
-**Analizza ricorrenze con IA** propone verifiche sulla base dello storico, citando gli identificativi dei ticket. L’analisi usa una delle 10 domande giornaliere disponibili e invia a OpenAI i riepiloghi e le note di manutenzione pertinenti. Non modifica ticket, macchine o programmi. Le diagnosi devono essere verificate dal manutentore.
+**Analizza ricorrenze con IA** propone verifiche sulla base dello storico, citando gli identificativi dei ticket. L’analisi non ha un limite giornaliero di domande e invia a OpenAI i riepiloghi e le note di manutenzione pertinenti. Non modifica ticket, macchine o programmi. Le diagnosi devono essere verificate dal manutentore.
 
 ## Limiti dei dati
 
