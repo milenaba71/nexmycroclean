@@ -1,0 +1,16 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const source=fs.readFileSync('office-assistant.js','utf8');
+const render=source.slice(source.indexOf('const renderLots='),source.indexOf("    text('h3',late.length"));
+const dom=new JSDOM('<body><main></main>'),document=dom.window.document,host=document.querySelector('main');
+const text=(tag,value,parent)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;};
+const draw=new Function('text','data','rows','host',render+'renderLots(rows,host);');
+const data={today:'2026-12-02'},row={id:1,client:'Cliente prova',due:'2026-11-27',total:3,remaining:2};
+draw(text,data,[{...row,nextDelivery:{status:'scheduled',date:'2026-12-04',time:'09:00',scope:'programma del reparto',source:'programma arrivi e consegne'}}],host);
+assert(host.textContent.includes('Consegna scaduta: 27/11/2026'));
+assert(host.textContent.includes('PROSSIMA CONSEGNA UTILE: 04/12/2026 · ore 09:00'));
+assert(host.textContent.includes('Data proposta: da confermare'));
+host.replaceChildren();draw(text,data,[{...row,nextDelivery:{status:'unavailable',reason:'Programma del reparto non disponibile.'}}],host);
+assert(host.textContent.includes('Programma del reparto non disponibile.'));assert(!host.textContent.includes('PROSSIMA CONSEGNA UTILE:'));
+host.replaceChildren();draw(text,data,[row],host);assert(host.textContent.includes('da verificare'));
+assert.equal(row.due,'2026-11-27');dom.window.close();
+console.log('PASS delivery UI: original deadline, next date and time, proposal caveat, missing-calendar fallback');
