@@ -2,7 +2,8 @@
 (function(){
  const selector='button,input[type="button"],input[type="submit"],input[type="reset"],a.btn,a[role="button"]';
  function mark(el){
-  if(el.closest('aside,nav')||el.classList.contains('step')||el.getAttribute('role')==='tab'){el.classList.remove('action-operational','action-destructive');return;}
+  // Lot cards contain free-text instructions: their wording is not an action label.
+  if(el.closest('aside,nav')||el.matches('.floor-lot-choice')||el.classList.contains('step')||el.getAttribute('role')==='tab'){el.classList.remove('action-operational','action-destructive');return;}
   const label=[el.textContent,el.value,el.getAttribute('aria-label'),el.getAttribute('title')].filter(Boolean).join(' ');
   const action=[el.id,el.getAttribute('onclick'),...Array.from(el.attributes).filter(a=>a.name.startsWith('data-')).map(a=>a.name+' '+a.value)].filter(Boolean).join(' ');
   const formAction=el.tagName==='BUTTON'&&(!el.type||el.type==='submit')||el.type==='submit'?el.form?.getAttribute('onsubmit')||'':'';
