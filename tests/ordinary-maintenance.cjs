@@ -1,6 +1,8 @@
 const fs=require('fs'),assert=require('node:assert/strict'),{PGlite}=require('@electric-sql/pglite'),{JSDOM}=require('jsdom');
 (async()=>{
-const db=new PGlite();await db.exec(`create role anon;create role authenticated;create schema auth;create schema laundry_private;
+const db=new PGlite();await db.exec(`create role anon;create role authenticated;create schema auth;create schema laundry_private;create schema storage;
+create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+create table storage.objects(bucket_id text,name text,owner_id text,metadata jsonb);alter table storage.objects enable row level security;
 create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
 create function laundry_private.laundry_authenticated(a text,p jsonb) returns jsonb language sql as $$select '{"user":{"email":"operator@test","name":"Operatore"}}'::jsonb$$;
 create function laundry_private.require_permission(cap text) returns void language plpgsql as $$begin if current_setting('test.write')<>'yes' then raise exception 'FORBIDDEN';end if;end$$;
@@ -8,12 +10,22 @@ create table public.laundry_production(id boolean,data jsonb);insert into public
 create table public.laundry_audit(actor_email text,actor_id text,action text,details jsonb);
 select set_config('test.write','yes',false);`);
 await db.exec(fs.readFileSync('sql/ordinary-maintenance.sql','utf8'));
+await db.exec(fs.readFileSync('sql/ordinary-maintenance-evidence.sql','utf8'));
 const call=async(a,p={})=>(await db.query('select public.laundry_ordinary_maintenance($1,$2) v',[a,JSON.stringify(p)])).rows[0].v;
 for(const [d,n,u,want] of [['2026-01-31',1,'months','2026-02-28'],['2024-02-29',1,'years','2025-02-28'],['2026-12-04',2,'weeks','2026-12-18'],['2026-12-31',1,'days','2027-01-01']])assert.equal((await db.query('select laundry_private.maintenance_next_date($1,$2,$3)::text d',[d,n,u])).rows[0].d,want);
 const id='10000000-0000-0000-0000-000000000001',request_id='20000000-0000-0000-0000-000000000001';
 await call('save',{id,machine_id:'m',title:'Pulizia filtro',every_n:1,unit:'months',next_date:'2026-01-01',notes:'Istruzioni',active:true});
 const work={id,revision:1,request_id,executed_on:'2026-01-31',work:'Pulito filtro',problems:'Nessuna',notes:''};
-await call('complete',work);await call('complete',work);let d=await call('read');assert.equal(d.history.length,1);assert.equal(d.plans[0].next_date,'2026-02-28');assert.equal(d.history[0].actor,'operator@test');assert.equal(d.plans[0].revision,2);
+await assert.rejects(()=>call('complete',work),/PHOTO_REQUIRED/);
+const photo='00000000-0000-0000-0000-000000000001/'+request_id+'/40000000-0000-0000-0000-000000000001';
+await assert.rejects(()=>call('complete',{...work,photos:[photo]}),/INVALID_PHOTO/);
+await db.query("insert into storage.objects values('maintenance-photos',$1,'00000000-0000-0000-0000-000000000001',$2)",[photo,JSON.stringify({mimetype:'image/jpeg',size:100})]);
+for(const photos of [[],[photo,photo],['someone-else/'+request_id+'/photo'],[photo,photo,photo,photo]])await assert.rejects(()=>call('complete',{...work,photos}),/PHOTO_REQUIRED|INVALID_PHOTO/);
+await db.exec("update storage.objects set metadata='{\"mimetype\":\"text/html\",\"size\":100}'");await assert.rejects(()=>call('complete',{...work,photos:[photo]}),/INVALID_PHOTO/);
+await db.exec("update storage.objects set metadata='{\"mimetype\":\"image/jpeg\",\"size\":6000000}'");await assert.rejects(()=>call('complete',{...work,photos:[photo]}),/INVALID_PHOTO/);
+await db.exec("update storage.objects set metadata='{\"mimetype\":\"image/jpeg\",\"size\":100}'");work.photos=[photo];
+assert.equal((await call('read')).history.length,0);
+await call('complete',work);await call('complete',work);let d=await call('read');assert.equal(d.history.length,1);assert.deepEqual(d.history[0].photos,[photo]);assert.equal(d.plans[0].next_date,'2026-02-28');assert.equal(d.history[0].actor,'operator@test');assert.equal(d.plans[0].revision,2);
 await assert.rejects(()=>call('complete',{...work,request_id:'30000000-0000-0000-0000-000000000001'}),/REVISION_CONFLICT/);
 for(const change of [{work:''},{problems:''},{executed_on:'2099-01-01'},{executed_on:'2025-01-01'}])await assert.rejects(()=>call('complete',{...work,revision:2,request_id:'30000000-0000-0000-0000-000000000001',...change}),/INVALID/);
 await call('save',{...d.plans[0],every_n:2,active:false});d=await call('read');assert.equal(d.plans[0].next_date,'2026-03-31');assert.equal(d.history[0].next_date,'2026-02-28');assert.equal(d.history[0].plan_snapshot.every_n,1);
@@ -21,9 +33,20 @@ await assert.rejects(()=>call('complete',{...work,revision:3}),/PLAN_NOT_ACTIVE/
 await db.exec("select set_config('test.write','no',false)");await assert.rejects(()=>call('save',d.plans[0]),/FORBIDDEN/);
 for(const f of ['public.laundry_ordinary_maintenance(text,jsonb)','laundry_private.ordinary_maintenance_rpc(text,jsonb)'])assert.equal((await db.query("select has_function_privilege('anon',$1,'execute') v",[f])).rows[0].v,false);
 assert.equal((await db.query("select has_table_privilege('authenticated','laundry_private.ordinary_maintenance','select') v")).rows[0].v,false);
+// Due dates are evaluated on the server in Europe/Rome; inactive and future plans are excluded.
+const today=(await call('read')).today;
+await db.exec("update laundry_private.ordinary_maintenance set active=true,next_date=(now() at time zone 'Europe/Rome')::date");
+assert.deepEqual(await call('alerts'),{today,due:1,overdue:0});
+await db.exec("update laundry_private.ordinary_maintenance set next_date=(now() at time zone 'Europe/Rome')::date-1");assert.equal((await call('alerts')).overdue,1);
+await db.exec("update laundry_private.ordinary_maintenance set next_date=(now() at time zone 'Europe/Rome')::date+1");assert.equal((await call('alerts')).due,0);assert.equal((await call('alerts')).overdue,0);
+await db.exec("update laundry_private.ordinary_maintenance set active=false,next_date='2020-01-01'");assert.equal((await call('alerts')).overdue,0);
+assert.equal((await db.query('select laundry_private.maintenance_photo_access($1,false) v',[photo])).rows[0].v,true);
+assert.equal((await db.query('select laundry_private.maintenance_photo_access($1,true) v',[photo])).rows[0].v,false);
+assert.equal((await db.query("select has_function_privilege('anon','laundry_private.maintenance_photo_access(text,boolean)','execute') v")).rows[0].v,false);
+const policies=(await db.query("select cmd from pg_policies where schemaname='storage'")).rows.map(r=>r.cmd).sort();assert.deepEqual(policies,['INSERT','SELECT']);
 const dom=new JSDOM('<nav id="nav"><button id="productionNav">Produzione</button></nav><div id="app"><nav class="floor-tabs"></nav><div id="prodBody"></div></div><dialog id="modal"></dialog>',{runScripts:'outside-only',url:'https://example.test'}),w=dom.window;
 Object.assign(w,{$:s=>w.document.querySelector(s),esc:x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),cloudUser:{email:'operator@test'},userCan:()=>true,pTickets(){},show(html){const m=w.document.querySelector('#modal');m.innerHTML=html;m.setAttribute('open','');},appSupabase:{rpc:async()=>({data:d})}});
 w.eval(fs.readFileSync('ordinary-maintenance.js','utf8'));for(const [day,n,u,want] of [['2026-01-31',1,'months','2026-02-28'],['2024-02-29',1,'years','2025-02-28']])assert.equal(w.OrdinaryMaintenance.nextDate(day,n,u),want);
 assert(w.document.querySelector('#ordinaryMaintenanceNav'));assert(w.document.querySelector('#ordinaryMaintenanceFloor'));w.document.querySelector('.floor-tabs').remove();w.document.querySelector('#app').insertAdjacentHTML('beforeend','<nav class="floor-tabs"></nav>');await new Promise(r=>setTimeout(r,0));assert.equal(w.document.querySelectorAll('#ordinaryMaintenanceFloor').length,1);await w.OrdinaryMaintenance.open();assert(w.document.body.textContent.includes('Pulizia filtro'));w.document.querySelector('[data-om="history"]').click();assert(w.document.body.textContent.includes('Pulito filtro'));assert(w.document.body.textContent.includes('Nessuna'));
-console.log('PASS recurring dates, execution, immutable history, duplicate protection, revisions, invalid dates, permissions, UI list/history');dom.window.close();await db.close();
+console.log('PASS mandatory photo validation, immutable evidence, alerts, recurring dates, execution, immutable history, duplicate protection, revisions, invalid dates, permissions, UI list/history');dom.window.close();await db.close();
 })().catch(e=>{console.error(e);process.exit(1)});
