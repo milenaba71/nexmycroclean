@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const s=fs.readFileSync('product-barcodes.js','utf8');
 let saves=0,entries=0,printed=0,focused=0,closed=0,messages=[],entryError=false;
-const values={id:'NEW001',name:'Test',dept:'',size:'L',color:'Blu',type:'TUTA',client:'CLIENT',wash:'0',max:'80',rental:'no',creation:'2026-11-23'};
+const values={id:'NEW001',name:'Test',dept:'',size:'L',color:'Blu',type:'TUTA',client:'CLIENT',wash:'0',max:'80',rental:'no',creation:'2026-11-23',personalization:'2017-08-08',INIZIALI:'T109'};
 const form={productEntryContext:{lotId:56,processingId:'P',washChoice:'W|M'},querySelectorAll:()=>[]};
 const ctx={current:{id:56,client:'CLIENT',rows:[]},stage:'Entrata',chosenProcessing:'P',washChoice:'W|M',cloudRevision:1,
  db:{garments:[]},userCan:()=>true,clone:x=>JSON.parse(JSON.stringify(x)),lotBusy:()=>false,selectedProcessing:()=>({id:'P'}),dateLabel:x=>x||'',ownership:()=>'',notify:m=>messages.push(m),restoreEntryScanFocus:()=>focused++,
@@ -14,7 +14,7 @@ vm.createContext(ctx);const discard=fs.readFileSync('discard.js','utf8');vm.runI
 const event=print=>({target:form,submitter:{name:print?'print':''},preventDefault(){}});
 (async()=>{
  await ctx.saveProduct(event(true),null);
- assert.equal(saves,1);assert.equal(entries,1);assert.equal(printed,1);assert.equal(closed,1);assert.equal(ctx.current.rows.length,1);assert.equal(focused,1);
+ assert.equal(saves,1);assert.equal(ctx.db.garments[0].raw.INIZIALI,'T109');assert.equal(ctx.db.garments[0].raw['DATA DI PERSONALIZZAZIONE'],'2017-08-08');assert.equal(entries,1);assert.equal(printed,1);assert.equal(closed,1);assert.equal(ctx.current.rows.length,1);assert.equal(focused,1);
  // Editing a garment already in the lot does not register it again.
  await ctx.saveProduct(event(false),'NEW001');assert.equal(saves,2);assert.equal(entries,1);
  // Office saves and a changed lot/phase are never silently assigned to an entry.
