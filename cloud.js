@@ -94,7 +94,7 @@ async function cloudRecoverAccess(){
 function cloudUpdatesAvailable(){
  if(document.getElementById('cloudUpdatesAvailable'))return;
  const note=document.createElement('div');note.id='cloudUpdatesAvailable';note.setAttribute('role','status');
- note.style='position:fixed;right:16px;bottom:64px;z-index:20;max-width:320px;padding:12px;background:#fff8e6;border:1px solid #d5ab45;border-radius:10px';
+ note.style='position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(120px + env(safe-area-inset-bottom));z-index:20;box-sizing:border-box;max-width:min(320px,calc(100vw - 32px));padding:12px;background:#fff8e6;border:1px solid #d5ab45;border-radius:10px';
  note.innerHTML='Nuovi dati disponibili. La tua pagina resta invariata. <button type="button" class="link" id="cloudApplyUpdates">Aggiorna quando hai finito</button>';
  document.body.append(note);
  document.getElementById('cloudApplyUpdates').onclick=async()=>{
