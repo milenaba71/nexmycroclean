@@ -4,6 +4,7 @@ const row={code:'PRODUCT-1',state:'Entrato',processingId:'LABEL',processingName:
 const g={id:row.code,wash:7};let saves=0;
 const ctx={F:{phase:'fold'},current:{id:1,rows:[row]},db:{garments:[g]},cloudUser:{email:'operator@example.invalid'},stage:'Lavorazione',process:()=>{},lotWritable:()=>true,userCan:()=>true,log:()=>saves++,button:(label,action,style,extra)=>({label,extra}),arg:JSON.stringify,attr:String,cloudFlush:async()=>{},warningCheck:async()=>null};
 vm.createContext(ctx);
+vm.runInContext(workflow.slice(workflow.indexOf('function lotRequiresFolding'),workflow.indexOf('function lotReady')),ctx);
 vm.runInContext(operator.slice(operator.indexOf('const openRows='),operator.indexOf('const office='))+'\nthis.eligible=foldRows;',ctx);
 vm.runInContext(operator.slice(operator.indexOf('function foldListedButton('),operator.indexOf('F.drawProducts=function')),ctx);
 vm.runInContext(workflow.slice(workflow.indexOf('const processBeforeWorkflow='),workflow.indexOf('function bindAutoScanner')),ctx);

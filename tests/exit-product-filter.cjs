@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('operator-view.js','utf8');
-const context={F:{phase:'out'},lotReady:r=>r.completed&&!r.repair,lotRowStatus:r=>r.state};vm.createContext(context);
+const context={F:{phase:'out'},lotReady:r=>r.completed&&!r.repair,lotRowStatus:r=>r.state,pendingFlags:r=>['repair','relabel','verify','rewashPending'].filter(k=>r[k])};vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('F.productRowStatus=function'),source.indexOf('F.productStatusControl=function')),context);
 const rows=[...Array.from({length:18},(_,i)=>({code:'out'+i,state:'Uscito',completed:true})),{code:'missing1',state:'In lavorazione',completed:true,discardForReturn:true},{code:'missing2',state:'In lavorazione',completed:true,discardForReturn:true},{code:'retired',state:'Dismesso'}];
 const select=status=>{context.F.productStatus=status;return rows.filter(context.F.matchesProductStatus).map(r=>r.code)};

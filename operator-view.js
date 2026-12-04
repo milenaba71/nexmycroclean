@@ -9,8 +9,8 @@ const attr=v=>esc(String(v));
 const arg=v=>assetArg(v);
 const busy=()=>lotBusy()||washBusy||dryBusy||prodBusy||cloudBusy;
 const openRows=l=>(l.rows||[]).filter(r=>!['Uscito','Dismesso'].includes(r.state));
-const foldWithoutWash=r=>r.washRequired===false&&!r.washBatchId&&!!r.processingId&&!r.rewashPending;
-const foldRows=l=>openRows(l).filter(r=>(r.washed||foldWithoutWash(r))&&!r.rewashPending&&!r.foldedAt&&(!r.completed||!!r.washBatchId)&&(!r.requiresDrying||r.dryState==='done'));
+const foldWithoutWash=r=>lotRequiresFolding(r)&&r.washRequired===false&&!r.washBatchId&&!!r.processingId&&!r.rewashPending;
+const foldRows=l=>openRows(l).filter(r=>lotRequiresFolding(r)&&(r.washed||foldWithoutWash(r))&&!r.rewashPending&&!r.foldedAt&&(!r.completed||!!r.washBatchId)&&(!r.requiresDrying||r.dryState==='done'));
 const office=()=>cloudUser?.role==='admin'||userCan('production_manage');
 function setMode(on){F.active=on;document.body.classList.toggle('floor-mode',on)}
 function button(label,fn,kind='secondary',extra=''){return `<button type="button" class="floor-button ${kind}" onclick="${fn}" ${extra}>${label}</button>`}
@@ -185,9 +185,9 @@ function foldingLabels(lot){
   return '<div>'+productCodeLink(r.code)+'<span>'+esc(garment?.type||'Tipo non indicato')+'</span><small>'+esc(garment?.name||'')+'</small></div>';
  }).join('')+'</details>';
 }
-function foldingPending(lot){return openRows(lot).some(r=>!(r.foldedAt||(!r.washBatchId&&r.completed))||r.relabel)}
+function foldingPending(lot){return openRows(lot).some(r=>lotRequiresFolding(r)&&(!(r.foldedAt||(!r.washBatchId&&r.completed))||r.relabel))}
 function foldingWorked(lot){return !lot.archived&&!foldingPending(lot)&&(lot.rows||[]).some(r=>r.foldedAt||r.completed)}
-function foldScope(lot){return F.phase==='fold'&&F.foldDepartment?{...lot,rows:lot.rows.filter(r=>foldingDepartment(r,washState)===F.foldDepartment)}:lot}
+function foldScope(lot){return F.phase==='fold'?{...lot,rows:lot.rows.filter(r=>lotRequiresFolding(r)&&(!F.foldDepartment||foldingDepartment(r,washState)===F.foldDepartment))}:lot}
 F.cantieri=function(){F.selectFoldDepartment('site')};
 F.selectFoldDepartment=function(key){if(busy())return;F.foldDepartment=key;F.productPage=1;F.lotQuery='';F.workedFoldQuery='';F.list('fold')};
 function foldingTiles(){
@@ -601,7 +601,7 @@ F.productRowStatus=function(row){
   else if(row.washBatchId){
    if(!row.washed)pending.push(row.washBatchState==='blocked'?'Lavaggio interrotto':row.washBatchState==='running'||row.state==='In lavaggio'?'In lavaggio':'Da lavare');
    else if(row.requiresDrying&&row.dryState!=='done')pending.push(row.dryState==='blocked'?'Asciugatura interrotta':row.dryState==='running'?'In asciugatura':'Da asciugare');
-   else if(!row.foldedAt)pending.push('Da piegare');
+   else if(lotRequiresFolding(row)&&!row.foldedAt)pending.push('Da piegare');
   }
   if(foldWithoutWash(row)&&!row.completed)pending.push('Da piegare');
   if(row.repair)pending.push('Da riparare');
@@ -668,7 +668,7 @@ function noWashExitButton(r){
  button('Conferma piegatura senza lavaggio',`floor.confirmNoWashFromExit(${arg(r.code)})`,'primary'):'';
 }
 function foldListedButton(r){
- if(F.phase!=='fold')return '';
+ if(F.phase!=='fold'||!lotRequiresFolding(r))return '';
  const reason=current.archived?'Lotto archiviato':!userCan('lots_work')?'Non abilitato':r.state==='Uscito'?'Capo già uscito':r.state==='Dismesso'?'Capo dismesso':r.foldedAt||(!r.washBatchId&&r.completed)?'Piegatura già confermata':!r.washed&&!foldWithoutWash(r)?'Attendi il lavaggio':r.requiresDrying&&r.dryState!=='done'?'Attendi l’asciugatura':'';
  return button('Conferma piegatura',`floor.foldListed(${Number(current.id)},${arg(r.code)},this)`,'primary',reason?'disabled title="'+attr(reason)+'"':'')+(reason?'<small>'+esc(reason)+'</small>':'');
 }

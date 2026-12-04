@@ -1,0 +1,65 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),{PGlite}=require('@electric-sql/pglite');
+(async()=>{
+const pg=new PGlite();await pg.exec(`create role anon;create role authenticated;create schema laundry_private;create schema auth;
+create table public.laundry_products(id text primary key,data jsonb);create table public.laundry_lots(id bigint primary key,data jsonb);
+create table public.laundry_meta(id boolean primary key,revision bigint);insert into public.laundry_meta values(true,1);
+create table public.laundry_audit(actor_email text,actor_id text,action text,details jsonb);
+create table public.laundry_wash_batches(id uuid primary key,state text,requires_drying boolean default false,lot_id bigint);
+create table public.laundry_wash_items(batch_id uuid,lot_id bigint,code text);
+create table public.laundry_dry_cycles(wash_batch_id uuid,state text);
+create table public.laundry_lot_quality(lot_id bigint,required boolean);
+create function laundry_private.dry_done(bid uuid) returns boolean language sql stable as $$select exists(select 1 from public.laundry_dry_cycles where wash_batch_id=bid and state='estimated')$$;
+create function laundry_private.quality_released(lid bigint,r jsonb) returns boolean language sql stable as $$select current_setting('test.quality',true)='pass' and laundry_private.quality_row_ready(r)$$;
+`.replace(/create function laundry_private.quality_released[\s\S]*/,''));
+await pg.exec(fs.readFileSync('tests/fixtures/mattress-flow-baseline.sql','utf8'));
+await pg.exec(`create function laundry_private.quality_released(lid bigint,r jsonb) returns boolean language sql stable as $$select coalesce(current_setting('test.quality',true),'')='pass' and laundry_private.quality_row_ready(r)$$;
+create trigger dry_guard_lot before update of data on public.laundry_lots for each row execute function laundry_private.dry_guard_lot();
+create trigger validate_lot_flow before insert or update on public.laundry_lots for each row execute function laundry_private.validate_lot_flow();
+create trigger wash_batch_guard_lot before update on public.laundry_lots for each row execute function laundry_private.wash_batch_guard_lot();
+create trigger zzz_quality_exit_guard before update of data on public.laundry_lots for each row execute function laundry_private.quality_exit_guard();`);
+await pg.exec(fs.readFileSync('sql/mattress-no-fold.sql','utf8'));
+for(const [id,type] of [['M','MATERASSO'],['M2','Materassi singoli'],['C','COPRIMATERASSO singolo'],['S','TUTA'],['1 MATERASSO','Da definire'],['X','COPRI MATERASSO']])await pg.query('insert into laundry_products values($1,$2)',[id,{type,client:'Test',wash:7}]);
+for(const id of ['M','M2','1 MATERASSO'])assert.equal((await pg.query('select laundry_private.product_requires_folding($1) v',[id])).rows[0].v,false);
+for(const id of ['C','S','X','unknown'])assert.equal((await pg.query('select laundry_private.product_requires_folding($1) v',[id])).rows[0].v,true);
+const bid='00000000-0000-0000-0000-000000000001';
+await pg.query('insert into laundry_wash_batches values($1,$2,true,1)',[bid,'running']);
+await pg.query('insert into laundry_lots values(1,$1)',[{client:'Test',rows:[{code:'M',state:'In lavaggio',washBatchId:bid,washed:false,completed:false,requiresDrying:true,dryState:'waiting_wash'}]}]);
+await pg.query('insert into laundry_wash_items values($1,1,$2)',[bid,'M']);
+const row=async()=> (await pg.query("select data#>'{rows,0}' r from laundry_lots where id=1")).rows[0].r;
+const set=async changes=> {const r=await row();await pg.query("update laundry_lots set data=jsonb_set(data,'{rows,0}',$1) where id=1",[{...r,...changes}])};
+const exit=()=>set({state:'Uscito'});
+assert.equal((await row()).requiresFolding,false);assert.equal((await row()).completed,false);
+await assert.rejects(exit,/WORK_NOT_COMPLETED|WASH_BATCH_IN_PROGRESS|DRYING_REQUIRED/);
+await pg.exec("update laundry_wash_batches set state='estimated'");await set({washed:true,state:'In lavorazione',dryState:'pending'});
+assert.equal((await row()).completed,false);await assert.rejects(exit,/DRYING_REQUIRED/);
+await pg.query('insert into laundry_dry_cycles values($1,$2)',[bid,'estimated']);await set({dryState:'done'});
+assert.equal((await row()).completed,true);assert.equal((await row()).foldedAt,undefined);assert.equal((await row()).foldedBy,undefined);
+assert.equal((await pg.query('select laundry_private.quality_row_ready($1) v',[await row()])).rows[0].v,true);
+await pg.exec('select laundry_private.wash_sync_product_phases()');const revision=(await pg.query('select revision from laundry_meta')).rows[0].revision;
+await pg.exec('select laundry_private.wash_sync_product_phases()');assert.equal((await pg.query('select revision from laundry_meta')).rows[0].revision,revision,'Polling must not repeatedly change revisions');
+for(const flag of ['repair','relabel','verify','rewashPending']){await set({[flag]:true});await assert.rejects(exit,/OPEN_INTERVENTIONS|PRODUCT_NOT_READY_FOR_EXIT/);await set({[flag]:false})}
+await pg.exec('insert into laundry_lot_quality values(1,true)');await assert.rejects(exit,/QUALITY_RELEASE_REQUIRED/);
+await pg.exec("select set_config('test.quality','pass',false)");await exit();assert.equal((await row()).state,'Uscito');assert.equal((await row()).foldedAt,undefined);
+assert.equal((await pg.query("select data->>'wash' v from laundry_products where id='M'")).rows[0].v,'7');
+// Explicit no-wash route needs no fictitious fold and does not add a wash.
+const noWash={code:'M2',state:'Entrato',processingId:'NOWASH',washRequired:false,washed:false,completed:false};
+assert.equal((await pg.query('select laundry_private.mattress_route_row($1) r',[noWash])).rows[0].r.completed,true);
+assert.equal((await pg.query('select laundry_private.mattress_route_row($1) r',[{...noWash,processingId:null}])).rows[0].r.completed,false);
+assert.equal((await pg.query('select laundry_private.mattress_route_row($1) r',[{...noWash,code:'C'}])).rows[0].r.completed,false);
+// A forged flag cannot make a shirt bypass the existing folding guard.
+await pg.query('insert into laundry_lots values(2,$1)',[{client:'Test',rows:[{code:'S',state:'In lavorazione',washBatchId:bid,washed:true,completed:true,requiresFolding:false}]}]);
+await pg.query('insert into laundry_wash_items values($1,2,$2)',[bid,'S']);
+await assert.rejects(()=>pg.exec(`update laundry_lots set data=jsonb_set(data,'{rows,0,state}','"Uscito"') where id=2`),/PRODUCT_NOT_READY_FOR_EXIT/);
+assert.equal((await pg.query("select has_function_privilege('authenticated','laundry_private.mattress_route_row(jsonb)','execute') v")).rows[0].v,false);
+// Actual UI helpers and scan process: no folding task, no extra wash, no automatic dispatch.
+const source=fs.readFileSync('lot-workflow.js','utf8'),op=fs.readFileSync('operator-view.js','utf8');
+const ctx={db:{garments:[{id:'M',type:'MATERASSO',wash:7},{id:'C',type:'COPRIMATERASSO singolo',wash:7}]},F:{phase:'fold'},washState:{},process(){},lotWritable:()=>true,log(){},stage:'Uscita',current:{rows:[]}};vm.createContext(ctx);
+vm.runInContext(source.slice(source.indexOf('function lotRequiresFolding'),source.indexOf('function restoreLotProcessing')),ctx);
+vm.runInContext(source.slice(source.indexOf('const processBeforeWorkflow'),source.indexOf('checkedProcess=async')),ctx);
+vm.runInContext(op.slice(op.indexOf('const openRows='),op.indexOf('const office='))+'\nthis.getFoldRows=foldRows;',ctx);
+vm.runInContext(op.slice(op.indexOf('function foldingPending('),op.indexOf('F.cantieri=')),ctx);
+const mattress={code:'M',state:'In lavorazione',washed:true,completed:true,washBatchId:bid,dryState:'done',requiresDrying:true},cover={...mattress,code:'C',completed:false};ctx.current.rows=[mattress,cover];
+assert.equal(ctx.lotReady(mattress),true);assert.equal(ctx.getFoldRows(ctx.current).length,1);assert.equal(ctx.getFoldRows(ctx.current)[0].code,'C');assert.equal(ctx.foldScope(ctx.current).rows.length,1);
+assert.match(ctx.lotRowStatus(mattress),/Senza piegatura/);ctx.stage='Lavorazione';assert.match(ctx.process('M'),/non prevista/);assert.equal(mattress.foldedAt,undefined);ctx.stage='Uscita';assert.equal(ctx.process('M'),null);assert.equal(mattress.state,'Uscito');assert.equal(ctx.db.garments[0].wash,7);
+console.log('PASS mattresses skip folding only; washing/drying, open interventions and quality still block exit; covers and garments unchanged; no fake fold or wash count; stable polling; private helpers');await pg.close();
+})().catch(e=>{console.error(e);process.exit(1)});

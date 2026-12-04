@@ -157,7 +157,7 @@ function pLotPlanWork(state,lots){
    else if(r.rewash||r.rewashPending||(!r.washed&&r.washRequired!==false)){typeId=r.washProgramId;reason='Programma di lavaggio da definire'}
    else if(r.requiresDrying&&r.dryState!=='done'){typeId=r.dryProgramId;reason='Programma di asciugatura da definire'}
    else if(pendingSew(r)){typeId='repair-unknown';reason='Intervento di cucito da definire'}
-   else if(!r.foldedAt&&!r.completed){
+   else if(lotRequiresFolding(r)&&!r.foldedAt&&!r.completed){
     const department=productProcessingDepartment(products.get(r.code));
     typeId=department==='clean'?'fold':department==='sewing'?'repair-unknown':department?'lot-fold-'+department:'';
     reason=department==='site'&&!site?'Postazione piegatura cantieri da configurare':department==='water'&&!water?'Postazione reparto acqua da configurare':'Tipo lavorazione da definire';

@@ -83,8 +83,8 @@ checkedProcess=async function(code){
    if(current?.id!==id||stage!=='Uscita')return 'Schermata cambiata: scansione non registrata.';
    if(q.enabled&&!q.eligible.includes(code)){
     const row=current.rows.find(r=>r.code===code);
-    const foldingOnly=row?.washRequired===false&&!row.washBatchId&&row.processingId&&!row.completed&&!['repair','relabel','verify','rewashPending','discardReview','replacement'].some(k=>row[k]);
-    return await qualityScanBlocked(code,foldingOnly?'Percorso senza lavaggio: manca la conferma di piegatura. Apri Piegatura, conferma il capo e poi torna in Uscita. La conformità già registrata resta salvata.':'Il capo non è pronto per l’uscita: completa lavorazione, piegatura e interventi aperti. La conformità già registrata resta salvata.');
+    const foldingOnly=row&&lotRequiresFolding(row)&&row.washRequired===false&&!row.washBatchId&&row.processingId&&!row.completed&&!['repair','relabel','verify','rewashPending','discardReview','replacement'].some(k=>row[k]);
+    return await qualityScanBlocked(code,!lotRequiresFolding(row)?'Materasso senza piegatura: completa lavaggio, eventuale asciugatura e interventi aperti. La conformità già registrata resta salvata.':foldingOnly?'Percorso senza lavaggio: manca la conferma di piegatura. Apri Piegatura, conferma il capo e poi torna in Uscita. La conformità già registrata resta salvata.':'Il capo non è pronto per l’uscita: completa lavorazione, piegatura e interventi aperti. La conformità già registrata resta salvata.');
    }
    if(q.enabled&&!q.released.includes(code))return await qualityScanBlocked(code,'Questo capo non è ancora autorizzato all’uscita: controlla anche lavorazioni e segnalazioni aperte. Premi HO CAPITO per aprire il controllo qualità del lotto. Registra il controllo eseguito con esito conforme, poi ripeti la scansione in Uscita.',id);
   }catch(e){return await qualityScanBlocked(code,err(e))}
