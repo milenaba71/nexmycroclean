@@ -1,0 +1,11 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+(async()=>{
+const dom=new JSDOM('<div id="app"><input id="draft" value="testo non salvato"><button id="other">Altro</button></div><dialog id="modal"></dialog>',{runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;let accepts=0,requests=0;
+Object.assign(w,{$:s=>w.document.querySelector(s),cloudUser:{email:'a',role:'operator'},cloudRevision:1,cloudBootAttempt:1,current:null,page:'Noleggi e dotazioni',stage:'Entrata',cloudBusy:false,cloudStopped:false,cloudQueue:[],cloudRequest:async()=>{requests++;return {revision:2,user:{role:'operator'}}},cloudAccept:()=>accepts++,cloudStatus(){},notify(){},confirm:()=>false});
+const src=fs.readFileSync('cloud.js','utf8');w.eval(src.slice(src.indexOf('// Other workstations'),src.indexOf("document.addEventListener('visibilitychange'")));
+const input=w.document.querySelector('#draft');input.value='bozza da conservare';w.document.querySelector('#other').focus();await w.cloudCheckView();await w.cloudCheckView();assert.equal(accepts,0);assert.equal(requests,2);assert.strictEqual(w.document.querySelector('#draft'),input);assert.equal(input.value,'bozza da conservare');assert.equal(w.document.querySelectorAll('#cloudUpdatesAvailable').length,1);
+const floor={refreshes:0};w.F=floor;w.cloudCheckView=async()=>floor.refreshes++;
+const op=fs.readFileSync('operator-view.js','utf8');w.eval(op.slice(op.indexOf('F.refresh=async'),op.indexOf('F.draw=function')));await floor.refresh(true);assert.equal(floor.refreshes,1);
+const p=fs.readFileSync('product-paging.js','utf8');let read=0;const c={cloudRevision:1,cloudFlush:async()=>{},productRemote:{scopes:new Map()},productsReadScreen:async()=>{c.cloudRevision=2},productsCollect:async()=>{read++;return [{id:'A'}]},productsHydrate:r=>c.rows=r};vm.createContext(c);vm.runInContext(p.slice(p.indexOf('async function productsLoadScope'),p.indexOf('async function productsLoadIds')),c);await c.productsLoadScope({prop:'rent'});assert.equal(c.rows[0].id,'A');assert.equal(c.productRemote.scopes.get('{"prop":"rent"}'),2);assert.equal(read,1);
+console.log('PASS background updates retain draft DOM and focus, notify once, department polling does not redraw, rental scope reconciles revisions');dom.window.close();
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -127,7 +127,7 @@ async function washPoll(){
    if(!batch||!timer)continue;
    const minutes=Math.max(0,Math.ceil((new Date(batch.expected_end)-Date.now())/60000));
    timer.textContent=washStatus(batch)+(batch.state==='running'?' · '+minutes+' min · fine prevista '+washTime(batch.expected_end):'');
-   if(card.dataset.washState!==batch.state||card.dataset.queueBusy!==String(washQueueWaiting(batch))||washQueueWaiting(batch))card.outerHTML=washCard(batch);
+   if(card.dataset.washState!==batch.state||card.dataset.queueBusy!==String(washQueueWaiting(batch))||washQueueWaiting(batch))cloudUpdatesAvailable();
   }
   if(before!==JSON.stringify(washState.batches)&&!$('#washUpdates')){
    const host=$('#washCarts')||$('#productionWashCarts');

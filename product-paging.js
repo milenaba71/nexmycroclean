@@ -32,7 +32,20 @@ function productsHydrate(rows){
 }
 async function productsMetadata(){if(productRemote.metaRevision===cloudRevision)return productRemote.meta;const r=await productsReadScreen({mode:'meta'});productRemote.meta=r;productRemote.metaRevision=r.revision;return r}
 async function productsCollect(params={}){const result=[];let revision;for(let offset=0;;offset+=1000){const r=await productsRead({...params,limit:1000,offset,...(revision===undefined?{}:{revision})});revision=r.revision;result.push(...r.rows);if(offset+r.rows.length>=r.total)break;if(!r.rows.length)throw Error('Risposta incompleta: riprova.')}return result}
-async function productsLoadScope(params={}){await cloudFlush();const key=JSON.stringify(params),revision=cloudRevision;if(productRemote.scopes.get(key)===revision)return;const rows=await productsCollect(params);if(cloudRevision!==revision)throw Error('Dati aggiornati da un collega. Riprova.');productsHydrate(rows);productRemote.scopes.set(key,revision)}
+async function productsLoadScope(params={}){
+ await cloudFlush();const key=JSON.stringify(params);
+ if(productRemote.scopes.get(key)===cloudRevision)return;
+ for(let attempt=0;;attempt++){
+  // Reconcile an old screen revision before collecting a consistent multi-page scope.
+  await productsReadScreen({mode:'meta'});
+  const revision=cloudRevision;
+  try{
+   const rows=await productsCollect(params);
+   if(cloudRevision!==revision)throw Error('I dati sono cambiati. Riprova.');
+   productsHydrate(rows);productRemote.scopes.set(key,revision);return;
+  }catch(error){if(attempt>=2||!/^I dati sono cambiati\./.test(error.message))throw error;}
+ }
+}
 async function productsLoadIds(ids){await cloudFlush();productRemote.pinned=ids.slice(0,500);const rows=[];let revision;for(let offset=0;offset<ids.length;offset+=1000){const r=await productsRead({ids:ids.slice(offset,offset+1000),limit:1000,...(revision===undefined?{}:{revision})});revision=r.revision;rows.push(...r.rows)}productsHydrate(rows);return rows}
 const productAcceptBeforePaging=cloudAccept;
 cloudAccept=function(result,redraw=true){if(result.db?.garments)result.db.garments=[...new Map(result.db.garments.map(g=>[g.id,g])).values()];productRemote.scopes.clear();productRemote.metaRevision=-1;return productAcceptBeforePaging(result,redraw)};

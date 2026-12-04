@@ -90,6 +90,20 @@ async function cloudRecoverAccess(){
  try{for(const suffix of ['', '-code-verifier', '-user'])localStorage.removeItem(key+suffix)}catch{cloudBootError('Il browser non consente di ripristinare la sessione. Apri il gestionale in una nuova scheda.');return}
  location.reload();
 }
+// Other workstations may invalidate data, but must never rebuild the current form.
+function cloudUpdatesAvailable(){
+ if(document.getElementById('cloudUpdatesAvailable'))return;
+ const note=document.createElement('div');note.id='cloudUpdatesAvailable';note.setAttribute('role','status');
+ note.style='position:fixed;right:16px;bottom:64px;z-index:20;max-width:320px;padding:12px;background:#fff8e6;border:1px solid #d5ab45;border-radius:10px';
+ note.innerHTML='Nuovi dati disponibili. La tua pagina resta invariata. <button type="button" class="link" id="cloudApplyUpdates">Aggiorna quando hai finito</button>';
+ document.body.append(note);
+ document.getElementById('cloudApplyUpdates').onclick=async()=>{
+  if(document.querySelector('#modal')?.open)return notify('Completa o chiudi prima la scheda aperta.');
+  if(!confirm('Aggiornare la schermata? Prima salva eventuali campi o selezioni ancora in corso.'))return;
+  if(window.floor?.active)await window.floor.refresh();else await cloudRefresh();
+  note.remove();
+ };
+}
 let cloudCheckingVersion=false;
 function cloudViewCanRefresh(){
  const field=document.activeElement;
@@ -106,11 +120,7 @@ async function cloudCheckView(){
  try{
   const version=await cloudRequest('version',{});
   if(!sameView()||(version.revision===revision&&version.user.role===cloudUser.role))return;
-  const snapshot=await cloudRequest();
-  if(!sameView())return;
-  const scanFocused=document.activeElement?.id==='scan';
-  cloudAccept(snapshot);
-  if(scanFocused)$('#scan')?.focus({preventScroll:true});
+  cloudUpdatesAvailable();
  }catch{if(cloudUser)cloudStatus('Connessione o accesso da verificare',true)}
  finally{cloudCheckingVersion=false}
 }

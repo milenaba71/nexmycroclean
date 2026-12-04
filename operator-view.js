@@ -50,6 +50,7 @@ F.decorateDdt=function(){if(!F.active||F.screen!=='ddt')return;const app=$('#app
 F.back=function(){if(busy())return notify('Attendi la registrazione in corso.');if(F.screen==='labels'){const back=F.labelsReturn;F.labelsReturn=null;if(back)return F.openLot(back.id,back.phase);return F.home()}if(F.screen==='repair'){if(repairProductCode)repairDetail(repairLotId);else F.repairs()}else if(F.screen==='lot')F.list(F.phase);else if(F.screen==='machines'&&F.machineDepartment)F.machines();else F.home()};
 F.office=function(){if(busy())return notify('Attendi la registrazione in corso.');setMode(false);current=null;go('Dashboard')};
 F.refresh=async function(background=false){
+ if(background){await cloudCheckView();return;}
  if(F.loading||busy()||(background&&(document.hidden||cloudCheckingVersion||!cloudViewCanRefresh())))return;
  const request=++F.request,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  F.loading=true;F.error='';
