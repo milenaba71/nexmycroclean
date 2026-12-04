@@ -26,5 +26,18 @@ window.OrdinaryMaintenance=(function(){
  }
  document.addEventListener('click',e=>{const b=e.target.closest('[data-om]');if(!b||busy)return;const a=b.dataset.om,id=b.dataset.id;if(a==='open')open();if(a==='list')list();if(a==='edit')edit(id);if(a==='complete')edit(id,true);if(a==='history')history(id);if(a==='close'){viewToken++;$('#modal').close();}});
  const old=pTickets;pTickets=function(...args){const result=old(...args);const host=$('#prodBody');if(host&&!host.querySelector('[data-om="open"]'))host.insertAdjacentHTML('afterbegin','<div class="tools">'+btn('Manutenzioni ordinarie','open')+'</div>');return result;};
+ // Persistent entry points: do not require opening the fault-ticket list first.
+ function mountAccess(){
+  if(typeof cloudUser==='undefined'||!cloudUser)return;
+  for(const [selector,id,label,style] of [['#nav','ordinaryMaintenanceNav','Manutenzioni ordinarie',''],['.floor-tabs','ordinaryMaintenanceFloor','Manutenzioni ordinarie','floor-button secondary']]){
+   const host=document.querySelector(selector);if(!host||document.getElementById(id))continue;
+   const button=document.createElement('button');button.type='button';button.id=id;button.textContent=label;button.className=style;
+   button.onclick=()=>open();
+   if(selector==='#nav'&&document.getElementById('productionNav'))document.getElementById('productionNav').after(button);else host.append(button);
+  }
+ }
+ const accessObserver=new MutationObserver(mountAccess);
+ for(const selector of ['#app','#nav']){const host=document.querySelector(selector);if(host)accessObserver.observe(host,{childList:true,subtree:true});}
+ mountAccess();
  return {open,nextDate};
 })();
