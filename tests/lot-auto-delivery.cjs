@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),ClientDelivery=require('../delivery-calendar-core.js');
+(async()=>{
+const rule=(o={})=>({id:'s',clientId:'c',active:true,start:'2026-01-01',end:'',weekday:1,arrivalTime:'10:00',deliveryDays:7,deliveryTime:'08:00',...o});
+const calc=async(rules,arrival='2026-12-04T10:00',dep='',calendar=[])=>ClientDelivery.calculate({clientId:'c',departmentId:dep,arrived:arrival,rules,calendar});
+assert.equal((await calc([rule()])).due,'2026-12-07');
+assert.equal((await calc([rule({weekday:3,deliveryDays:2})])).due,'2026-12-11');
+assert.equal((await calc([rule({weekday:4,deliveryDays:7,deliveryTime:'15:00'})],'2026-12-03T10:00')).due,'2026-12-10');
+assert.equal((await calc([rule({weekday:2,deliveryDays:14})],'2026-12-01T10:00')).due,'2026-12-15');
+assert.equal((await calc([rule({weekday:2,deliveryDays:14})])).due,'2026-12-08','Off-program arrival uses next route');
+assert.equal((await calc([rule({weekday:5,deliveryDays:0,deliveryTime:'15:00'})])).due,'2026-12-04');
+assert.equal((await calc([rule({weekday:5,deliveryDays:0,deliveryTime:'08:00'})])).due,'2026-12-11');
+assert.equal((await calc([rule({id:'general'}),rule({id:'dept',departmentId:'d',weekday:2,deliveryDays:3})],undefined,'d')).due,'2026-12-11');
+assert.equal(await calc([rule({departmentId:'other'})],undefined,'d'),null);
+assert.equal(await calc([rule({active:false})]),null);assert.equal(await calc([rule({end:'2026-12-03'})]),null);assert.equal(await calc([rule({start:'2026-12-05'})]),null);
+const cancel={recurrenceId:'s',clientId:'c',sourceDate:'2026-11-30',cancelled:true};assert.equal((await calc([rule()],undefined,'',[cancel])).due,'2026-12-14');
+assert.equal((await calc([rule()],undefined,'',[{...cancel,cancelled:false,exception:true,due:'2026-12-08T09:00'}])).due,'2026-12-08');
+assert.equal((await calc([rule({weekday:4})],'2026-12-31T12:00')).due,'2027-01-07');
+assert.equal((await calc([rule({weekday:0})],'2027-03-28T10:00')).due,'2027-04-04');
+console.log('PASS delivery calculation: next off-program route, normal 7/14-day cycles, departments, inactive/expired rules, cancelled and moved dates, DST and year boundaries');
+})().catch(e=>{console.error(e);process.exit(1)});
