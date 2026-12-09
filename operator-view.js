@@ -270,13 +270,14 @@ function phaseProgressMarkup(lot,phase,garments,lastCode){
    if(finished){group.done++;done++;}
    else group.left.push(productBarcode(g)||row.code);
  }
+ const exited=(folding?foldScope(lot):lot).rows.filter(r=>r.state==='Uscito').length;
  const last=products.get(lastCode);
  const lastLine=lastCode?'<p><b>Ultimo capo registrato</b> · '+esc(last?.type||'Tipo non indicato')+' · '+esc(productBarcode(last)||lastCode)+'</p>':'';
  const body=[...groups.values()].sort((a,b)=>a.type.localeCompare(b.type,'it')).map(g=>{
    const label=g.left.length?'<details><summary>'+esc(g.type)+'</summary>'+g.left.map(code=>'<div><code>'+esc(code)+'</code></div>').join('')+'</details>':esc(g.type);
    return '<tr><td>'+label+'</td><td>'+g.done+'</td><td>'+g.left.length+'</td></tr>';
  }).join('');
- return '<h2>'+ (folding?'Piegatura':'Uscita')+' · '+esc(lotno(lot))+'</h2><p><b>'+done+' '+doneLabel.toLowerCase()+' · '+(total-done)+' '+leftLabel.toLowerCase()+'</b> · '+total+' capi nel lotto</p>'+lastLine+
+ return '<h2>'+ (folding?'Piegatura':'Uscita')+' · '+esc(lotno(lot))+'</h2><p><b>'+done+' '+doneLabel.toLowerCase()+' · '+(total-done)+' '+leftLabel.toLowerCase()+'</b> · '+total+' capi nel lotto</p>'+(folding?'<p><b>'+exited+' uscite registrate</b> · '+(total-exited)+' capi ancora da completare. Per i prodotti previsti, l’uscita è automatica dopo piegatura e controllo qualità conforme.</p>':'')+lastLine+
    (body?'<table style="width:100%;table-layout:auto;min-width:0"><thead><tr><th>Tipologia</th><th>'+doneLabel+'</th><th>'+leftLabel+'</th></tr></thead><tbody>'+body+'</tbody></table>':'');
 }
 function updatePhaseProgress(){
