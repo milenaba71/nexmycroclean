@@ -290,14 +290,14 @@ function washChangeProgramDialog(id){
  washProgramEdit={batchId:id,lotId:b.lot_id,expectedProgramId:b.program_id,expectedMachineId:b.machine_id,expectedQuantity:Number(b.quantity),expectedEvents:(b.events||[]).length};
  show(`<h2>Cambia programma di lavaggio</h2>${washCartNumberMarkup(b)}
  <p>${esc(b.machine_name)} · ${b.quantity} capi</p><p>Programma attuale: <strong>${esc(b.program_name)}</strong></p>
- <label style="display:grid;gap:8px">Nuovo programma<select id="washChangeProgram" onchange="washChangeProgramPreview()">${programs.length?'':'<option value="">Nessun programma compatibile</option>'}${programs.map(t=>`<option value="${esc(t.id)}" ${t.id===b.program_id?'selected':''}>${esc(t.name)} · ${esc(String(t.value))} min</option>`).join('')}</select></label>
+ <label style="display:grid;gap:8px">Nuovo programma<select id="washChangeProgram" data-native-select aria-label="Nuovo programma di lavaggio" onchange="washChangeProgramPreview()">${programs.length?'':'<option value="">Nessun programma compatibile</option>'}${programs.map(t=>`<option value="${esc(t.id)}" ${t.id===b.program_id?'selected':''}>${esc(t.name)} · ${esc(String(t.value))} min</option>`).join('')}</select></label>
  <p id="washChangeProgramPreview"></p><p>La modifica si applica a tutti i capi di questo carrello. Il numero del carrello resta invariato. Il lavaggio partirà solo quando premi Avvia macchina.</p>
  <p id="washChangeProgramStatus" role="status"></p><div class="tools"><button class="btn" id="washChangeProgramSave" onclick="washSaveCartProgram()">Salva programma</button><button class="btn secondary" id="washChangeProgramCancel" onclick="washProgramEdit=null;$('#modal').close()">Annulla</button></div>`);
  washChangeProgramPreview();
 }
 function washChangeProgramPreview(){
  const t=(washState?.types||[]).find(t=>t.id===$('#washChangeProgram')?.value);
- if($('#washChangeProgramPreview'))$('#washChangeProgramPreview').textContent=t?'Durata del nuovo ciclo: '+t.value+' minuti.':'';
+ if($('#washChangeProgramPreview'))$('#washChangeProgramPreview').textContent=t?(t.id===washProgramEdit?.expectedProgramId?'Seleziona un programma diverso per abilitare Salva programma.':'Programma scelto: '+t.name+' · Durata: '+t.value+' minuti.'):'Nessun programma compatibile disponibile.';
  if($('#washChangeProgramSave'))$('#washChangeProgramSave').disabled=!t||t.id===washProgramEdit?.expectedProgramId;
 }
 async function washSaveCartProgram(){
