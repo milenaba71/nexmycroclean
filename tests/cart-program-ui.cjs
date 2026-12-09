@@ -1,12 +1,13 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 (async()=>{
  const b={id:'cart',lot_id:81,cart_number:115,quantity:23,state:'gathering',program_id:'old',program_name:'Acqua',machine_id:'m',machine_name:'Lavatrice 1',events:[]};
- const elements={};for(const id of ['washChangeProgram','washChangeProgramPreview','washChangeProgramSave','washChangeProgramCancel','washChangeProgramStatus','modal'])elements['#'+id]={value:'old',disabled:false,textContent:'',close(){this.closed=true}};
+ const elements={};for(const id of ['washChangeProgram','washChangeMachine','washChangeProgramPreview','washChangeProgramSave','washChangeProgramCancel','washChangeProgramStatus','modal'])elements['#'+id]={value:'old',disabled:false,textContent:'',close(){this.closed=true}};
  const calls=[],notices=[];let html='',allowed=true,failure=false;
- const c={console,window:{floor:{active:true,screen:'water',draw(){calls.push('draw')}}},washState:{batches:[b],types:[{id:'old',name:'Acqua',value:30},{id:'new',name:'Delicati',value:45}]},washBusy:false,washError:'',current:{id:81},page:'Produzione',washChoice:'old|m',lotBusy:()=>false,
+ const c={console,window:{floor:{active:true,screen:'water',draw(){calls.push('draw')}}},washState:{batches:[b],types:[{id:'old',name:'Acqua',value:30,machineKind:'water'},{id:'new',name:'Delicati',value:45,machineKind:'water'}]},washBusy:false,washError:'',current:{id:81},page:'Produzione',washChoice:'old|m',lotBusy:()=>false,
   washCanOperate:()=>allowed,washCard:()=>'<article><p>Carrello</p></article>',washStartPrograms:()=>c.washState.types,
   washCartNumberMarkup:()=>'<b>N° 115</b>',esc:String,show:s=>{html=s;elements['#modal'].closed=false},$:s=>elements[s],notify:s=>notices.push(s),washKey:(p,m)=>p+'|'+m,
   cloudFlush:async()=>calls.push('flush'),washRpc:async(a,p)=>{calls.push({a,p});if(failure)throw Error('CARTS_CHANGED_REFRESH');return {programChanged:true}},washRefresh:async()=>{calls.push('refresh');b.program_id='new'},productionView:async()=>calls.push('production'),washMessage:e=>e.message};
+ c.washState.admin=true;c.washState.links=c.washState.types.map(t=>({program_id:t.id,processing_id:'p'}));c.ensureProcessing=()=>[{id:'p',active:true,wash:true}];c.washPrograms=()=>c.washState.types;c.washState.machines=[{id:'m',name:'Lavatrice 1',kind:'water',capacity:30}];c.MachineCapacity={forBatches:m=>m.capacity};
  c.floor=c.window.floor;vm.createContext(c);const source=fs.readFileSync('wash-batches.js','utf8');vm.runInContext(source.slice(source.indexOf('// Edit a pending cart')),c);
  assert.match(c.washCard(b),/Cambia programma/);
  for(const patch of [{state:'running'},{state:'blocked'},{state:'estimated'},{started_at:'today'},{archived_at:'today'},{load_group_id:'group'}])assert.doesNotMatch(c.washCard({...b,...patch}),/Cambia programma/);

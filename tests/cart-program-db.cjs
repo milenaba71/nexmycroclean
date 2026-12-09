@@ -36,6 +36,7 @@ await pg.exec(fs.readFileSync('supabase/migrations/20261130103233_machine_capaci
 
 await pg.exec(fs.readFileSync('tests/fixtures/cart-program-skill.sql','utf8'));
 await pg.exec(fs.readFileSync('supabase/migrations/20261201074857_cart_change_program.sql','utf8'));
+await pg.exec(fs.readFileSync('supabase/migrations/20261209130819_cart_change_route_machine.sql','utf8'));
 await pg.exec(`insert into laundry_wash_links values('w','P1') on conflict do nothing;
  insert into laundry_processing values('P2','{"name":"Nuovo lavaggio","wash":true,"active":true}');
  insert into laundry_wash_links values('w2','P2'),('wrong','P2'),('inactive','P2'),('nostation','P2');
@@ -71,6 +72,27 @@ const rows=(await pg.query('select data from laundry_lots where id=1')).rows[0].
 assert.equal(rows.length,2);assert(rows.every(r=>r.processingId==='P2'&&r.processingName==='Nuovo lavaggio'&&r.washProgramId==='w2'&&r.state==='Entrato'));
 assert.equal((await pg.query("select count(*)::int n from laundry_audit where action='wash_cart_change_program'")).rows[0].n,1);
 await reject({...payload(),expectedProgramId:'w',expectedEvents:original.events.length},/CARTS_CHANGED_REFRESH/);
+// Cross-kind routes preserve cart identity and item membership, and never start timers.
+await pg.exec(`insert into laundry_wash_links values('decon','P2');
+update laundry_production set data=jsonb_set(jsonb_set(data,'{types}',data->'types'||'[{"id":"decon","name":"DEC","mode":"machine","machineKind":"decon","station":"entry","value":50}]'),'{machines}',data->'machines'||'[{"id":"dry1","name":"Secco 1","kind":"dry","capacity":3},{"id":"dec1","name":"LS 1","kind":"decon","capacity":4},{"id":"tiny","name":"Piccola","kind":"dry","capacity":1},{"id":"off","name":"Spenta","kind":"dry","capacity":4,"active":false}]');`);
+await reject({...payload(),programId:'wrong',machineId:'m2'},/INVALID_PROGRAM_LINK/);
+await reject({...payload(),programId:'wrong',machineId:'off'},/INVALID_PROGRAM_LINK/);
+await reject({...payload(),programId:'wrong',machineId:'tiny'},/MACHINE_CAPACITY_REQUIRED/);
+for(const [programId,machineId,kind,capacity] of [['wrong','dry1','dry',3],['decon','dec1','decon',4]]){
+ await call('change_program',{...payload(),programId,machineId});b=await get();
+ assert.equal(b.id,original.id);assert.equal(b.cart_number,original.cart_number);assert.equal(b.machine_id,machineId);assert.equal(b.machine_kind,kind);assert.equal(b.capacity,capacity);assert.equal(b.state,'gathering');assert.equal(b.started_at,null);assert.equal(b.expected_end,null);
+ assert.equal(b.events.at(-1).machineId,machineId);
+ assert.equal((await pg.query('select count(*)::int n from laundry_wash_items where batch_id=$1',[b.id])).rows[0].n,2);
+ const lot=(await pg.query('select data from laundry_lots where id=1')).rows[0].data;
+ assert(lot.rows.every(r=>r.washProgramId===programId&&r.state==='Entrato'),JSON.stringify(lot.rows));
+}
+await pg.exec("update laundry_production set data=jsonb_set(data,'{operators}','[]')");
+await reject({...payload(),programId:'w2',machineId:'m2'},/STATION_SKILL_REQUIRED/);
+await pg.exec(`update laundry_production set data=jsonb_set(data,'{operators}','[{"email":"operator@example.invalid","active":true,"skills":["entry"]}]');`);
+await call('change_program',{...payload(),programId:'w2',machineId:'m2'});b=await get();assert.equal(b.machine_id,'m2');assert.equal(b.machine_kind,'water');
+// Same program, different machine is a valid edit.
+await call('change_program',{...payload(),machineId:'m1'});b=await get();assert.equal(b.machine_id,'m1');
+assert((await pg.query('select data from laundry_products')).rows.every(x=>Number(x.data.wash)===0));
 for(const change of ["state='running'","state='estimated'","state='blocked'","started_at=now()","archived_at=now()","load_group_id=gen_random_uuid()"]){
  await pg.exec(`update laundry_wash_batches set ${change} where id='${b.id}'`);
  await reject({...payload(),programId:'w'},/CART_PROGRAM_ALREADY_STARTED/);await pg.exec(`update laundry_wash_batches set state='ready',started_at=null,archived_at=null,load_group_id=null where id='${b.id}'`);
