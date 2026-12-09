@@ -9,7 +9,7 @@ function washMessage(e){return ({INVALID_PROGRAM_LINK:'Collega il programma alla
 async function washRpc(action,payload={}){let {data,error}=await appSupabase.rpc('laundry_wash_batches',{p_action:action,p_payload:payload});if(error){const failure=Error(washMessage(error));if(/REVISION_CONFLICT/.test(error.message||''))failure.status=409;throw failure}if(data?.batches){washState=data;washError='';washSyncChoices()}return data}
 async function washRefresh(){if(washLoading||!cloudUser)return;washLoading=true;try{await cloudFlush();await washRpc('read',{lotId:current?.id});cloudAccept(await cloudRequest(),false);washRender();if(current&&$('#lotRows')){renderLotRows();let summaryPanel=$('#lotTypeCounts')?.closest('.panel');if(summaryPanel)summaryPanel.outerHTML=lotTypeSummary(current);}}catch(e){washError=washMessage(e);washRender()}finally{washLoading=false}}
 const entryBeforeWashBatches=entryProcessing;
-entryProcessing=function(){let opts=washOptions(),nonWash=ensureProcessing().filter(p=>p.active&&!p.wash);return `<div class="tools" style="align-items:end"><label style="display:grid;gap:8px;flex:1;min-width:0">Lavaggio e macchina *<select id="entryProcessing" aria-label="Lavaggio e macchina" onchange="washSelect(this.value)" ${lotWritable()?'':'disabled'}><option value="">${washState?'Scegli programma e macchina…':'Caricamento macchine…'}</option>${opts.map(o=>`<option value="${esc(o.key)}" ${washChoice===o.key?'selected':''}>${esc(o.t.name)} · ${esc(o.m.name)}${washMachineBusy(o.m.id)?' · In coda · Macchina occupata':''}${!o.m.capacity?' · Capacità da definire':''}${!o.t.value?' · Durata da definire':''}</option>`).join('')}${nonWash.map(p=>`<option value="plain:${esc(p.id)}" ${washChoice==='plain:'+p.id?'selected':''}>${esc(p.name)} · Senza macchina</option>`).join('')}</select></label><button type="button" class="btn secondary" onclick="washUpdateSelectedRoute()" ${lotWritable()&&!washBusy?'':'disabled'}>Aggiorna</button><button type="button" class="link" onclick="washRefresh()">Ricarica elenco</button>${userCan('production_manage')?'<button type="button" class="link" onclick="washLinkDialog()">Configura collegamenti</button>':''}</div>`};
+entryProcessing=function(){let opts=washOptions(),nonWash=ensureProcessing().filter(p=>p.active&&!p.wash);return `<div class="tools" style="align-items:end"><label style="display:grid;gap:8px;flex:1;min-width:0">Lavaggio e macchina *<select id="entryProcessing" data-native-select aria-label="Lavaggio e macchina" onchange="washSelect(this.value)" ${lotWritable()?'':'disabled'}><option value="">${washState?'Scegli programma e macchina…':'Caricamento macchine…'}</option>${opts.map(o=>`<option value="${esc(o.key)}" ${washChoice===o.key?'selected':''}>${esc(o.t.name)} · ${esc(o.m.name)}${washMachineBusy(o.m.id)?' · In coda · Macchina occupata':''}${!o.m.capacity?' · Capacità da definire':''}${!o.t.value?' · Durata da definire':''}</option>`).join('')}${nonWash.map(p=>`<option value="plain:${esc(p.id)}" ${washChoice==='plain:'+p.id?'selected':''}>${esc(p.name)} · Senza macchina</option>`).join('')}</select></label><button type="button" class="btn secondary" onclick="washUpdateSelectedRoute()" ${lotWritable()&&!washBusy?'':'disabled'}>Aggiorna</button><button type="button" class="link" onclick="washRefresh()">Ricarica elenco</button>${userCan('production_manage')?'<button type="button" class="link" onclick="washLinkDialog()">Configura collegamenti</button>':''}</div>`};
 function washSelect(value){if(lotBusy()||washBusy){notify('Attendi le scansioni in corso.');return}if(value.includes('|')&&!washOptions().some(o=>o.key===value)){washSyncChoices();notify('Macchina non disponibile. Scegli macchina e programma.');return}washChoice=value;let o=washOptions().find(o=>o.key===value);chosenProcessing=o?.processingId||(value.startsWith('plain:')?value.slice(6):'');if(current){current.entryProcessingId=chosenProcessing;current.entryWashChoice=value;save()}washRender();$('#scan')?.focus()}
 const selectedBeforeWashBatches=selectedProcessing;
 selectedProcessing=function(){let pair=washChoiceParts();if(pair){let o=washOptions().find(o=>o.t.id===pair[0]&&o.m.id===pair[1]);return ensureProcessing().find(p=>p.id===o?.processingId&&p.active)}return selectedBeforeWashBatches()};
@@ -46,7 +46,41 @@ function washCartNumberMarkup(batch){
  return '<div class="wash-cart-number" style="padding:12px 16px;margin-bottom:12px;border-radius:12px;background:#213d75;color:white"><span style="display:block;font-size:14px;font-weight:700">'+(numbers.length>1?'CARRELLI':'CARRELLO')+'</span><strong style="display:block;font-size:36px;line-height:1.2;overflow-wrap:anywhere">'+numbers.map(n=>'N° '+esc(String(n))).join(' · ')+'</strong></div>';
 }
 function washCard(b){let remaining=Math.max(0,Math.ceil((new Date(b.expected_end)-Date.now())/60000)),l=db.lots.find(l=>l.id===b.lot_id);return `<article class="wash-cart ${b.state}" data-wash-batch="${esc(b.id)}" data-wash-state="${esc(b.state)}">${washCartNumberMarkup(b)}<div><b>${esc(b.program_name)} · ${esc(b.machine_name)}</b>${washLotIdentity(b)}</div><strong>${b.quantity}/${b.capacity} prodotti</strong><p data-wash-timer>${washStatus(b)}${b.state==='running'?` · ${remaining} min · fine prevista ${washTime(b.expected_end)}`:''}</p>${['gathering','ready','blocked'].includes(b.state)&&userCan('production_execute')?`<button class="btn" onclick="washStartDialog('${b.id}')">${b.state==='blocked'?'Riavvia ciclo completo':b.quantity<b.capacity?'Avvia macchinata parziale':'Avvia macchinata'}</button>`:''}${b.state==='running'&&userCan('production_execute')?`<button class="btn secondary" onclick="washInterrupt('${b.id}')">Segnala interruzione</button>`:''}</article>`}
-function washRender(){if(!current)return;let scan=$('#scan'),panel=scan?.closest('.panel');if(!panel)return;let root=$('#washCarts');if(!root){root=document.createElement('section');root.id='washCarts';root.className='lot-work-section';let entry=$('#entryProcessing')?.closest('.lot-work-section');if(entry)entry.after(root);else panel.querySelector('.steps')?.after(root)}let batches=(washState?.batches||[]).filter(b=>b.lot_id===current.id),o=washOptions().find(o=>o.key===washChoice);root.innerHTML=`<h2>Carrelli e macchinate</h2>${washError?`<p class="notice">${esc(washError)} <button class="link" onclick="washRefresh()">Riprova</button></p>`:''}${o?`<p>${esc(o.t.name)} · ${esc(o.m.name)} — capacità ${esc(MachineCapacity.summary(o.m))} · ciclo ${o.t.value?o.t.value+' min':'da definire'}</p>`:''}<div class="wash-carts">${washDistinctLoads(batches).map(washCard).join('')||'<p>Seleziona lavaggio e macchina, poi scansiona. Ogni carrello contiene solo prodotti di questo lotto e dello stesso programma.</p>'}</div><p class="muted">Passando a un altro lotto, i carrelli parziali diventano pronti. Puoi preparare altri carrelli per una macchina occupata: restano in coda e l’avvio si sblocca quando termina il ciclo precedente. Il tempo parte da “Avvia macchinata”. La fine è stimata dal programma, senza sensore sulla macchina.</p>`;if(washState&&stage==='Entrata'){let old=$('#entryProcessing');if(old&&document.activeElement!==old){let holder=old.closest('.tools');holder.outerHTML=entryProcessing()}}}
+function washLotCartGroups(batches){
+ const pending=[],started=[];
+ for(const b of washDistinctLoads(batches)){
+  const members=washLoadMembers(b);
+  (members.some(m=>m.started_at||m.archived_at||!['gathering','ready'].includes(m.state))?started:pending).push(b);
+ }
+ const newest=(a,b)=>Number(b.cart_number||0)-Number(a.cart_number||0)||String(b.created_at||'').localeCompare(String(a.created_at||''));
+ return {pending:pending.sort(newest),started:started.sort(newest)};
+}
+function washArrangeLotCarts(){
+ if(stage!=='Entrata')return;
+ const scan=$('#scan'),panel=scan?.closest('.lot-workspace')||scan?.closest('.panel');if(!panel)return;
+ const line=panel.querySelector('.office-entry-line')||$('#entryProcessing')?.closest('.lot-work-section')||scan.closest('.scan');
+ const waiting=$('#washCarts'),started=$('#washStartedCarts');
+ if(waiting&&line&&line.previousElementSibling!==waiting)line.before(waiting);
+ const list=$('#floorProducts')||panel.querySelector('.lot-products-section')||$('#lotRows');
+ if(started&&list&&list.nextElementSibling!==started)list.after(started);
+ else if(started&&!list&&panel.lastElementChild!==started)panel.append(started);
+}
+function washRender(){
+ if(!current)return;const scan=$('#scan'),panel=scan?.closest('.panel');if(!panel)return;
+ let root=$('#washCarts');if(!root){root=document.createElement('section');root.id='washCarts';root.className='lot-work-section';panel.append(root)}
+ const batches=(washState?.batches||[]).filter(b=>b.lot_id===current.id),groups=washLotCartGroups(batches),entry=stage==='Entrata',o=washOptions().find(o=>o.key===washChoice);
+ root.innerHTML='<h2>'+(entry?'Carrelli da lavare':'Carrelli e macchinate')+'</h2>'+(washError?'<p class="notice">'+esc(washError)+' <button class="link" onclick="washRefresh()">Riprova</button></p>':'')+'<div class="wash-carts">'+(entry?groups.pending:[...groups.pending,...groups.started]).map(washCard).join('')+'</div>'+(entry&&!groups.pending.length?'<p>Nessun carrello da lavare. Scegli il percorso e scansiona i capi per prepararne uno.</p>':'');
+ if(o)root.insertAdjacentHTML('beforeend','<p>'+esc(o.t.name)+' · '+esc(o.m.name)+' — capacità '+esc(MachineCapacity.summary(o.m))+' · ciclo '+(o.t.value?esc(o.t.value)+' min':'da definire')+'</p>');
+ root.insertAdjacentHTML('beforeend','<p class="muted">Passando a un altro lotto, i carrelli parziali diventano pronti. Puoi preparare altri carrelli per una macchina occupata: restano in coda e l’avvio si sblocca quando termina il ciclo precedente. Il tempo parte da “Avvia macchinata”. La fine è stimata dal programma, senza sensore sulla macchina.</p>');
+ let started=$('#washStartedCarts');
+ if(entry){
+  if(!started){started=document.createElement('section');started.id='washStartedCarts';started.className='lot-work-section';panel.append(started)}
+  started.innerHTML='<h2>Carrelli già avviati</h2><div class="wash-carts">'+groups.started.map(washCard).join('')+'</div>';
+  started.hidden=!groups.started.length;
+ }else started?.remove();
+ washArrangeLotCarts();
+ if(washState&&entry){const old=$('#entryProcessing');if(old&&document.activeElement!==old){const holder=old.closest('.tools');holder.outerHTML=entryProcessing()}}
+}
 // Notify entry operators too: permission to start machinery is checked separately.
 const washNoticePending=new Map();
 function washNoticeKey(id){return 'mycroclean.cart-ready.'+id}
@@ -246,29 +280,47 @@ async function endMachineCycle(phase,id,start){
 }
 
 // Apply the chosen entry route atomically to the selected garments.
-async function washUpdateSelectedRoute(explicitCodes,explicitChoice,expectedLotId){
- if(!lotMutationAllowed()||washBusy)return;
+async function washUpdateSelectedRoute(explicitCodes,explicitChoice,expectedLotId,onError){
+ const fail=message=>{notify(message);if(typeof onError==='function')onError(message);return false};
+ if(!lotMutationAllowed())return fail('Non puoi modificare questo lotto: verifica le abilitazioni e che non sia archiviato.');
+ if(washBusy)return fail('Attendi la registrazione in corso, poi riprova.');
  const lotId=current?.id,codes=Array.isArray(explicitCodes)?[...new Set(explicitCodes)]:selected(),choice=explicitChoice??washChoice;
- if(expectedLotId!=null&&lotId!==expectedLotId)return notify('Schermata cambiata: percorso non aggiornato.');
- if(stage!=='Entrata'||!lotId)return;
- if(!codes.length)return notify('Seleziona i capi da aggiornare oppure premi Seleziona tutto il lotto.');
- if(!choice)return notify('Scegli il nuovo percorso prima di aggiornare.');
+ if(expectedLotId!=null&&lotId!==expectedLotId)return fail('Schermata cambiata: percorso non aggiornato.');
+ if(stage!=='Entrata'||!lotId)return fail('Apri la fase Entrata del lotto per cambiare il percorso dei prodotti selezionati.');
+ if(!codes.length)return fail('Seleziona i capi da aggiornare oppure premi Seleziona tutto il lotto.');
+ if(!choice)return fail('Scegli il nuovo percorso prima di aggiornare.');
  const option=washOptions().find(o=>o.key===choice);
  const plain=choice.startsWith('plain:')&&ensureProcessing().find(p=>p.id===choice.slice(6)&&p.active&&!p.wash);
- if(!option&&!plain)return notify('Percorso non disponibile: ricarica l’elenco e scegli di nuovo.');
+ if(!option&&!plain)return fail('Percorso non disponibile: ricarica l’elenco e scegli di nuovo.');
  washBusy=true;
  try{
   await cloudFlush();
   if(current?.id!==lotId||stage!=='Entrata')throw Error('Schermata cambiata: percorso non aggiornato.');
-  const payload={lotId,codes,revision:cloudRevision,...(option?{programId:option.t.id,machineId:option.m.id}:{processingId:plain.id})};
-  const result=await washRpc('update_route',payload);
+  // The revision covers the entire application, including unrelated background work.
+  // Rebase only when the selected rows are unchanged; never retry an uncertain write.
+  const stable=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const expected=new Map(codes.map(code=>[code,stable(current.rows.find(r=>r.code===code))]));
+  let result;
+  for(let attempt=0;attempt<3;attempt++){
+   const snapshot=await cloudRequest(),lot=snapshot.db.lots.find(l=>l.id===lotId);
+   if(current?.id!==lotId||stage!=='Entrata')throw Error('Schermata cambiata: percorso non aggiornato.');
+   if(!lot||lot.archived)throw Error('Il lotto non è più modificabile.');
+   for(const code of codes){
+    const row=lot.rows.find(r=>r.code===code);
+    if(!row||expected.get(code)===undefined)throw Error('PRODUCT_NOT_IN_LOT');
+    if(stable(row)!==expected.get(code))throw Error('ROUTE_SELECTION_CHANGED');
+   }
+   const payload={lotId,codes,revision:snapshot.revision,...(option?{programId:option.t.id,machineId:option.m.id}:{processingId:plain.id})};
+   try{result=await washRpc('update_route',payload);break}
+   catch(e){if(e.message!=='ROUTE_CONFLICT'||attempt===2)throw e}
+  }
   cloudAccept(result,false);
   notify(result.routeUpdated+' capi aggiornati al percorso '+(plain?.name||option.t.name)+'.');
   try{await washRpc('read',{lotId})}catch(e){washError='Percorso salvato. Ricarica l’elenco dei carrelli.'}
   detail();
   return true;
  }catch(e){
-  notify(({ROUTE_CONFLICT:'Il lotto è stato aggiornato da un altro utente. Ricarica l’elenco e riprova.',ROUTE_ALREADY_STARTED:'Nessun capo aggiornato: nella selezione ci sono capi già avviati, lavorati o usciti. Seleziona solo quelli ancora in entrata.',SELECT_PRODUCTS:'Seleziona almeno un capo.',PRODUCT_NOT_IN_LOT:'La selezione non è più valida. Ricarica il lotto.'})[e.message]||washMessage(e));
+  return fail(({ROUTE_CONFLICT:'Il gestionale si sta aggiornando. Nessun percorso modificato: riprova tra pochi secondi.',ROUTE_SELECTION_CHANGED:'I dati dei prodotti selezionati sono cambiati. Ricarica il lotto e verifica la selezione prima di riprovare.',ROUTE_ALREADY_STARTED:'Nessun capo aggiornato: nella selezione ci sono capi già avviati, lavorati o usciti. Seleziona solo quelli ancora in entrata.',SELECT_PRODUCTS:'Seleziona almeno un capo.',PRODUCT_NOT_IN_LOT:'La selezione non è più valida. Ricarica il lotto.'})[e.message]||washMessage(e));
  }finally{washBusy=false;washRender()}
 }
 
