@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
-const source=require('node:module').stripTypeScriptTypes(fs.readFileSync('supabase/functions/mycroclean-assistant/index.ts','utf8').replace("import './maintenance-core.js';",''));
+const source=require('node:module').stripTypeScriptTypes(fs.readFileSync('supabase/functions/mycroclean-assistant/index.ts','utf8').replace("import './maintenance-core.js';",'').replace("import './airtable-orders-core.js';",''));
 async function run({denied=false,failData=false,badSource=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,badTool=false,modelFailure=false,incomplete=false}={}){
  let handler,requests=[],step=0;
  vm.runInNewContext(source,{Response,AbortSignal,Date,JSON,String,Set,Array,Object,Number,Error,console:{warn:()=>{}},Deno:{env:{get:k=>k==='PRODUCT_PHOTO_OPENAI_KEY'?'fake':'https://example.test'},serve:f=>handler=f},fetch:async(url,options)=>{
