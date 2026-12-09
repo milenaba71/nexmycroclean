@@ -41,6 +41,23 @@ function cloudRebaseSnapshot(base,local,remote){
  }
  return clone(result);
 }
+// Merge server-completed exits into queued scans without replacing the current screen.
+function cloudMergeSavedLots(submitted,local,savedLots){
+ const result=clone(local),before=new Map((submitted.lots||[]).map(l=>[String(l.id),l]));
+ for(const remote of savedLots){
+  const base=before.get(String(remote.id)),index=result.lots.findIndex(l=>String(l.id)===String(remote.id));
+  if(!base||index<0)continue;
+  const working=result.lots[index],plain=l=>{const {rows,events,...rest}=l;return rest};
+  const merged=cloudMergeValue(plain(base),plain(working),plain(remote));
+  const oldRows=new Map(base.rows.map(r=>[r.code,r])),serverRows=new Map(remote.rows.map(r=>[r.code,r]));
+  merged.rows=working.rows.map(r=>cloudMergeValue(oldRows.get(r.code),r,serverRows.get(r.code)));
+  for(const r of remote.rows)if(!merged.rows.some(x=>x.code===r.code))merged.rows.push(r);
+  const seen=new Set();merged.events=[];
+  for(const e of [...(remote.events||[]),...(working.events||[])]){const key=JSON.stringify(e);if(!seen.has(key)){seen.add(key);merged.events.push(e)}}
+  result.lots[index]=merged;
+ }
+ return result;
+}
 async function cloudSaveSnapshot(snapshot){
  for(let attempt=0;;attempt++){
   const changes=cloudDelta(snapshot);
@@ -48,6 +65,14 @@ async function cloudSaveSnapshot(snapshot){
   try{
    const result=await cloudRequest('save',{revision:cloudRevision,changes});
    cloudRevision=result.revision;
+   if(result.savedLots?.length){
+    const saved=cloudMergeSavedLots(snapshot,snapshot,result.savedLots);
+    const working=cloudMergeSavedLots(snapshot,db,result.savedLots);
+    const queued=cloudQueue.map(x=>cloudMergeSavedLots(snapshot,x,result.savedLots));
+    const lotId=current?.id;db=working;cloudQueue=queued;
+    current=lotId?db.lots.find(l=>l.id===lotId)||null:null;
+    return saved;
+   }
    return snapshot;
   }catch(e){
    if(e.status!==409||attempt>=3)throw e;

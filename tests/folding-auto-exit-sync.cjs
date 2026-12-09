@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('cloud.js','utf8'),c={clone:x=>JSON.parse(JSON.stringify(x)),cloudEntities:['garments','clientRecords','processing','lots']};vm.createContext(c);
+vm.runInContext(src.slice(src.indexOf('function cloudMergeValue'),src.indexOf('async function cloudSaveSnapshot')),c);
+const a={code:'a',state:'In lavorazione',completed:true,foldedAt:'now'},b={code:'b',state:'Entrato'};
+const initial={lots:[{id:1,rows:[a,b],events:[{action:'Piegatura',code:'a'}]}],garments:[],processing:[],clientRecords:[]};
+const server={...structuredClone(initial.lots[0]),rows:[{...a,state:'Uscito'},b],events:[...initial.lots[0].events,{action:'Uscita automatica',code:'a'}]};
+const working=structuredClone(initial);working.lots[0].rows[1]={...b,state:'In lavorazione',foldedAt:'later'};working.lots[0].events.push({action:'Piegatura',code:'b'});working.lots[0].notes='bozza';
+const merged=c.cloudMergeSavedLots(initial,working,[server]);assert.equal(merged.lots[0].rows[0].state,'Uscito');assert.equal(merged.lots[0].rows[1].foldedAt,'later');assert.equal(merged.lots[0].notes,'bozza');assert.equal(merged.lots[0].events.length,3);assert.equal(initial.lots[0].rows[0].state,'In lavorazione');
+const repeated=c.cloudMergeSavedLots(initial,merged,[server]);assert.equal(repeated.lots[0].events.length,3);
+const op=fs.readFileSync('operator-view.js','utf8'),context={foldScope:l=>l,esc:x=>x,lotno:l=>String(l.id),productBarcode:g=>g?.id};vm.createContext(context);vm.runInContext(op.slice(op.indexOf('function phaseProgressMarkup'),op.indexOf('function updatePhaseProgress')),context);
+const html=context.phaseProgressMarkup({id:1,rows:server.rows},'fold',[{id:'a',type:'CASACCA'},{id:'b',type:'TUTA'}]);assert(html.includes('1 uscite registrate'));assert(html.includes('1 capi ancora da completare'));
+console.log('PASS server exits merge with queued next scan and draft, no duplicate events, explicit exit count in folding');

@@ -34,7 +34,7 @@ Q.open=async function(id){
    <p>${q.eligible.length} capi pronti · ${q.released.length} autorizzati all’uscita.</p>
    ${samples.length?`<h3>Campioni registrati: ${samples.length} / ${target}</h3><ul>${samples.map((s,i)=>`<li>Capo ${i+1} · <b>${esc(codeLabel(s.code))}</b>: ${outcome(s.outcome)}</li>`).join('')}</ul>`:''}
    ${q.additional_sample_allowed?'<p class="notice" role="status">Il controllo precedente resta nello storico. I dati di alcuni capi sono cambiati e il campione precedente non è più disponibile: seleziona e controlla un capo tra quelli ancora da autorizzare.</p>':''}
-   ${complete?'<p role="status"><b>Controllo conforme già salvato.</b> Puoi chiudere e continuare le scansioni in Uscita.</p>':''}
+   ${complete?'<p role="status"><b>Controllo conforme già salvato.</b> I prodotti con uscita automatica vengono completati senza un’altra scansione. Per gli altri, continua in Uscita.</p>':''}
    ${userCan('lots_work')?(!q.enabled?'<button type="button" class="btn" id="qualityEnable">Attiva controllo qualità</button>':remaining.length&&!complete?(options.length?`<form id="qualityForm">
    <label class="wide">Capo controllato a campione<select name="sample_code" required><option value="">Seleziona il capo effettivamente controllato</option>${options.map(r=>`<option value="${esc(r.code)}">${esc(codeLabel(r.code))}</option>`).join('')}</select></label>
    ${Object.entries(labels).map(([k,label])=>`<label>${label}<select name="${k}" required><option value="">Scegli esito</option><option value="ok">Conforme</option><option value="ko">Non conforme</option>${['dry','packing'].includes(k)?'<option value="na">Non applicabile</option>':''}</select></label>`).join('')}
@@ -53,7 +53,7 @@ Q.open=async function(id){
     const saved=await Q.rpc('record',{lot_id:id,revision:q.revision,rows:q.rows,sample_code:f.get('sample_code'),outcome:f.get('outcome'),checks:Object.fromEntries(Object.keys(labels).map(k=>[k,f.get(k)])),sample_count:1,notes:f.get('notes'),evidence:f.get('evidence')});
     cloudAccept(await cloudRequest(),false);
     if(saved.checks[0]?.outcome==='pass'){
-     $('#modal').close();notify('Controllo conforme salvato. Puoi continuare le scansioni in Uscita.');
+     $('#modal').close();notify('Controllo conforme salvato. Uscita automatica registrata per i capi previsti e pronti; gli altri restano da completare.');
     }else{await Q.open(id);notify('Campione salvato. Completa i campioni richiesti e ricontrolla quelli non conformi.');}
    }catch(ex){const error=$('#qualityError');if(error)error.textContent=err(ex);b.disabled=false}
   };
