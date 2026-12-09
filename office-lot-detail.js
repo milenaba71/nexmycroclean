@@ -27,8 +27,8 @@
   if(treatment)treatment.classList.add('office-treatment-section');
   const carts=panel.querySelector('#washCarts');
   if(carts){
-   if(stage==='Entrata'){if(line.previousElementSibling!==carts)line.before(carts);const started=panel.querySelector('#washStartedCarts'),list=panel.querySelector('.lot-products-section');if(started&&list&&list.nextElementSibling!==started)list.after(started)}
-   else if(carts.previousElementSibling!==line)line.after(carts);
+   const anchor=stage==='Entrata'?(panel.querySelector('.lot-products-section')||line):line;
+   if(carts.previousElementSibling!==anchor)anchor.after(carts);
    let help=carts.querySelector(':scope > .office-cart-help');
    const paragraphs=[...carts.querySelectorAll(':scope > p.muted')];
    if(paragraphs.length&&!help){help=document.createElement('details');help.className='office-cart-help';help.innerHTML='<summary>Come funzionano carrelli e tempi</summary>';carts.append(help);paragraphs.forEach(p=>help.append(p))}
