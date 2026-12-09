@@ -58,26 +58,17 @@ function washLotCartGroups(batches){
 function washArrangeLotCarts(){
  if(stage!=='Entrata')return;
  const scan=$('#scan'),panel=scan?.closest('.lot-workspace')||scan?.closest('.panel');if(!panel)return;
- const line=panel.querySelector('.office-entry-line')||$('#entryProcessing')?.closest('.lot-work-section')||scan.closest('.scan');
- const waiting=$('#washCarts'),started=$('#washStartedCarts');
- if(waiting&&line&&line.previousElementSibling!==waiting)line.before(waiting);
- const list=$('#floorProducts')||panel.querySelector('.lot-products-section')||$('#lotRows');
- if(started&&list&&list.nextElementSibling!==started)list.after(started);
- else if(started&&!list&&panel.lastElementChild!==started)panel.append(started);
+ const list=document.body.classList.contains('floor-mode')?$('#floorProducts'):panel.querySelector('.lot-products-section');
+ const anchor=list||panel.querySelector('.office-entry-line')||scan.closest('.lot-work-section'),carts=$('#washCarts');
+ if(carts&&anchor&&anchor.nextElementSibling!==carts)anchor.after(carts);
 }
 function washRender(){
  if(!current)return;const scan=$('#scan'),panel=scan?.closest('.panel');if(!panel)return;
  let root=$('#washCarts');if(!root){root=document.createElement('section');root.id='washCarts';root.className='lot-work-section';panel.append(root)}
  const batches=(washState?.batches||[]).filter(b=>b.lot_id===current.id),groups=washLotCartGroups(batches),entry=stage==='Entrata',o=washOptions().find(o=>o.key===washChoice);
- root.innerHTML='<h2>'+(entry?'Carrelli da lavare':'Carrelli e macchinate')+'</h2>'+(washError?'<p class="notice">'+esc(washError)+' <button class="link" onclick="washRefresh()">Riprova</button></p>':'')+'<div class="wash-carts">'+(entry?groups.pending:[...groups.pending,...groups.started]).map(washCard).join('')+'</div>'+(entry&&!groups.pending.length?'<p>Nessun carrello da lavare. Scegli il percorso e scansiona i capi per prepararne uno.</p>':'');
+ root.innerHTML='<h2>Carrelli e macchinate</h2>'+(washError?'<p class="notice">'+esc(washError)+' <button class="link" onclick="washRefresh()">Riprova</button></p>':'')+'<div class="wash-carts">'+[...groups.pending,...groups.started].map(washCard).join('')+'</div>'+(entry&&!batches.length?'<p>Nessun carrello da lavare. Scegli il percorso e scansiona i capi per prepararne uno.</p>':'');
  if(o)root.insertAdjacentHTML('beforeend','<p>'+esc(o.t.name)+' · '+esc(o.m.name)+' — capacità '+esc(MachineCapacity.summary(o.m))+' · ciclo '+(o.t.value?esc(o.t.value)+' min':'da definire')+'</p>');
  root.insertAdjacentHTML('beforeend','<p class="muted">Passando a un altro lotto, i carrelli parziali diventano pronti. Puoi preparare altri carrelli per una macchina occupata: restano in coda e l’avvio si sblocca quando termina il ciclo precedente. Il tempo parte da “Avvia macchinata”. La fine è stimata dal programma, senza sensore sulla macchina.</p>');
- let started=$('#washStartedCarts');
- if(entry){
-  if(!started){started=document.createElement('section');started.id='washStartedCarts';started.className='lot-work-section';panel.append(started)}
-  started.innerHTML='<h2>Carrelli già avviati</h2><div class="wash-carts">'+groups.started.map(washCard).join('')+'</div>';
-  started.hidden=!groups.started.length;
- }else started?.remove();
  washArrangeLotCarts();
  if(washState&&entry){const old=$('#entryProcessing');if(old&&document.activeElement!==old){const holder=old.closest('.tools');holder.outerHTML=entryProcessing()}}
 }

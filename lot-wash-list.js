@@ -31,7 +31,7 @@
    group.rows.sort((a,b)=>(current.rows.findIndex(r=>r.code===codeFor(b)))-(current.rows.findIndex(r=>r.code===codeFor(a))));
    const body=document.createElement('tbody'),heading=document.createElement('tr'),cell=document.createElement('th');
    heading.className='entry-wash-heading';cell.colSpan=columns;cell.scope='rowgroup';
-   cell.textContent=group.name+' · '+totals.get(group.key)+' capi nel lotto'+(group.rows.length!==totals.get(group.key)?' · '+group.rows.length+' visualizzati':'');
+   cell.textContent=group.name+' · '+(group.started?'Già avviati':'Da lavorare')+' · '+totals.get(group.key)+' capi nel lotto'+(group.rows.length!==totals.get(group.key)?' · '+group.rows.length+' visualizzati':'');
    heading.append(cell);body.append(heading,...group.rows);table.append(body);
   }
  };
