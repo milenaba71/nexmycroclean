@@ -57,9 +57,10 @@
    event.preventDefault();if(saving)return;
    if(!enabled()||current.id!==id){$('#floorRouteError').textContent='Lotto cambiato. Chiudi e ripeti la selezione.';return}
    const choice=$('#floorRouteChoice').value;if(!choice)return;
+   $('#floorRouteError').textContent='';
    saving=true;form.querySelectorAll('button,select').forEach(el=>el.disabled=true);
    try{
-    const ok=await washUpdateSelectedRoute(codes,choice,id);
+    const ok=await washUpdateSelectedRoute(codes,choice,id,message=>{if(form.isConnected)$('#floorRouteError').textContent=message});
     if(ok){selection.clear();if(form.isConnected)dialog.close()}
    }finally{
     saving=false;form.querySelectorAll('button,select').forEach(el=>el.disabled=false);

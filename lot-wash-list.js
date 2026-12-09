@@ -5,22 +5,30 @@
   const batch=(washState?.batches||[]).find(b=>b.id===row.washBatchId);
   const id=batch?.program_id||row.washProgramId;
   const name=batch?.program_name||row.washProgramName||row.processingName||'Lavaggio da assegnare';
-  return {key:id?'program:'+id:row.processingId?'processing:'+row.processingId:'name:'+name,name};
+  const label=batch?[(batch.cart_number?'Carrello N° '+batch.cart_number:'Carrello senza numero'),'Programma: '+name,'Macchina: '+(batch.machine_name||'Da assegnare')].join(' · '):name;
+  return {key:batch?'cart:'+batch.id:id?'program:'+id:row.processingId?'processing:'+row.processingId:'name:'+name,name:label,started:batch?!!(batch.started_at||batch.archived_at||!['gathering','ready'].includes(batch.state)):row.state!=='Entrato'};
  };
- E.sort=function(rows){return rows.sort((a,b)=>{const x=E.route(a),y=E.route(b);return x.name.localeCompare(y.name,'it',{numeric:true})||x.key.localeCompare(y.key)})};
+ E.order=function(){
+  const latest=new Map(),index=new Map();
+  (current?.rows||[]).forEach((r,i)=>{latest.set(E.route(r).key,i);index.set(r.code,i)});
+  return (a,b)=>{const x=E.route(a),y=E.route(b);return Number(x.started)-Number(y.started)||(latest.get(y.key)||0)-(latest.get(x.key)||0)||(index.get(b.code)||0)-(index.get(a.code)||0)};
+ };
+ E.sort=function(rows){return rows.sort(E.order())};
  E.group=function(table,codeFor){
   if(!table||!current)return;
   const totals=new Map(),groups=new Map();
   for(const row of current.rows){const key=E.route(row).key;totals.set(key,(totals.get(key)||0)+1)}
   for(const tr of table.querySelectorAll('tbody tr')){
    const row=current.rows.find(r=>r.code===codeFor(tr));if(!row)continue;
-   const route=E.route(row);if(!groups.has(route.key))groups.set(route.key,{...route,rows:[]});
+   const route=E.route(row);if(!groups.has(route.key))groups.set(route.key,{...route,firstRow:row,rows:[]});
    groups.get(route.key).rows.push(tr);
   }
   if(!groups.size)return;
   const columns=table.tHead?.rows[0]?.cells.length||1;
   table.querySelectorAll('tbody').forEach(body=>body.remove());
-  for(const group of [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'it',{numeric:true})||a.key.localeCompare(b.key))){
+  const compare=E.order();
+  for(const group of [...groups.values()].sort((a,b)=>compare(a.firstRow,b.firstRow))){
+   group.rows.sort((a,b)=>(current.rows.findIndex(r=>r.code===codeFor(b)))-(current.rows.findIndex(r=>r.code===codeFor(a))));
    const body=document.createElement('tbody'),heading=document.createElement('tr'),cell=document.createElement('th');
    heading.className='entry-wash-heading';cell.colSpan=columns;cell.scope='rowgroup';
    cell.textContent=group.name+' · '+totals.get(group.key)+' capi nel lotto'+(group.rows.length!==totals.get(group.key)?' · '+group.rows.length+' visualizzati':'');
