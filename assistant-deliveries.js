@@ -40,5 +40,20 @@ function render(host,{briefing,orders,lotError=false,orderError=false}){
  for(const [title,rows] of groups){if(!rows.length)continue;text('h3',title+' · '+rows.length);draw(rows,host);}
  if(!pending.length&&!orderRows.length&&!lotError&&!orderError)text('p','Nessuna consegna residua nei dati disponibili.');
 }
-root.AssistantDeliveries={render};
+function renderViews(host,options){
+ const controls=document.createElement('div');controls.setAttribute('aria-label','Vista consegne');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:12px 0';
+ const lotsPanel=document.createElement('div'),ceoPanel=document.createElement('div');
+ lotsPanel.dataset.deliveryView='lots';ceoPanel.dataset.deliveryView='ceo';
+ const lotsButton=document.createElement('button'),ceoButton=document.createElement('button');
+ lotsButton.textContent='Lotti';ceoButton.textContent='CEO';ceoButton.title='Ordini Airtable ancora da consegnare';
+ for(const b of [lotsButton,ceoButton])b.type='button';
+ function select(ceo){lotsPanel.hidden=ceo;ceoPanel.hidden=!ceo;for(const [b,on] of [[lotsButton,!ceo],[ceoButton,ceo]]){b.setAttribute('aria-pressed',String(on));b.className=on?'btn':'btn secondary';}}
+ lotsButton.onclick=()=>select(false);ceoButton.onclick=()=>select(true);
+ controls.append(lotsButton,ceoButton);host.append(controls,lotsPanel,ceoPanel);
+ render(lotsPanel,{briefing:options.briefing,lotError:options.lotError});
+ const heading=document.createElement('h3');heading.textContent='CEO · Ordini Airtable da consegnare';ceoPanel.append(heading);
+ render(ceoPanel,{briefing:{today:options.briefing?.today},orders:options.orders,orderError:options.orderError});
+ select(false);return {lotsPanel,ceoPanel};
+}
+root.AssistantDeliveries={render,renderViews};
 })(globalThis);

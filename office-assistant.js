@@ -80,13 +80,13 @@
     const data=lotError?{name:cloudUser?.name||'',assigned:[],unassigned:[]}:lotResult.value.data;
     box.replaceChildren();const text=(tag,value,parent=box)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
     text('p','Ciao '+(data.name||'')+'. Ecco da dove iniziare.').style.fontWeight='700';
-    AssistantDeliveries.render(box,{briefing:data,orders:orderError?null:orderResult.value.data,lotError,orderError});
+    const {lotsPanel}=AssistantDeliveries.renderViews(box,{briefing:data,orders:orderError?null:orderResult.value.data,lotError,orderError});
     if(lotError||orderError){const retry=text('button','Riprova il caricamento');retry.type='button';retry.className='btn secondary';retry.onclick=()=>loadBriefing(active);}
-    if(data.planStale&&data.assigned?.length)text('p','Le assegnazioni di lavoro sotto riportate devono essere aggiornate. Le scadenze sopra sono lette direttamente dai lotti.');
+    if(data.planStale&&data.assigned?.length)text('p','Le assegnazioni di lavoro sotto riportate devono essere aggiornate. Le scadenze sopra sono lette direttamente dai lotti.',lotsPanel);
     const render=(rows,host)=>{for(const t of rows){const row=document.createElement('section');row.className='support-message support-assistant';text('strong',t.title||'Lavorazione',row);text('p',(t.lots||[]).map(l=>'Lotto '+l.id+' · '+l.client).join(' / '),row);if(t.due){const due=t.due.slice(0,10),late=due<data.today;text('p',(late?'Consegna scaduta: in ritardo, priorità. ':'Consegna: ')+due.split('-').reverse().join('/'),row).style.color=late?'#9e1b16':'#172b4d'}text('p',(t.quantity??'—')+' capi · '+(t.status==='running'?'Lavoro avviato':t.status==='paused'?'In pausa':'Da svolgere'),row);const slots=t.segments||[];if(slots.length)text('small','Pianificato: '+[...new Set(slots.map(s=>s.date))].map(d=>d.split('-').reverse().join('/')).join(', '),row);host.append(row)}};
-    if(data.assigned?.length){text('h3',data.planStale?'Precedente lavoro assegnato':'Il tuo lavoro · prima le scadenze più vicine');render(data.assigned.slice(0,3),box);if(data.assigned.length>3){const more=text('details','');text('summary','Altre attività assegnate',more);render(data.assigned.slice(3),more)}}
+    if(data.assigned?.length){text('h3',data.planStale?'Precedente lavoro assegnato':'Il tuo lavoro · prima le scadenze più vicine',lotsPanel);render(data.assigned.slice(0,3),lotsPanel);if(data.assigned.length>3){const more=text('details','',lotsPanel);text('summary','Altre attività assegnate',more);render(data.assigned.slice(3),more)}}
 
-    if(data.unassigned?.length){const more=text('details','');text('summary','Priorità ancora da assegnare · verifica con il responsabile',more);render(data.unassigned,more)}
+    if(data.unassigned?.length){const more=text('details','',lotsPanel);text('summary','Priorità ancora da assegnare · verifica con il responsabile',more);render(data.unassigned,more)}
    }catch{if(active()){box.textContent='Non riesco a leggere il piano. Non posso confermare le priorità: riprova.';const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';retry.textContent='Riprova';retry.onclick=()=>loadBriefing(active);box.append(retry)}}
   }
   function refresh(){

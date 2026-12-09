@@ -21,8 +21,17 @@ const dialog=document.querySelector('dialog');let calls=[];
 const load=new Function('dialog','appSupabase','cloudUser','document','AssistantDeliveries',fn+'return loadBriefing;')(dialog,{rpc:async name=>{calls.push(name);return name==='laundry_assistant_briefing'?{data:{today:'2026-12-02',deliveries:[row]}}:{data:orders}}},{name:'Test'},document,w.AssistantDeliveries);
 (async()=>{
  await load(()=>true);assert.equal(dialog.querySelectorAll('section').length,5);assert.equal(calls.length,2);
+ const lotsPanel=dialog.querySelector('[data-delivery-view=lots]'),ceoPanel=dialog.querySelector('[data-delivery-view=ceo]');
+ assert.equal(lotsPanel.hidden,false);assert.equal(ceoPanel.hidden,true);
+ assert.equal(lotsPanel.querySelectorAll('[data-delivery-kind=order]').length,0);
+ assert.equal(ceoPanel.querySelectorAll('[data-delivery-kind=lot]').length,0);
+ const ceo=[...dialog.querySelectorAll('button')].find(b=>b.textContent==='CEO');ceo.click();
+ assert.equal(lotsPanel.hidden,true);assert.equal(ceoPanel.hidden,false);assert.equal(ceo.getAttribute('aria-pressed'),'true');
+ assert.equal(ceoPanel.querySelectorAll('section').length,4);
+ [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Lotti').click();assert.equal(lotsPanel.hidden,false);assert.equal(ceoPanel.hidden,true);
+
  const fail=new Function('dialog','appSupabase','cloudUser','document','AssistantDeliveries',fn+'return loadBriefing;')(dialog,{rpc:async name=>name==='laundry_assistant_briefing'?{data:{today:'2026-12-02',deliveries:[row]}}:{error:{message:'Offline'}}},{name:'Test'},document,w.AssistantDeliveries);
- await fail(()=>true);assert(dialog.textContent.includes('Ordini Airtable non disponibili'));assert(dialog.textContent.includes('Lotto 1'));assert(!dialog.textContent.includes('Nessuna consegna residua'));assert(dialog.querySelector('button').textContent.includes('Riprova'));
+ await fail(()=>true);assert(dialog.textContent.includes('Ordini Airtable non disponibili'));assert(dialog.textContent.includes('Lotto 1'));assert(!dialog.textContent.includes('Nessuna consegna residua'));assert([...dialog.querySelectorAll('button')].some(b=>b.textContent.includes('Riprova')));
  const before=dialog.textContent;await load(()=>false);assert(dialog.textContent.includes('Controllo lotti'),'closed dialogs do not render stale results');
  dom.window.close();console.log('PASS unified visible list, mixed deadline order, pending quantities, all pages, source errors, safe text, links and preserved next-delivery lot guidance');
 })().catch(e=>{console.error(e);dom.window.close();process.exitCode=1});
