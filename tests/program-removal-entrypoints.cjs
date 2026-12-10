@@ -1,0 +1,14 @@
+const fs=require('fs'),assert=require('node:assert/strict'),{JSDOM}=require(process.env.JSDOM_PATH||'jsdom');
+const dom=new JSDOM('<div id="prodBody"></div><dialog id="modal"></dialog>',{runScripts:'outside-only'}),w=dom.window,$=s=>w.document.querySelector(s);
+Object.assign(w,{$,prodTabs:{},prodTab:'programs',page:'Produzione',current:null,prodBusy:false,prodRevision:3,prodKinds:{water:'Acqua'},MachineCapacity:{summary:()=> '30 capi'},manage:true,remove:true,clone:x=>JSON.parse(JSON.stringify(x)),esc:x=>String(x??''),go(){},pDraw(){},render(){},pCommit(){},washLinkDialog(){},entryProcessing:()=>'',processingView(){},heading:()=>'',pBtn:()=>'<button>Modifica programma</button>',show:html=>$('#modal').innerHTML=html,notify(){}});
+w.prod={types:[{id:'p',name:'Programma',mode:'machine',active:true,machineKind:'water'},{id:'off',name:'Disattivato',mode:'machine',active:false,machineKind:'water'}],machines:[],tasks:[]};
+w.pAdmin=()=>w.manage;w.canDeleteProductionTypes=()=>w.remove;w.pType=id=>w.prod.types.find(t=>t.id===id);
+w.pEditType=id=>{const t=w.pType(id);$('#modal').innerHTML='<h2>Programma</h2><form id="productionForm" data-kind="types" data-id="'+id+'"><label><input name="mode" value="machine"></label><input name="name" value="'+t.name+'"><div class="prod-actions"><button type="submit">Salva</button></div></form>'};$('#modal').close=()=>{};
+w.eval(fs.readFileSync('unified-programs.js','utf8'));
+w.unifiedProgramsView();const first=$('#prodBody tbody tr td:first-child');assert(first.querySelector('[data-remove-program="p"]'),'remove is beside the name without horizontal scrolling');
+w.pEditType('p');assert($('#removeProgramFromEditor'));assert.equal($('#removeProgramFromEditor').type,'button');$('#removeProgramFromEditor').click();assert($('#unifiedRemoveConfirm'));assert.match($('#modal').textContent,/Programma/);
+w.pEditType('p');w.unifiedDuplicateProgram();assert(!$('#removeProgramFromEditor'),'copy draft cannot delete its source');assert.equal($('#productionForm').dataset.id,'');
+w.pEditType('off');assert(!$('#removeProgramFromEditor'));
+w.remove=false;w.pEditType('p');assert(!$('#removeProgramFromEditor'));w.unifiedProgramsView();assert(!$('#prodBody [data-remove-program]'));
+w.remove=true;w.pEditType('p');const stale=$('#removeProgramFromEditor');$('#productionForm').dataset.id='';stale.click();assert(!$('#unifiedRemoveConfirm'),'a new draft cannot remove a saved source');
+dom.window.close();console.log('PASS program removal entry points: visible name action, editor confirmation, permissions, inactive programs and safe duplication');
