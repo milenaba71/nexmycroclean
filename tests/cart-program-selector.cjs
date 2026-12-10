@@ -1,4 +1,4 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),{JSDOM}=require('jsdom');
+const fs=require('node:fs'),assert=require('node:assert/strict'),{JSDOM}=require(process.env.JSDOM_PATH||'jsdom');
 (async()=>{
 const dom=new JSDOM('<body><dialog id="modal"></dialog></body>',{runScripts:'dangerously'}),w=dom.window;
 const old='old',next='next',batch={id:'cart',lot_id:112,cart_number:179,quantity:12,state:'gathering',program_id:old,program_name:'Lavaggio e decontaminazione',machine_id:'m',machine_name:'LS 1',machine_kind:'decon',events:[]};let calls=[];
@@ -10,7 +10,8 @@ w.eval(fs.readFileSync('searchable-selects.js','utf8'));w.washChangeProgramDialo
 const select=w.document.querySelector('#washChangeProgram'),save=w.document.querySelector('#washChangeProgramSave');assert.equal(select.hasAttribute('data-native-select'),true);assert.equal(select.hidden,false);assert.equal(select.hasAttribute('data-search-enhanced'),false);assert.equal(w.document.querySelector('[role=combobox]'),null);assert.equal(save.disabled,true);
 select.value=next;select.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(save.disabled,false);assert(w.document.querySelector('#washChangeProgramPreview').textContent.includes('DEC 2'));assert.equal(calls.length,0,'selection alone must not write or start wash');
 select.value=old;select.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(save.disabled,true);
-assert.equal(select.querySelectorAll('optgroup').length,3);
+assert.equal(select.querySelectorAll('optgroup').length,1);assert.equal(w.$('#washChangeKind').value,'decon');
+w.$('#washChangeKind').value='';w.$('#washChangeKind').dispatchEvent(new w.Event('change'));assert.equal(select.querySelectorAll('optgroup').length,3);
 select.value='water';select.dispatchEvent(new w.Event('change',{bubbles:true}));let machine=w.$('#washChangeMachine');assert.equal(machine.value,'');assert.equal(save.disabled,true);assert(machine.querySelector('option[value=tiny]').disabled);assert(!machine.querySelector('option[value=m]'));machine.value='water-m';machine.dispatchEvent(new w.Event('change'));assert.equal(save.disabled,false);assert.equal(calls.length,0);
 select.value=old;select.dispatchEvent(new w.Event('change'));machine.value='m2';machine.dispatchEvent(new w.Event('change'));assert.equal(save.disabled,false,'same program on a different machine');
 select.value=next;select.dispatchEvent(new w.Event('change',{bubbles:true}));machine.value='m';machine.dispatchEvent(new w.Event('change'));await w.washSaveCartProgram();assert.equal(calls.length,1);assert.equal(calls[0].a,'change_program');assert.equal(calls[0].p.programId,next);assert.equal(calls[0].p.expectedQuantity,12);assert.equal(calls[0].p.machineId,'m');assert.equal(batch.state,'gathering');
