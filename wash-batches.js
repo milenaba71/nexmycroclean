@@ -35,7 +35,7 @@ openLot=function(id){if(lotBusy()||washBusy)return notify('Attendi l’operazion
 const detailBeforeWashBatches=detail;
 detail=function(){detailBeforeWashBatches();washRender();if(!washState&&!washLoading)void washRefresh()};
 function washTime(x){return x?new Date(x).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'}):'—'}
-function washStatus(b){if(['gathering','ready'].includes(b.state)&&washMachineBusy(b.machine_id,b.id))return (b.state==='gathering'?'Carrello in preparazione · ':'Carrello pronto · ')+'In coda · '+b.machine_name;return {gathering:'Carrello in preparazione',ready:'Carrello pronto',running:'Ciclo in corso',estimated:'Lavaggio terminato (tempo previsto) · da lavorare in fase 2',blocked:'Ciclo interrotto · da riavviare'}[b.state]||b.state}
+function washStatus(b){if(Number(b.quantity)===0&&['running','blocked'].includes(b.state))return 'Nessun capo associato dopo la correzione · ciclo macchina ancora '+(b.state==='running'?'in corso':'interrotto');if(['gathering','ready'].includes(b.state)&&washMachineBusy(b.machine_id,b.id))return (b.state==='gathering'?'Carrello in preparazione · ':'Carrello pronto · ')+'In coda · '+b.machine_name;return {gathering:'Carrello in preparazione',ready:'Carrello pronto',running:'Ciclo in corso',estimated:'Lavaggio terminato (tempo previsto) · da lavorare in fase 2',blocked:'Ciclo interrotto · da riavviare'}[b.state]||b.state}
 function washLotLabel(batch){const l=db.lots.find(l=>String(l.id)===String(batch?.lot_id));return (l?lotno(l):'Lotto '+(batch?.lot_id??'non indicato'))+' · '+(l?.client||'Cliente non disponibile')+' · '+(l?.departmentName||'Reparto non indicato')}
 function washLotIdentity(batch){const l=db.lots.find(l=>String(l.id)===String(batch?.lot_id));return '<div class="wash-lot-identity"><b>'+esc(l?lotno(l):'Lotto '+(batch?.lot_id??'non indicato'))+'</b><div class="wash-client"><span>Cliente</span><strong>'+esc(l?.client||'Cliente non disponibile')+'</strong></div><div class="wash-department"><span>Reparto</span><strong>'+esc(l?.departmentName||'Reparto non indicato')+'</strong></div></div>'}
 function washOccupiedLabel(batch){const active=(washState?.batches||[]).find(b=>b.machine_id===batch.machine_id&&b.id!==batch.id&&['running','blocked'].includes(b.state));return active?(active.state==='running'?'In lavaggio: ':'Ciclo interrotto: ')+washLotLabel(active):''}
@@ -102,7 +102,7 @@ function washStartPrograms(batch){
   washState.links.some(l=>l.program_id===t.id&&ensureProcessing().some(p=>p.id===l.processing_id&&p.active&&p.wash)));
 }
 function washStartMachines(batch,program){
- return !batch||!program?[]:washState.machines.filter(m=>m.kind===program.machineKind&&(!program.machineId||m.id===program.machineId)&&m.active!==false&&MachineCapacity.forBatches(m,washLoadMembers(batch))>=washLoadQuantity(batch)&&!washMachineBusy(m.id,batch.id)&&!(washState.tickets||[]).some(t=>t.machineId===m.id&&t.blocking&&t.status!=='closed'));
+ return !batch||!program||washLoadQuantity(batch)<=0?[]:washState.machines.filter(m=>m.kind===program.machineKind&&(!program.machineId||m.id===program.machineId)&&m.active!==false&&MachineCapacity.forBatches(m,washLoadMembers(batch))>=washLoadQuantity(batch)&&!washMachineBusy(m.id,batch.id)&&!(washState.tickets||[]).some(t=>t.machineId===m.id&&t.blocking&&t.status!=='closed'));
 }
 function washStartDuration(){
  const id=$('#washStartProgram')?.value,t=(washState?.types||[]).find(t=>t.id===id);
