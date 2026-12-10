@@ -1,7 +1,7 @@
 /* Unified conversation with fresh, permission-checked server sources. */
 (function () {
   const allowed=()=>!!cloudUser;
-  let generation=0,lastOwner='',autoTimer=null;
+  let generation=0,lastOwner='',autoTimer=null,lotReturn=null,navigationClosePending=false;
  const seenKey=email=>'mycroclean-briefing-seen:'+email;
   const editLabels={name:'Nome utilizzatore',size:'Taglia',color:'Colore',notes:'Note',colli:'Colli',date:'Data ingresso',due:'Data consegna'};
   function editError(error){
@@ -21,7 +21,7 @@
     target.textContent='Verifica del record e dei permessi…';
     try{
       const {data,error}=await appSupabase.rpc('laundry_assistant_edit',{p_action:'preview',p:plan});
-      if(!dialog.open||id!==generation||!allowed())return;
+      if(!(dialog.open||lotReturn)||id!==generation||!allowed())return;
       if(error)throw error;
       target.replaceChildren();
       const heading=document.createElement('h3');heading.textContent=data.label;
@@ -45,11 +45,11 @@
         try{
           const result=await appSupabase.rpc('laundry_assistant_edit',{p_action:'commit',p:{entity:data.entity,target:data.target,field:data.field,value:data.value,version:data.version,confirmed:true}});
           if(result.error)throw result.error;
-          if(dialog.open&&id===generation){confirm.remove();cancel.remove();status.textContent=result.data.saved?'Modifica salvata.':'Il valore era già aggiornato.'}
-        }catch(e){if(dialog.open&&id===generation){status.textContent=editError(e);confirm.remove();cancel.remove()}}
+          if((dialog.open||lotReturn)&&id===generation){confirm.remove();cancel.remove();status.textContent=result.data.saved?'Modifica salvata.':'Il valore era già aggiornato.'}
+        }catch(e){if((dialog.open||lotReturn)&&id===generation){status.textContent=editError(e);confirm.remove();cancel.remove()}}
         finally{saving=false;}
       };
-    }catch(e){if(dialog.open&&id===generation)target.textContent=editError(e)}
+    }catch(e){if((dialog.open||lotReturn)&&id===generation)target.textContent=editError(e)}
   }
   const button=document.createElement('button');button.id='mycrocleanAssistantButton';button.type='button';button.innerHTML='<span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:8px">🤖</span><span style="display:inline-block;vertical-align:middle"><strong style="display:block;font-size:17px">Ti aiuto io</strong><small style="display:block;font-size:11px">Responsabile IA</small></span>';button.setAttribute('aria-label','Ti aiuto io · Apri Responsabile IA');button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','mycrocleanAssistantDialog');button.title='Ti aiuto io · Responsabile IA';button.hidden=true;
   button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));z-index:20;border:1px solid #ccd7e4;border-radius:28px;background:white;height:48px;width:auto;min-height:48px;padding:0 16px;font-size:16px;font-weight:800;color:#172b4d;cursor:pointer;box-shadow:0 2px 8px #203b7826';
@@ -59,10 +59,59 @@
   const target=dialog.querySelector('[data-conversation]'),quotaLabel=dialog.querySelector('[data-quota]');
   function showQuota(){quotaLabel.textContent='Domande senza limite giornaliero.';}
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
-  dialog.onclose=()=>{generation++;target.replaceChildren()};
+  dialog.onclose=()=>{if(navigationClosePending){navigationClosePending=false;return}lotReturn=null;generation++;target.replaceChildren();updateLotBack()};
+  function updateLotBack(){
+    const app=document.querySelector('#app');if(!app)return;
+    const visible=lotReturn&&lotReturn.owner===cloudUser?.email&&current?.id===lotReturn.lotId&&
+      (window.floor?.active?floor.screen==='lot':['Lotti','Storico'].includes(page));
+    let bar=document.getElementById('assistantLotReturn');
+    if(!visible){bar?.remove();return}
+    if(!bar){bar=document.createElement('div');bar.id='assistantLotReturn';bar.style.cssText='margin:0 0 12px';
+      const back=document.createElement('button');back.type='button';back.className='btn secondary';back.textContent='← Torna indietro';back.setAttribute('aria-label','Torna indietro all’assistente virtuale');back.onclick=resumeAssistant;bar.append(back);app.prepend(bar)}
+  }
+  function resumeAssistant(){
+    if(!lotReturn||lotReturn.owner!==cloudUser?.email||!allowed())return;
+    const saved=lotReturn;lotReturn=null;updateLotBack();
+    if(!dialog.open)dialog.showModal();
+    for(const [element,top,left] of saved.scrolls){element.scrollTop=top;element.scrollLeft=left}
+    if(saved.focus?.isConnected)saved.focus.focus({preventScroll:true});
+  }
+  async function visitAssistantLot(id){
+    if(!allowed()||!dialog.open||lotReturn)return;
+    if(lotBusy()||washBusy||dryBusy||prodBusy||cloudBusy)return notify('Attendi la registrazione in corso.');
+    if(!db.lots.some(l=>l.id===id))return notify('Lotto non disponibile nella vista corrente. Aggiorna i dati e riprova.');
+    lotReturn={lotId:id,owner:cloudUser.email,focus:document.activeElement,scrolls:[dialog,...dialog.querySelectorAll('*')].filter(e=>e===dialog||e.scrollTop||e.scrollLeft).map(e=>[e,e.scrollTop,e.scrollLeft])};
+    navigationClosePending=true;dialog.close();
+    try{
+      if(window.floor?.active)await floor.openLot(id,'entry');else openLot(id);
+      if(current?.id!==id)throw Error('LOT_NOT_OPENED');
+      updateLotBack();
+    }catch{resumeAssistant();notify('Impossibile aprire il lotto. Riprova dalla scheda del lotto.')}
+  }
+  // Link only lot references in assistant output; never rewrite user input or controls.
+  function linkAssistantLots(){
+    const roots=[...dialog.querySelectorAll('[data-briefing] strong,[data-briefing] p,[data-conversation] .support-assistant > p')];
+    for(const root of roots){
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];
+      while(walker.nextNode()){const node=walker.currentNode;if(!node.parentElement.closest('button,a,input,textarea,select'))nodes.push(node)}
+      for(const node of nodes){
+        const pattern=/\b(?:lotto\s+(?:n[°º.]?\s*)?(\d+)|L\.(\d+)-\d{2,4})\b/gi,content=node.nodeValue;
+        let match,last=0,changed=false;const fragment=document.createDocumentFragment();
+        while((match=pattern.exec(content))){const id=Number(match[1]||match[2]);
+          const delivery=node.parentElement.closest('[data-delivery-kind="lot"]');
+          if(!Number.isSafeInteger(id)||(!db.lots.some(l=>l.id===id)&&Number(delivery?.dataset.deliveryId)!==id))continue;
+          fragment.append(document.createTextNode(content.slice(last,match.index)));
+          const link=document.createElement('button');link.type='button';link.className='link';link.dataset.assistantLot=String(id);link.textContent=match[0];link.title='Apri il lotto '+id;link.style.cssText='font:inherit;text-decoration:underline;padding:0;cursor:pointer';link.onclick=()=>visitAssistantLot(id);fragment.append(link);last=pattern.lastIndex;changed=true;
+        }
+        if(changed){fragment.append(document.createTextNode(content.slice(last)));node.replaceWith(fragment)}
+      }
+    }
+  }
+  new MutationObserver(linkAssistantLots).observe(dialog,{childList:true,subtree:true});
   async function openAssistant(){
     if(!allowed())return;
-    dialog.showModal();const id=++generation,active=()=>dialog.open&&id===generation&&allowed();
+    if(lotReturn){resumeAssistant();return}
+    dialog.showModal();const id=++generation,active=()=>(dialog.open||!!lotReturn)&&id===generation&&allowed();
     target.textContent='Apertura assistente…';quotaLabel.textContent='';void loadBriefing(active);
     try{
       await import('./assistant-memory.js?v=20261202-voice');
@@ -91,10 +140,10 @@
   }
   function refresh(){
    const owner=cloudUser?.email||'';button.hidden=!allowed();
-   if(lastOwner&&owner!==lastOwner){try{sessionStorage.removeItem(seenKey(lastOwner))}catch{};if(dialog.open)dialog.close()}
-   lastOwner=owner;if(button.hidden){if(dialog.open)dialog.close();return}
+   if(lastOwner&&owner!==lastOwner){lotReturn=null;generation++;target.replaceChildren();updateLotBack();try{sessionStorage.removeItem(seenKey(lastOwner))}catch{};if(dialog.open)dialog.close()}
+   lastOwner=owner;updateLotBack();if(button.hidden){if(dialog.open)dialog.close();return}
    let seen=false;try{seen=sessionStorage.getItem(seenKey(owner))==='true'}catch{}
-   if(!seen&&!autoTimer){autoTimer=setTimeout(()=>{autoTimer=null;if(!allowed()||cloudUser.email!==owner)return;if(document.querySelector('dialog[open]')){refresh();return}try{sessionStorage.setItem(seenKey(owner),'true')}catch{};void openAssistant()},600)}
+   if(!seen&&!autoTimer){autoTimer=setTimeout(()=>{autoTimer=null;if(!allowed()||cloudUser.email!==owner)return;if(lotReturn||document.querySelector('dialog[open]')){refresh();return}try{sessionStorage.setItem(seenKey(owner),'true')}catch{};void openAssistant()},600)}
   }
   document.body.append(button,dialog);refresh();
   if(typeof cloudDecorate==='function'){const decorate=cloudDecorate;cloudDecorate=function(...args){try{return decorate.apply(this,args)}finally{refresh()}};}
