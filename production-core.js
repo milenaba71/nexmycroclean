@@ -27,7 +27,7 @@ function plan(state,first,days=7,nowDay='',nowMinute=0){
  // Started/paused assignments are frozen, never silently reassigned.
  for(let t of state.tasks){if(t.status==='completed'){finished.set(t.id,-1);let old=state.plan?.allocations?.find(a=>a.taskId===t.id);if(old)allocations.push({...old,completed:true});}if(['running','paused'].includes(t.status)){let old=state.plan?.allocations?.find(a=>a.taskId===t.id);pending.delete(t.id);if(old){allocations.push({...old,frozen:true});for(let s of old.segments){(opBusy[key(old.email,s.date)]??=[]).push(s)}if(old.machineId)for(let span of old.machineSpans||[{date:old.date,start:old.machineStart,end:old.machineEnd}])(macBusy[key(old.machineId,span.date)]??=[]).push(span);issues.push({taskId:t.id,reason:'Attività avviata: assegnazione conservata; completare prima di pianificare le successive'})}else issues.push({taskId:t.id,reason:'Attività avviata senza piano valido'});}}
  function compatibleMachines(type){
-  if(type?.mode==='machine')return state.machines.filter(m=>m.kind===type.machineKind&&machineAvailable(state,m));
+  if(type?.mode==='machine')return state.machines.filter(m=>m.kind===type.machineKind&&(!type.machineId||m.id===type.machineId)&&machineAvailable(state,m));
   if(type?.machineId)return state.machines.filter(m=>m.id===type.machineId&&machineAvailable(state,m));
   return [null];
  }

@@ -1,0 +1,38 @@
+const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
+const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
+(async()=>{
+ const pg=new PGlite();await pg.exec(`create role anon;create role authenticated;create schema laundry_private;
+ create table laundry_production(id boolean primary key,data jsonb);
+ create table laundry_wash_batches(id text primary key,program_id text,machine_id text,state text);
+ create table laundry_dry_cycles(like laundry_wash_batches including all);
+ create table laundry_wash_items(code text primary key,batch_id text);
+ insert into laundry_production values(true,'{"types":[{"id":"dec4","mode":"machine","machineKind":"decon"},{"id":"generic","mode":"machine","machineKind":"decon"},{"id":"dry","mode":"machine","machineKind":"dryer","machineId":"e1"}],"machines":[{"id":"d1","kind":"decon"},{"id":"d4","kind":"decon"},{"id":"e1","kind":"dryer"},{"id":"e2","kind":"dryer"}],"tasks":[]}');
+ insert into laundry_wash_batches values('old','dec4','d1','gathering'),('history','dec4','d1','running');`);
+ await pg.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261210130549_program_machine_assignment.sql'),'utf8'));
+ const update=sql=>pg.exec(sql),reject=sql=>assert.rejects(update(sql),/PROGRAM_MACHINE_MISMATCH/);
+ await update(`update laundry_production set data=jsonb_set(data,'{types,0,machineId}','"d4"')`);
+ await update(`insert into laundry_wash_batches values('valid','dec4','d4','gathering'),('generic','generic','d1','ready')`);
+ await reject(`insert into laundry_wash_batches values('bad','dec4','d1','ready')`);
+ await reject(`update laundry_wash_batches set machine_id='d1' where id='valid'`);
+ await reject(`update laundry_wash_batches set program_id='dec4' where id='generic'`);
+ await reject(`update laundry_wash_batches set state='running' where id='old'`);
+ await reject(`insert into laundry_wash_items values('stale-scan','old')`);
+ await update(`insert into laundry_wash_items values('ok','valid')`);
+ await reject(`update laundry_wash_items set batch_id='old' where code='ok'`);
+ await update(`update laundry_wash_batches set state='running' where id='valid';update laundry_wash_batches set state='estimated' where id='history'`);
+ assert.equal((await pg.query("select machine_id from laundry_wash_batches where id='history'")).rows[0].machine_id,'d1');
+ await update(`insert into laundry_dry_cycles values('dry-ok','dry','e1','running')`);
+ await reject(`insert into laundry_dry_cycles values('dry-bad','dry','e2','running')`);
+ await reject(`update laundry_production set data=jsonb_set(data,'{types,0,machineId}','"e1"')`);
+ await reject(`update laundry_production set data=jsonb_set(data,'{types,0,machineId}','"missing"')`);
+ await update(`update laundry_production set data=data||'{"tasks":[{"id":"task","typeId":"dec4","status":"pending"}],"plan":{"allocations":[{"taskId":"task","machineId":"d1"}]}}'`);
+ await reject(`update laundry_production set data=jsonb_set(data,'{tasks,0,status}','"running"')`);
+ await update(`update laundry_production set data=jsonb_set(jsonb_set(data,'{plan,allocations,0,machineId}','"d4"'),'{tasks,0,status}','"running"')`);
+ // Reassignment preserves recorded running work; a later restart checks the new assignment.
+ await update(`update laundry_production set data=jsonb_set(data,'{types,0,machineId}','"d1"')`);
+ await update(`update laundry_wash_batches set state='blocked' where id='valid'`);
+ await reject(`update laundry_wash_batches set state='running' where id='valid'`);
+ assert.equal((await pg.query("select count(*)::int n from laundry_wash_items")).rows[0].n,1);
+ for(const role of ['anon','authenticated'])assert.equal((await pg.query("select has_function_privilege($1,'laundry_private.assert_program_machine(text,text)','execute') ok",[role])).rows[0].ok,false);
+ await pg.close();console.log('PASS: machine assignment guards cover new/reused carts, moves, starts, restarts, dryers, stale plans, invalid configuration, retained history and restricted function grants');
+})().catch(e=>{console.error(e);process.exit(1)});
