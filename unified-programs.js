@@ -1,10 +1,12 @@
 /* One entry point for machine programs, durations and compatible machines. */
 prodTabs.programs='Programmi e macchine';
+let unifiedShowInactive=false;
 function openUnifiedPrograms(){prodTab='programs';go('Produzione')}
 const goBeforeUnifiedPrograms=go;go=function(name){if(name==='Lavorazioni'){prodTab='programs';return goBeforeUnifiedPrograms('Produzione')}return goBeforeUnifiedPrograms(name)};
 function unifiedProgramsView(){
- const programs=prod.types.filter(t=>t.mode==='machine');
- $('#prodBody').innerHTML=heading('Programmi di lavaggio e macchine','Imposta il programma una sola volta: il collegamento alla lavorazione di entrata è automatico.',pAdmin()?'<button class="btn" onclick="unifiedNewProgram()">＋ Nuovo programma</button>':'')+`<p class="notice">Le macchine compatibili sono quelle dello stesso tipo del programma. In entrata scegli programma e macchina disponibile. La capacità appartiene alla macchina, la durata al programma.</p><section class="panel"><div class="scroll"><table><thead><tr><th>Programma</th><th>Tipo</th><th>Durata ciclo</th><th>Macchine compatibili</th><th>Stato</th><th></th></tr></thead><tbody>${programs.map(t=>{const machines=prod.machines.filter(m=>m.active!==false&&m.kind===t.machineKind);return `<tr><td>${pAdmin()?`<button type="button" class="link" data-prod-action="typeEdit" data-prod-id="${esc(t.id)}">${esc(t.name)}</button>`:`<b>${esc(t.name)}</b>`}</td><td>${esc(prodKinds[t.machineKind]||'—')}</td><td>${t.value?esc(t.value)+' min':'Da definire'}</td><td>${machines.map(m=>esc(m.name)+' · '+esc(MachineCapacity.summary(m))).join('<br>')||'Nessuna macchina configurata'}</td><td>${t.active===false?'Disattivato':'Attivo'}</td><td>${pAdmin()?pBtn('typeEdit',t.id,'Modifica programma'):''}</td></tr>`}).join('')||'<tr><td colspan="6">Nessun programma. Premi Nuovo programma.</td></tr>'}</tbody></table></div></section><section class="panel"><div class="panelhead"><h2>Macchine e capacità</h2>${pAdmin()?pBtn('machineEdit','','＋ Nuova macchina'):''}</div><div class="scroll"><table><thead><tr><th>Macchina</th><th>Tipo</th><th>Capacità</th><th>Stato</th><th></th></tr></thead><tbody>${prod.machines.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(prodKinds[m.kind]||m.kind)}</td><td>${esc(MachineCapacity.summary(m))}</td><td>${m.active===false?'Disattivata':'Attiva'}</td><td>${pAdmin()?pBtn('machineEdit',m.id,'Modifica macchina'):''}</td></tr>`).join('')}</tbody></table></div></section><details class="panel" style="padding:16px;margin-top:20px"><summary>Altre lavorazioni e configurazione precedente</summary><p>Le lavorazioni senza macchina e i collegamenti storici restano disponibili. Per i nuovi lavaggi usa Nuovo programma.</p><button class="btn secondary" onclick="unifiedLegacyProcessing()">Altre lavorazioni / storico</button></details>`;
+ const programs=prod.types.filter(t=>t.mode==='machine'&&(unifiedShowInactive||t.active!==false));
+ $('#prodBody').innerHTML=heading('Programmi di lavaggio e macchine','Imposta il programma una sola volta: il collegamento alla lavorazione di entrata è automatico.',pAdmin()?'<button class="btn" onclick="unifiedNewProgram()">＋ Nuovo programma</button>':'')+`<p class="notice">Le macchine compatibili sono quelle dello stesso tipo del programma. In entrata scegli programma e macchina disponibile. La capacità appartiene alla macchina, la durata al programma.</p><label class="prod-check" style="margin:12px 0"><input type="checkbox" id="unifiedShowInactive" ${unifiedShowInactive?'checked':''} onchange="unifiedShowInactive=this.checked;unifiedProgramsView()">Mostra programmi disattivati</label><section class="panel"><div class="scroll"><table><thead><tr><th>Programma</th><th>Tipo</th><th>Durata ciclo</th><th>Macchine compatibili</th><th>Stato</th><th></th></tr></thead><tbody>${programs.map(t=>{const machines=prod.machines.filter(m=>m.active!==false&&m.kind===t.machineKind);return `<tr><td>${pAdmin()?`<button type="button" class="link" data-prod-action="typeEdit" data-prod-id="${esc(t.id)}">${esc(t.name)}</button>`:`<b>${esc(t.name)}</b>`}</td><td>${esc(prodKinds[t.machineKind]||'—')}</td><td>${t.value?esc(t.value)+' min':'Da definire'}</td><td>${machines.map(m=>esc(m.name)+' · '+esc(MachineCapacity.summary(m))).join('<br>')||'Nessuna macchina configurata'}</td><td>${t.active===false?'Disattivato':'Attivo'}</td><td>${pAdmin()?pBtn('typeEdit',t.id,'Modifica programma'):''}${unifiedCanRemoveProgram()&&t.active!==false?` <button type="button" class="btn secondary" data-remove-program="${esc(t.id)}">Elimina programma</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="6">Nessun programma. Premi Nuovo programma.</td></tr>'}</tbody></table></div></section><section class="panel"><div class="panelhead"><h2>Macchine e capacità</h2>${pAdmin()?pBtn('machineEdit','','＋ Nuova macchina'):''}</div><div class="scroll"><table><thead><tr><th>Macchina</th><th>Tipo</th><th>Capacità</th><th>Stato</th><th></th></tr></thead><tbody>${prod.machines.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(prodKinds[m.kind]||m.kind)}</td><td>${esc(MachineCapacity.summary(m))}</td><td>${m.active===false?'Disattivata':'Attiva'}</td><td>${pAdmin()?pBtn('machineEdit',m.id,'Modifica macchina'):''}</td></tr>`).join('')}</tbody></table></div></section><details class="panel" style="padding:16px;margin-top:20px"><summary>Altre lavorazioni e configurazione precedente</summary><p>Le lavorazioni senza macchina e i collegamenti storici restano disponibili. Per i nuovi lavaggi usa Nuovo programma.</p><button class="btn secondary" onclick="unifiedLegacyProcessing()">Altre lavorazioni / storico</button></details>`;
+ $('#prodBody').querySelectorAll('[data-remove-program]').forEach(button=>button.onclick=()=>unifiedRemoveProgram(button.dataset.removeProgram));
 }
 const drawBeforeUnifiedPrograms=pDraw;pDraw=function(){drawBeforeUnifiedPrograms();if(page==='Produzione'&&!current&&prodTab==='programs'&&prod)unifiedProgramsView()};
 const renderBeforeUnifiedPrograms=render;render=function(){renderBeforeUnifiedPrograms();const button=[...document.querySelectorAll('#nav button')].find(b=>b.textContent.replace(/^[^A-Za-zÀ-ÿ]+/,'').trim()==='Lavorazioni');if(button){button.textContent='≋ Programmi e macchine';button.onclick=openUnifiedPrograms}};
@@ -31,4 +33,34 @@ function unifiedDuplicateProgram(){
  document.getElementById('duplicateProgram')?.remove();
  const info=document.createElement('p');info.className='wide notice';info.textContent='Stai creando un nuovo programma con queste impostazioni. Modifica nome e valori, poi premi Salva copia. Il programma originale rimane invariato.';
  form.prepend(info);form.elements.name.focus();form.elements.name.select();
+}
+
+function unifiedCanRemoveProgram(){return pAdmin()&&canDeleteProductionTypes()}
+function unifiedRemoveProgram(id){
+ if(!unifiedCanRemoveProgram()||prodBusy)return;
+ const program=prod.types.find(t=>t.id===id&&t.mode==='machine'&&t.active!==false);
+ if(!program)return notify('Il programma non è più attivo. Aggiorna l’elenco.');
+ const revision=prodRevision,next=clone(prod);
+ next.types=next.types.map(t=>t.id===id?{...t,active:false}:t);
+ show(`<h2>Elimina programma</h2><p><b>${esc(program.name)}</b></p>
+ <p>Il programma verrà disattivato: scomparirà dall’elenco attivo e non sarà più selezionabile per nuovi lavaggi. I lotti e lo storico delle lavorazioni saranno conservati.</p>
+ <p>Per recuperarlo, seleziona “Mostra programmi disattivati”, apri “Modifica programma” e riattivalo.</p>
+ <p id="unifiedRemoveError" role="alert"></p><div class="prod-actions">
+ <button type="button" class="btn" id="unifiedRemoveConfirm">Conferma eliminazione</button>
+ <button type="button" class="btn secondary" id="unifiedRemoveCancel">Annulla</button></div>`);
+ const confirm=$('#unifiedRemoveConfirm'),cancel=$('#unifiedRemoveCancel'),error=$('#unifiedRemoveError');
+ cancel.onclick=()=>$('#modal').close();
+ confirm.onclick=async()=>{
+  if(prodBusy||!unifiedCanRemoveProgram())return;
+  prodBusy=true;confirm.disabled=true;cancel.disabled=true;error.textContent='';
+  try{
+   await cloudFlush();pValidate(next);
+   await pRpc('save',{revision,data:next});
+   $('#modal').close();pDraw();notify('Programma eliminato dall’elenco attivo. Storico conservato.');
+   try{await washRpc('read');cloudAccept(await cloudRequest(),false)}
+   catch{notify('Programma disattivato. Premi Aggiorna dati per aggiornare i percorsi disponibili.')}
+  }catch(e){
+   error.textContent=e.message==='REVISION_CONFLICT'?'I dati sono cambiati. Chiudi questa finestra, aggiorna l’elenco e riprova.':pError(e);
+  }finally{prodBusy=false;confirm.disabled=false;cancel.disabled=false}
+ };
 }
