@@ -43,7 +43,7 @@ function washCartNumberMarkup(batch){
  const members=typeof washLoadMembers==='function'?washLoadMembers(batch):[batch];
  const numbers=members.map(b=>b.cart_number).filter(n=>Number(n)>0);
  if(!numbers.length)return '';
- return '<div class="wash-cart-number" style="padding:12px 16px;margin-bottom:12px;border-radius:12px;background:#213d75;color:white"><span style="display:block;font-size:14px;font-weight:700">'+(numbers.length>1?'CARRELLI':'CARRELLO')+'</span><strong style="display:block;font-size:36px;line-height:1.2;overflow-wrap:anywhere">'+numbers.map(n=>'N° '+esc(String(n))).join(' · ')+'</strong></div>';
+ return '<div class="wash-cart-number" style="padding:12px 16px;margin-bottom:12px;border-radius:12px;background:#213d75;color:white"><span style="display:block;font-size:14px;font-weight:700">'+(numbers.length>1?'CARRELLI':'CARRELLO')+'</span><strong style="display:block;font-size:36px;line-height:1.2;overflow-wrap:anywhere">'+numbers.map(n=>'N° '+esc(String(n))).join(' · ')+'</strong><div data-wash-running-label'+(batch.state==='running'?'':' hidden')+' style="margin-top:10px;padding:6px 10px;border-radius:6px;background:#fff0aa;color:#213d75;font-size:22px;font-weight:800;letter-spacing:1px">LAVAGGIO</div></div>';
 }
 function washCard(b){let remaining=Math.max(0,Math.ceil((new Date(b.expected_end)-Date.now())/60000)),l=db.lots.find(l=>l.id===b.lot_id);return `<article class="wash-cart ${b.state}" data-wash-batch="${esc(b.id)}" data-wash-state="${esc(b.state)}">${washCartNumberMarkup(b)}<div><b>${esc(b.program_name)} · ${esc(b.machine_name)}</b>${washLotIdentity(b)}</div><strong>${b.quantity}/${b.capacity} prodotti</strong><p data-wash-timer>${washStatus(b)}${b.state==='running'?` · ${remaining} min · fine prevista ${washTime(b.expected_end)}`:''}</p>${['gathering','ready','blocked'].includes(b.state)&&userCan('production_execute')?`<button class="btn" onclick="washStartDialog('${b.id}')">${b.state==='blocked'?'Riavvia ciclo completo':b.quantity<b.capacity?'Avvia macchinata parziale':'Avvia macchinata'}</button>`:''}${b.state==='running'&&userCan('production_execute')?`<button class="btn secondary" onclick="washInterrupt('${b.id}')">Segnala interruzione</button>`:''}</article>`}
 function washLotCartGroups(batches){
@@ -149,6 +149,8 @@ async function washPoll(){
   washSyncChoices();
   for(const card of document.querySelectorAll('[data-wash-batch]')){
    const batch=washState.batches.find(b=>b.id===card.dataset.washBatch),timer=card.querySelector('[data-wash-timer]');
+   const runningLabel=card.querySelector('[data-wash-running-label]');
+   if(runningLabel)runningLabel.hidden=batch?.state!=='running';
    if(!batch||!timer)continue;
    const minutes=Math.max(0,Math.ceil((new Date(batch.expected_end)-Date.now())/60000));
    timer.textContent=washStatus(batch)+(batch.state==='running'?' · '+minutes+' min · fine prevista '+washTime(batch.expected_end):'');
