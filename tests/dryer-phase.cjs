@@ -28,6 +28,7 @@ await pg.exec(sql('wash_product_phases.sql'));await pg.exec(sql('wash_batch_corr
 await pg.exec(sql('dryer_phase.sql'));
 await pg.exec(`update laundry_production set data=jsonb_set(data,'{stations,1,name}','"Reparto Acqua"')`);
 await pg.exec(sql('water_station_start.sql'));
+await pg.exec(fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261210130549_program_machine_assignment.sql'),'utf8'));
 const as=(role,email)=>pg.exec(`select set_config('test.role','${role}',false);select set_config('test.email','${email}',false)`);
 const wash=async(a,p={})=>(await pg.query('select public.laundry_wash_batches($1,$2) x',[a,JSON.stringify(p)])).rows[0].x;
 const dry=async(a,p={})=>(await pg.query('select public.laundry_dry_cycles($1,$2) x',[a,JSON.stringify(p)])).rows[0].x;
