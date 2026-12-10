@@ -42,3 +42,10 @@ Riferimenti di compatibilità consultati:
 - https://developers.openai.com/api/docs/guides/reasoning
 
 Il modello più potente ha costi API superiori e può rispondere più lentamente.
+
+
+L’assistente può individuare un carrello per lotto, cliente, codice capo o numero. Il contesto `machines` restituisce quantità e tipi, fino a 10 codici di esempio, stato, macchina e programma, percorso della vista reparto e occupazione della macchina anche da altri lotti. I limiti sono espliciti (`matches`, `limited`, `itemsLimited`). La guida di un lotto fuori dal cucito carica anche questo contesto prima della risposta.
+
+Le letture non avviano né completano cicli. Una fine prevista trascorsa non viene presentata come conferma fisica; i carrelli pronti restano distinti dai carrelli in lavaggio. L’assistente indica come raggiungere Lavaggio quando la guida è in Piegatura e il capo deve ancora essere lavato. I programmi dedicati mantengono il vincolo alla macchina.
+
+Collaudo ripetibile: `tests/assistant-context-db.cjs` (PGlite) verifica ricerca, occupazione da altri lotti, campioni, limiti, archivi e assenza di scritture; `tests/assistant-live-edge.cjs` verifica il passaggio delle prove al modello e il contesto della guida.

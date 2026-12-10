@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const source=require('node:module').stripTypeScriptTypes(fs.readFileSync('supabase/functions/mycroclean-assistant/index.ts','utf8').replace("import './maintenance-core.js';",'').replace("import './airtable-orders-core.js';",''));
-async function run({denied=false,failData=false,badSource=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,badTool=false,modelFailure=false,incomplete=false}={}){
+async function run({denied=false,failData=false,badSource=false,cartQuestion=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,badTool=false,modelFailure=false,incomplete=false}={}){
  let handler,requests=[],step=0;
  vm.runInNewContext(source,{Response,AbortSignal,Date,JSON,String,Set,Array,Object,Number,Error,console:{warn:()=>{}},Deno:{env:{get:k=>k==='PRODUCT_PHOTO_OPENAI_KEY'?'fake':'https://example.test'},serve:f=>handler=f},fetch:async(url,options)=>{
   const b=JSON.parse(options.body);requests.push({url,body:b});
@@ -9,15 +9,16 @@ async function run({denied=false,failData=false,badSource=false,body={question:'
    if(url.includes('knowledge'))return Response.json({canTrain:false,total:1});
    if(url.includes('quota'))return Response.json({allowed:true,remaining:null});
    if(failData)return Response.json({}, {status:503});
+   if(b.p_scope==='machines')return Response.json({asOf:'2026-12-10T13:00:00Z',scope:'machines',data:{matches:1,carts:[{cart:202,lot:117,quantity:1,state:'ready',items:[{code:'20244720V',type:'VESTAGLIA'}],washPath:['Lavoro','Lavaggio','Rep Acqua','Carrello 202'],machineId:'water-1'}],machines:[{id:'water-1',occupiedBy:[{cart:216,lot:118,state:'running',expectedEndRome:'10/12/2026 14:55'}]}]}});
    return Response.json({asOf:'2026-11-30T10:00:00Z',users:[{name:'Massimi Maurice',garments:84}],data:{tasks:[],openEntrySessions:[{operator:'Massimi Maurice',lot:80}]}});
   }
   if(modelFailure)return Response.json({error:{message:'unavailable'}},{status:403});
   if(incomplete)return Response.json({status:'incomplete',output:[]});
   step++;
   let call;
-  if(step===1)call={name:badTool?'execute_sql':edit?'prepare_edit':'operational_context',arguments:JSON.stringify(badTool?{query:'drop'}:edit?{entity:'product',target:'A',field:'size',value:'XL'}:{scope:'activity',query:'',lot:null,includeArchived:false})};
-  else if(step===2&&!edit)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
-  return Response.json({status:'completed',output:[{type:'reasoning',id:'reason'+step,summary:[],encrypted_content:'test-encrypted'},call?{type:'function_call',call_id:'call'+step,name:call.name,arguments:call.arguments}:{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({answer:failData?'Non posso verificare i dati.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||failData?[]:['source-1','source-2']})}]}]});
+  if(step===1)call={name:badTool?'execute_sql':edit?'prepare_edit':'operational_context',arguments:JSON.stringify(badTool?{query:'drop'}:edit?{entity:'product',target:'A',field:'size',value:'XL'}:{scope:cartQuestion?'machines':'activity',query:cartQuestion?'20244720V':'',lot:cartQuestion?117:null,includeArchived:false})};
+  else if(step===2&&!edit&&!cartQuestion)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
+  return Response.json({status:'completed',output:[{type:'reasoning',id:'reason'+step,summary:[],encrypted_content:'test-encrypted'},call?{type:'function_call',call_id:'call'+step,name:call.name,arguments:call.arguments}:{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({answer:failData?'Non posso verificare i dati.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||failData?[]:cartQuestion?['source-1']:['source-1','source-2']})}]}]});
  }});
  const response=await handler(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify(body)}));return {status:response.status,data:await response.json(),requests};
 }
@@ -38,5 +39,16 @@ async function run({denied=false,failData=false,badSource=false,body={question:'
  r=await run({edit:true,body:{question:'Modifica',guide:{lotId:55}}});assert(!r.data.edit);assert(JSON.stringify(r.requests).includes('GUIDE_READ_ONLY'));
  r=await run({body:{question:'Guidami',guide:{lotId:-1}}});assert.equal(r.status,400);assert.equal(r.requests.length,0);
  r=await run({failData:true,body:{question:'Guidami',guide:{lotId:55}}});assert.equal(r.status,502);assert(!r.requests.some(r=>r.url.includes('openai.com')));
+ // Free chat can retrieve by lot AND barcode; contextual folding guide preloads cart evidence.
+ r=await run({cartQuestion:true,body:{question:'Non vedo il carrello del capo 20244720V nel lotto 117',history:[]}});assert.equal(r.status,200);
+ const cartCall=r.requests.find(r=>r.body.p_scope==='machines');assert.equal(cartCall.body.p_lot,117);assert.equal(cartCall.body.p_query,'20244720V');
+ const conversation=r.requests.filter(r=>r.url.includes('openai.com')).at(-1).body.input;
+ assert(conversation.some(x=>x.type==='function_call_output'&&x.output.includes('Carrello 202')&&x.output.includes('216')),'model receives cart path and occupancy from another lot');
+ assert(!r.requests.some(r=>/wash_batches|dry_cycles|assistant_edit/.test(r.url)),'cart guidance remains read-only');
+ r=await run({body:{question:'Non vedo il carrello da avviare',guide:{lotId:117,department:'Piegatura · Acqua'},history:[]}});assert.equal(r.status,200);
+ const firstModel=r.requests.find(r=>r.url.includes('openai.com')).body.input;
+ assert(firstModel.some(x=>x.content?.includes('cartContext')&&x.content.includes('Carrello 202')));
+ assert(firstModel.some(x=>x.content?.includes('Piegatura · Acqua')),'current department retained');
+ assert(firstModel.some(x=>x.content?.includes('programMachineId')&&x.content.includes('estimateElapsed')));
  console.log('PASS: free questions join live sources, single quota, auth, errors never zero, no arbitrary SQL or writes, source validation and history isolation');
 })().catch(e=>{console.error(e);process.exit(1)});

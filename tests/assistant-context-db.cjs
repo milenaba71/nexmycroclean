@@ -6,6 +6,9 @@ const fs=require('fs'),assert=require('node:assert/strict'),{PGlite}=require(pro
  create table laundry_entry_sessions(email text,lot_id bigint,closed_at timestamptz);
  create table laundry_wash_batches(id uuid,cart_number bigint,lot_id bigint,machine_name text,program_name text,state text,capacity integer,started_at timestamptz,expected_end timestamptz,archived_at timestamptz,created_at timestamptz);
  create table laundry_wash_items(batch_id uuid,code text);
+ alter table laundry_wash_batches add column machine_id text,add column machine_kind text,add column program_id text,add column requires_drying boolean;
+ create table laundry_products(id text,data jsonb);
+ create table laundry_dry_cycles(wash_batch_id uuid,state text,machine_id text,machine_name text,program_name text,expected_end timestamptz);
  create function laundry_private.laundry_authenticated(text,jsonb) returns jsonb language plpgsql as $$begin if current_setting('test.allowed',true) is distinct from 'true' then raise exception 'PERMISSION_DENIED';end if;return '{}';end$$;
  create function laundry_private.require_permission(text) returns void language plpgsql as $$begin if current_setting('test.allowed',true) is distinct from 'true' then raise exception 'PERMISSION_DENIED';end if;end$$;
  create function public.laundry_assistant_quota(boolean) returns jsonb language plpgsql as $$declare who jsonb;begin
@@ -15,6 +18,7 @@ const fs=require('fs'),assert=require('node:assert/strict'),{PGlite}=require(pro
  await db.exec(fs.readFileSync('supabase/migrations/20261130103850_assistant_live_context.sql','utf8'));
  await db.exec(fs.readFileSync('sql/assistant-lot-opening.sql','utf8'));
  await db.exec(fs.readFileSync('sql/assistant-sewing-guide.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261210132735_assistant_cart_locations.sql','utf8'));
  await db.exec(`insert into laundry_members values ('m@example.invalid','Massimi Maurice');insert into laundry_entry_sessions values ('m@example.invalid',80,null)`);
  await db.query('insert into laundry_lots values (80,$1),(90,$2)',[JSON.stringify({client:'Technoprobe',notes:'Urgente',rows:[{code:'A',state:'Entrato'}],events:[{action:'Entrata',actorEmail:'m@example.invalid',time:'30/11/2026, 11:05:00'}]}),JSON.stringify({client:'Archived',archived:true,rows:[]})]);
  await db.query('insert into laundry_production values (true,$1)',[JSON.stringify({operators:[{email:'m@example.invalid',station:'entry'}],tasks:[{id:'t',status:'running',typeId:'entry',lotIds:[80]}],plan:{stale:true,allocations:[{taskId:'t',email:'m@example.invalid'}]}})]);
@@ -42,8 +46,38 @@ const fs=require('fs'),assert=require('node:assert/strict'),{PGlite}=require(pro
  assert.equal((await read('lots','',999,true)).data.matches,0);
  assert.equal((await db.query('select count(*)::int n from laundry_audit')).rows[0].n,4);
 
+ // The selected lot has a waiting cart; machine occupancy must include OTHER lots.
+ await db.query('insert into laundry_lots values (117,$1),(118,$2)',[JSON.stringify({client:'TECHNOPROBE CERNUSCO',rows:[{code:'20244720V',state:'Entrato',washed:false}]}),JSON.stringify({client:'Other',rows:[]})]);
+ await db.exec(`update laundry_production set data=data||'{"machines":[{"id":"water-1","name":"Lavatrice 1","kind":"water","active":true,"capacity":30},{"id":"dec4","name":"DEC 4","kind":"decon","active":false}],"types":[{"id":"water","machineKind":"water","machineId":"water-1"}],"tickets":[{"machineId":"dec4","blocking":true,"status":"open"}]}';
+ insert into laundry_products values('20244720V','{"type":"VESTAGLIA"}');
+ insert into laundry_wash_batches(id,cart_number,lot_id,machine_id,machine_name,machine_kind,program_id,program_name,state,capacity,created_at,expected_end) values
+ ('00000000-0000-0000-0000-000000000202',202,117,'water-1','Lavatrice 1','water','water','23 Lavaggio ad acqua','ready',25,now(),null),
+ ('00000000-0000-0000-0000-000000000216',216,118,'water-1','Lavatrice 1','water','water','23 Lavaggio ad acqua','running',25,now(),now()-interval '1 minute');
+ insert into laundry_wash_items values('00000000-0000-0000-0000-000000000202','20244720V');`);
+ const cart=(await read('machines','',117)).data;
+ assert.equal(cart.matches,1);assert.equal(cart.limited,false);assert.equal(cart.carts[0].cart,202);assert.equal(cart.carts[0].quantity,1);
+ assert.equal(cart.carts[0].programMachineId,'water-1');assert.equal(cart.carts[0].awaitingStart,true);assert.equal(cart.carts[0].visibleInWashQueue,true);
+ assert.deepEqual(cart.carts[0].garmentTypes,[{type:'VESTAGLIA',quantity:1}]);assert.equal(cart.carts[0].items[0].code,'20244720V');
+ assert.deepEqual(cart.carts[0].washPath,['Lavoro','Lavaggio','Rep Acqua','Carrello 202']);
+ const busy=cart.machines.find(m=>m.id==='water-1');assert.equal(busy.occupiedBy[0].cart,216);assert.equal(busy.occupiedBy[0].estimateElapsed,true);assert.equal(busy.occupiedBy[0].state,'running');
+ assert.equal(cart.machines.find(m=>m.id==='dec4').blockingFaults,1);assert.equal(cart.machines.find(m=>m.id==='dec4').active,false);
+ for(const q of ['20244720V','TECHNOPROBE','202','117'])assert.equal((await read('machines',q)).data.carts[0].cart,202);
+ assert.equal((await read('machines','missing')).data.matches,0);
+ await db.exec(`update laundry_wash_batches set requires_drying=true,state='estimated' where cart_number=202;
+ insert into laundry_dry_cycles values('00000000-0000-0000-0000-000000000202','running','dryer-1','Essiccatoio 1','Asciugatura',now()+interval '30 minutes');`);
+ let carts=(await read('machines','',117)).data.carts;assert.equal(carts[0].visibleInWashQueue,false);assert.equal(carts[0].drying.state,'running');assert.equal(carts[0].drying.path[3],'Asciugatura');
+ await db.exec(`update laundry_wash_batches set archived_at=now() where cart_number=202`);
+ assert.equal((await read('machines','',117)).data.matches,0);assert.equal((await read('machines','',117,true)).data.carts[0].archived,true);
+ await db.exec(`insert into laundry_wash_items select '00000000-0000-0000-0000-000000000202'::uuid,'CODE-'||n from generate_series(1,12) n`);
+ carts=(await read('machines','',117,true)).data.carts;assert.equal(carts[0].quantity,13);assert.equal(carts[0].items.length,10);assert.equal(carts[0].itemsLimited,true);
+ await db.exec(`insert into laundry_wash_batches(id,cart_number,lot_id,machine_id,machine_name,machine_kind,program_name,state,capacity,created_at)
+ select ('00000000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,n,118,'dec4','DEC 4','decon','DEC4','ready',50,now() from generate_series(300,324) n`);
+ const bounded=(await read('machines')).data;assert.equal(bounded.matches,26);assert.equal(bounded.carts.length,20);assert.equal(bounded.limited,true);assert(JSON.stringify(bounded).length<36000);
+ assert.equal((await db.query('select state from laundry_wash_batches where cart_number=216')).rows[0].state,'running','reads never tick elapsed cycles');
+ assert.equal((await db.query('select count(*)::int n from laundry_audit')).rows[0].n,4,'no audit writes');
+ for(const role of ['anon','authenticated'])assert.equal((await db.query("select has_function_privilege($1,'laundry_private.assistant_cart_context(text,bigint,boolean)','EXECUTE') ok",[role])).rows[0].ok,false);
  await assert.rejects(read('sql'),/INVALID_CONTEXT_FILTER/);
- await db.exec("select set_config('test.allowed','false',false)");await assert.rejects(read('lots'),/PERMISSION_DENIED/);
+ await db.exec("select set_config('test.allowed','false',false)");await assert.rejects(read('lots'),/PERMISSION_DENIED/);await assert.rejects(read('machines','',117),/PERMISSION_DENIED/);
  assert.equal((await db.query("select has_function_privilege('anon','public.laundry_assistant_context(text,text,bigint,boolean)','EXECUTE') ok")).rows[0].ok,false);
  console.log('PASS live context: assignment vs activity, lots, archival filters, code search, sources, permissions, no writes');await db.close();
 })().catch(e=>{console.error(e);process.exit(1)});
