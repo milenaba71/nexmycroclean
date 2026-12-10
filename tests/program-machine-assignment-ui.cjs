@@ -19,7 +19,7 @@ const t={id:'dec4',name:'Programma DEC 4',mode:'machine',machineKind:'decon',mac
 const machines=[1,2,4].map(n=>({id:'d'+n,name:'DEC '+n,kind:'decon',active:true,capacity:50})).concat({id:'w1',name:'Acqua 1',kind:'water',capacity:30});
 w.prod={types:[copy(t),{...t,id:'generic',name:'Generico',machineId:undefined}],machines:copy(machines),tasks:[]};
 include('production.js',['pOptions','pField','pSelect','pForm','pNumber','pTypeMachineOptions','pEditType']);
-include('wash-batches.js',['washKey','washOptions','washStartPrograms','washStartMachines','washStartDuration','washStartDialog','washStart','washCartProgramMachines']);
+include('wash-batches.js',['washKey','washOptions','washStartPrograms','washStartMachines','washStartDuration','washStartDialog','washStart','washCartProgramMachines','washCartProgramIssue']);
 include('unified-programs.js',['unifiedProgramsView','unifiedDuplicateProgram']);
 include('dryer-phase.js',['dryStartDialog','dryProgramChanged','dryValidateStart']);
 const production=source('production.js');const submit=acorn.parse(production,{ecmaVersion:'latest'}).body.find(n=>n.type==='ExpressionStatement'&&n.expression.type==='CallExpression'&&n.expression.callee.object?.name==='document'&&n.expression.callee.property?.name==='addEventListener'&&n.expression.arguments[0]?.value==='submit').expression.arguments[1];

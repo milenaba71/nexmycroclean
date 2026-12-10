@@ -106,20 +106,20 @@ function washStartMachines(batch,program){
 }
 function washStartDuration(){
  const id=$('#washStartProgram')?.value,t=(washState?.types||[]).find(t=>t.id===id);
- const el=$('#washStartDuration');if(el)el.textContent=t?'Durata del ciclo: '+t.value+' minuti.':'Nessun programma compatibile con durata definita.';
+ const el=$('#washStartDuration');if(el)el.textContent=t?(washCartProgramIssue(t)||'Durata del ciclo: '+t.value+' minuti.'):'Scegli un programma con durata definita.';
  const select=$('#washStartMachine');if(!select)return;
  const batch=washState.batches.find(b=>b.id===select.dataset.batchId),machines=washStartMachines(batch,t),value=select.value;
  select.innerHTML=machines.length?machines.map(m=>`<option value="${esc(m.id)}" ${m.id===value?'selected':''}>${esc(m.name)} · ${MachineCapacity.forBatches(m,washLoadMembers(batch))} capi per questo carico</option>`).join(''):'<option value="">Nessuna macchina disponibile per questo programma</option>';
  select.dispatchEvent(new Event('change',{bubbles:true}));
- const button=$('#washStartButton');if(button)button.disabled=washBusy||!machines.length||!t;
+ const button=$('#washStartButton');if(button)button.disabled=washBusy||!machines.length||!t||!washStartPrograms(batch).some(p=>p.id===t.id);
 }
 function washStartDialog(id){
  const b=washState?.batches.find(b=>b.id===id);if(!b)return;
- const programs=washStartPrograms(b),machines=washState.machines.filter(m=>m.kind===b.machine_kind&&m.active!==false&&MachineCapacity.forBatches(m,washLoadMembers(b))>=washLoadQuantity(b)&&!washMachineBusy(m.id,id)&&!(washState.tickets||[]).some(t=>t.machineId===m.id&&t.blocking&&t.status!=='closed'));
+ const programs=washPrograms().filter(t=>t.machineKind===b.machine_kind),machines=washState.machines.filter(m=>m.kind===b.machine_kind&&m.active!==false&&MachineCapacity.forBatches(m,washLoadMembers(b))>=washLoadQuantity(b)&&!washMachineBusy(m.id,id)&&!(washState.tickets||[]).some(t=>t.machineId===m.id&&t.blocking&&t.status!=='closed'));
  const waterView=window.floor?.active&&floor.screen==='water';
  show(`<h2>${b.state==='blocked'?'Riavvia':'Avvia'} macchina</h2>${washCartNumberMarkup(b)}${waterView?WaterStart.summary(b):`<p>${washLoadQuantity(b)} prodotti${b.load_group_id?' · Tutti i lotti del carico unificato':''}</p>`}
  <label style="display:grid;gap:8px">Macchina<select id="washStartMachine" data-batch-id="${esc(id)}">${machines.length?'':'<option value="">Nessuna macchina disponibile</option>'}${machines.map(m=>`<option value="${esc(m.id)}" ${m.id===b.machine_id?'selected':''}>${esc(m.name)} · ${MachineCapacity.forBatches(m,washLoadMembers(b))} capi per questo carico</option>`).join('')}</select></label>
- <label style="display:grid;gap:8px;margin-top:16px">Programma di lavaggio<select id="washStartProgram" onchange="washStartDuration()">${programs.length?'':'<option value="">Nessun programma disponibile</option>'}${programs.map(t=>`<option value="${esc(t.id)}" ${t.id===b.program_id?'selected':''}>${esc(t.name)} · ${esc(String(t.value))} min</option>`).join('')}</select></label>
+ <label style="display:grid;gap:8px;margin-top:16px">Programma di lavaggio<select id="washStartProgram" data-native-select onchange="washStartDuration()">${programs.length?'':'<option value="">Nessun programma disponibile</option>'}${programs.map(t=>`<option value="${esc(t.id)}" ${t.id===b.program_id?'selected':''} ${washCartProgramIssue(t)?'disabled':''}>${esc(t.name)} · ${Number(t.value)>0?esc(String(t.value))+' min':'Durata da definire'}${washCartProgramIssue(t)?' · '+esc(washCartProgramIssue(t)):''}</option>`).join('')}</select></label>
  <p id="washStartDuration"></p><p>Sono disponibili i programmi compatibili con il tipo di macchina e le tue abilitazioni. Premi Avvia quando la macchina parte realmente. ${b.state==='blocked'?'Il ciclo ripartirà con l’intera durata del programma scelto.':''}</p>
  <div class="tools"><button id="washStartButton" class="btn" ${machines.length&&programs.length?'':'disabled'} onclick="washStart('${id}')">Avvia macchina</button><button class="btn secondary" onclick="$('#modal').close()">Annulla</button></div>`);
  washStartDuration();
@@ -336,27 +336,47 @@ washCard=function(b){
  return washCanChangeProgram(b)?html.replace('</article>',`<button class="btn secondary" onclick="washChangeProgramDialog('${b.id}')">Cambia programma</button></article>`):html;
 };
 function washCartPrograms(){
- return washPrograms().filter(t=>Number(t.value)>0&&
-  (t.machineKind!=='water'||washState.admin===true||(washState.myStations||[]).includes(t.station))&&
-  washState.links.some(l=>l.program_id===t.id&&ensureProcessing().some(p=>p.id===l.processing_id&&p.active&&p.wash)));
+ return washPrograms();
+}
+function washCartProgramIssue(t){
+ if(!t)return 'Programma non disponibile';
+ if(!(Number(t.value)>0))return 'Imposta la durata in Programmi e macchine';
+ if(t.machineKind==='water'&&washState.admin!==true&&!(washState.myStations||[]).includes(t.station))return 'Abilitazione alla postazione richiesta';
+ if(!(washState.links||[]).some(l=>l.program_id===t.id&&ensureProcessing().some(p=>p.id===l.processing_id&&p.active&&p.wash)))return 'Collegamento alla lavorazione da configurare';
+ return '';
+}
+function washChangeProgramOptions(initial=false){
+ const select=$('#washChangeProgram');if(!select)return;
+ const kind=$('#washChangeKind')?.value||'',previous=initial?washProgramEdit?.expectedProgramId:select.value;
+ const kinds={water:'Lavaggio ad acqua',decon:'Decontaminazione',dry:'Lavaggio a secco'},programs=washCartPrograms();
+ select.innerHTML='<option value="">Scegli il programma…</option>'+Object.entries(kinds).filter(([id])=>!kind||kind===id).map(([id,label])=>{
+  const list=programs.filter(t=>t.machineKind===id);
+  return list.length?`<optgroup label="${esc(label)}">${list.map(t=>{const issue=washCartProgramIssue(t);return `<option value="${esc(t.id)}" ${issue?'disabled':''}>${esc(t.name)} · ${Number(t.value)>0?esc(String(t.value))+' min':'Durata da definire'}${issue?' · '+esc(issue):''}</option>`}).join('')}</optgroup>`:'';
+ }).join('');
+ select.value=programs.some(t=>t.id===previous&&(!kind||t.machineKind===kind)&&!washCartProgramIssue(t))?previous:'';
+ const count=programs.filter(t=>!kind||t.machineKind===kind).length;
+ if($('#washChangeProgramCount'))$('#washChangeProgramCount').textContent=count+' programmi attivi'+(kind?' · '+kinds[kind]:' · Tutti i tipi')+'. Le voci non selezionabili indicano cosa manca.';
+ washChangeProgramMachines(initial);
 }
 function washCartProgramMachines(programId){
  const t=washCartPrograms().find(t=>t.id===programId);
- return t?(washState.machines||[]).filter(m=>m.active!==false&&m.kind===t.machineKind&&(!t.machineId||m.id===t.machineId)):[];
+ return t&&!washCartProgramIssue(t)?(washState.machines||[]).filter(m=>m.active!==false&&m.kind===t.machineKind&&(!t.machineId||m.id===t.machineId)):[];
 }
 function washChangeProgramDialog(id){
  const b=washState?.batches.find(x=>x.id===id);
  if(!washCanChangeProgram(b))return notify('Puoi cambiare il programma solo su un carrello ancora da avviare e con le abilitazioni richieste.');
  if(washBusy||lotBusy())return notify('Attendi le scansioni in corso.');
- const programs=washCartPrograms(),kinds={water:'Lavaggio ad acqua',decon:'Decontaminazione',dry:'Lavaggio a secco'};
+ const kinds={water:'Lavaggio ad acqua',decon:'Decontaminazione',dry:'Lavaggio a secco'},kind=washCartPrograms().find(t=>t.id===b.program_id)?.machineKind||b.machine_kind;
  washProgramEdit={batchId:id,lotId:b.lot_id,expectedProgramId:b.program_id,expectedMachineId:b.machine_id,expectedQuantity:Number(b.quantity),expectedEvents:(b.events||[]).length};
  show(`<h2>Cambia programma e macchina</h2>${washCartNumberMarkup(b)}
  <p>${esc(b.machine_name)} · ${b.quantity} capi</p><p>Programma attuale: <strong>${esc(b.program_name)}</strong></p>
- <label style="display:grid;gap:8px">Nuovo programma<select id="washChangeProgram" data-native-select aria-label="Nuovo programma di lavaggio" onchange="washChangeProgramMachines()"><option value="">Scegli il programma…</option>${Object.entries(kinds).map(([kind,label])=>{const list=programs.filter(t=>t.machineKind===kind);return list.length?`<optgroup label="${esc(label)}">${list.map(t=>`<option value="${esc(t.id)}" ${t.id===b.program_id?'selected':''}>${esc(t.name)} · ${esc(String(t.value))} min</option>`).join('')}</optgroup>`:''}).join('')}</select></label>
+ <label style="display:grid;gap:8px">Tipo di lavaggio<select id="washChangeKind" data-native-select aria-label="Tipo di lavaggio" onchange="washChangeProgramOptions()">${Object.entries(kinds).map(([id,label])=>`<option value="${id}" ${id===kind?'selected':''}>${esc(label)}</option>`).join('')}<option value="">Tutti i tipi · cambia percorso</option></select></label>
+ <label style="display:grid;gap:8px;margin-top:12px">Nuovo programma<select id="washChangeProgram" data-native-select aria-label="Nuovo programma di lavaggio" onchange="washChangeProgramMachines()"></select></label>
+ <p id="washChangeProgramCount" class="muted"></p>
  <label style="display:grid;gap:8px;margin-top:12px">Macchina di destinazione<select id="washChangeMachine" data-native-select aria-label="Macchina di destinazione" onchange="washChangeProgramPreview()"></select></label>
  <p id="washChangeProgramPreview"></p><p>La modifica si applica a tutti i capi di questo carrello. Il numero del carrello resta invariato. Il lavaggio partirà solo quando premi Avvia macchina.</p>
  <p id="washChangeProgramStatus" role="status"></p><div class="tools"><button class="btn" id="washChangeProgramSave" onclick="washSaveCartProgram()">Salva programma</button><button class="btn secondary" id="washChangeProgramCancel" onclick="washProgramEdit=null;$('#modal').close()">Annulla</button></div>`);
- washChangeProgramMachines(true);
+ washChangeProgramOptions(true);
 }
 function washChangeProgramMachines(initial=false){
  const select=$('#washChangeMachine');if(!select)return;
@@ -380,8 +400,8 @@ async function washSaveCartProgram(){
  const machine=washCartProgramMachines(programId).find(m=>m.id===machineId);
  if(!machine||MachineCapacity.forBatches(machine,[b])<Number(b.quantity)||(programId===edit.expectedProgramId&&machineId===edit.expectedMachineId))return notify('Scegli un programma e una macchina compatibili con i capi del carrello.');
  washBusy=true;
- const button=$('#washChangeProgramSave'),cancel=$('#washChangeProgramCancel'),status=$('#washChangeProgramStatus'),program=$('#washChangeProgram'),destination=$('#washChangeMachine');
- if(button)button.disabled=true;if(cancel)cancel.disabled=true;if(program)program.disabled=true;if(destination)destination.disabled=true;if(status)status.textContent='Salvataggio in corso…';
+ const button=$('#washChangeProgramSave'),cancel=$('#washChangeProgramCancel'),status=$('#washChangeProgramStatus'),program=$('#washChangeProgram'),destination=$('#washChangeMachine'),kind=$('#washChangeKind');
+ if(kind)kind.disabled=true;if(button)button.disabled=true;if(cancel)cancel.disabled=true;if(program)program.disabled=true;if(destination)destination.disabled=true;if(status)status.textContent='Salvataggio in corso…';
  try{
   await cloudFlush();await washRpc('change_program',{...edit,programId,machineId});
   if(current?.id===edit.lotId&&washChoice===washKey(edit.expectedProgramId,edit.expectedMachineId))washChoice=washKey(programId,machineId);
@@ -397,5 +417,5 @@ async function washSaveCartProgram(){
  }catch(e){
   const message=String(e.message||e).includes('CART_PROGRAM_ALREADY_STARTED')?'Il carrello è già stato avviato o archiviato. Programma non modificato.':String(e.message||e).includes('CARTS_CHANGED_REFRESH')?'Il carrello è cambiato durante la modifica. Chiudi, aggiorna e riprova.':washMessage(e);
   if(status)status.textContent=message;if(button)button.disabled=false;notify(message);
- }finally{washBusy=false;if(cancel)cancel.disabled=false;if(program)program.disabled=false;if(destination)destination.disabled=false}
+ }finally{washBusy=false;if(kind)kind.disabled=false;if(cancel)cancel.disabled=false;if(program)program.disabled=false;if(destination)destination.disabled=false}
 }
