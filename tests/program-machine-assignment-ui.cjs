@@ -14,12 +14,12 @@ Object.assign(w,{$:s=>w.document.querySelector(s),esc:x=>String(x??''),clone:cop
  heading:()=>'',pBtn:()=>'',unifiedCanRemoveProgram:()=>false,unifiedShowInactive:false,
  dryAllowedPrograms:()=>w.dryState.types,dryMachineBusy:()=>false,
 });
-w.$('#modal').close=()=>{};
+w.$('#modal').close=()=>{};w.eval(source('machine-load-exception.js'));
 const t={id:'dec4',name:'Programma DEC 4',mode:'machine',machineKind:'decon',machineId:'d4',station:'entry',value:45,setup:0,active:true};
 const machines=[1,2,4].map(n=>({id:'d'+n,name:'DEC '+n,kind:'decon',active:true,capacity:50})).concat({id:'w1',name:'Acqua 1',kind:'water',capacity:30});
 w.prod={types:[copy(t),{...t,id:'generic',name:'Generico',machineId:undefined}],machines:copy(machines),tasks:[]};
 include('production.js',['pOptions','pField','pSelect','pForm','pNumber','pTypeMachineOptions','pEditType']);
-include('wash-batches.js',['washKey','washOptions','washStartPrograms','washStartMachines','washStartDuration','washStartDialog','washStart','washCartProgramMachines','washCartProgramIssue']);
+include('wash-batches.js',['washKey','washOptions','washStartPrograms','washStartMachines','washStartDuration','washStartCapacity','washStartDialog','washStart','washCartProgramMachines','washCartProgramIssue']);
 include('unified-programs.js',['unifiedProgramsView','unifiedDuplicateProgram']);
 include('dryer-phase.js',['dryStartDialog','dryProgramChanged','dryValidateStart']);
 const production=source('production.js');const submit=acorn.parse(production,{ecmaVersion:'latest'}).body.find(n=>n.type==='ExpressionStatement'&&n.expression.type==='CallExpression'&&n.expression.callee.object?.name==='document'&&n.expression.callee.property?.name==='addEventListener'&&n.expression.arguments[0]?.value==='submit').expression.arguments[1];
@@ -40,7 +40,7 @@ const change=(selector,value)=>{const s=w.$(selector);s.value=value;s.dispatchEv
  change('#washStartProgram','generic');assert.equal(values('#washStartMachine').length,3);
  change('#washStartProgram','dec4');await w.washStart('cart','d1');assert.equal(w.calls.length,0);await w.washStart('cart','d4');assert.equal(w.calls.length,1);assert.equal(w.calls[0].payload.machineId,'d4');
  w.busyMachines=['d4'];w.washStartDialog('cart');assert.equal(w.$('#washStartButton').disabled,true);assert.deepEqual(values('#washStartMachine'),['']);w.busyMachines=[];
- w.washState.machines.find(m=>m.id==='d4').capacity=30;w.washStartDialog('cart');assert.equal(w.$('#washStartButton').disabled,true);
+ w.washState.machines.find(m=>m.id==='d4').capacity=30;w.washStartDialog('cart');assert.equal(w.$('#washStartButton').disabled,false);assert.equal(w.$('#washStartButton').textContent,'Avvia oltre capacità');assert.equal(w.$('#washStartException').hidden,false);const callsBeforeReason=w.calls.length;await w.washStart('cart','d4');assert.equal(w.calls.length,callsBeforeReason);
  w.washState.machines.find(m=>m.id==='d4').capacity=50;w.washState.machines.find(m=>m.id==='d4').active=false;assert.equal(w.washOptions().filter(o=>o.t.id==='dec4').length,0);
  w.dryState={types:[{id:'dry4',name:'Asciuga 4',value:45,machineId:'e4'},{id:'all',name:'Generico',value:30}],machines:[{id:'e1',name:'Essiccatoio 1',capacity:50},{id:'e4',name:'Essiccatoio 4',capacity:50}],carts:[{batchId:'cart',quantity:20}]};
  w.dryStartDialog('cart');change('#dryProgram','dry4');assert.equal(w.$('#dryMachine').value,'e4');assert.equal(w.$('#dryMachine option[value=e1]').disabled,true);assert(w.dryValidateStart());change('#dryMachine','e1');assert(!w.dryValidateStart());change('#dryProgram','all');assert.equal(w.$('#dryMachine option[value=e1]').disabled,false);assert(w.dryValidateStart());
