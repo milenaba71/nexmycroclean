@@ -1,0 +1,18 @@
+const fs=require('fs'),assert=require('node:assert/strict'),{PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
+(async()=>{const pg=new PGlite();await pg.exec(`create role anon;create role authenticated;create schema laundry_private;create schema auth;
+create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
+create table auth.users(id uuid,email text);insert into auth.users values(auth.uid(),'admin@test.invalid');
+create table laundry_members(email text,role text,active boolean);insert into laundry_members values('admin@test.invalid','admin',true);
+create table laundry_lots(id bigint,data jsonb);create table laundry_audit(actor_id text,actor_email text,action text,details jsonb);
+create table laundry_wash_batches(id uuid,requires_drying boolean);create table laundry_wash_items(batch_id uuid,lot_id bigint,code text);
+insert into laundry_lots values(1,'{"rows":[{"code":"A","state":"Uscito","completed":true,"foldedAt":"2026-12-10"}],"events":[{"code":"A","source":"fold_auto_exit","action":"Uscita"}]}');`);
+const original=fs.readFileSync('supabase/migrations/20261209122218_folding_auto_exit.sql','utf8');await pg.exec(original.slice(original.indexOf('create or replace function laundry_private.normalize_fold_dispatch'),original.indexOf('create or replace function laundry_private.complete_fold_dispatch')));
+await pg.exec(fs.readFileSync('supabase/migrations/20261211111300_audited_admin_return_entered.sql','utf8'));
+const restore=`update laundry_lots set data=jsonb_set(data,'{rows}','[{"code":"A","state":"Entrato","completed":false}]') where id=1`;
+await assert.rejects(()=>pg.exec(restore),/REVISION_CONFLICT/);
+const authorize=`insert into laundry_audit select auth.uid()::text,'admin@test.invalid','admin_lot_return_entered',jsonb_build_object('transaction_id',txid_current()::text,'lotId',1,'previousLot',data,'restoredRows','[{"code":"A","state":"Entrato","completed":false}]'::jsonb) from laundry_lots where id=1`;
+await pg.exec(authorize);await assert.rejects(()=>pg.exec(restore),/REVISION_CONFLICT/,'old transaction cannot authorize later edits');
+await pg.exec("update laundry_members set role='operator'");await assert.rejects(()=>pg.exec('begin;'+authorize+';'+restore+';commit;'),/REVISION_CONFLICT/);await pg.exec('rollback');await pg.exec("update laundry_members set role='admin'");
+await assert.rejects(()=>pg.exec('begin;'+authorize+`;update laundry_audit set details=jsonb_set(details,'{restoredRows}','[]');`+restore+';commit;'),/REVISION_CONFLICT/);await pg.exec('rollback');
+await pg.exec('begin;'+authorize+';'+restore+';commit;');const row=(await pg.query('select data from laundry_lots where id=1')).rows[0].data;assert.equal(row.rows[0].state,'Entrato');assert.equal(row.events[0].source,'fold_auto_exit');assert.equal(row.events.length,1);
+console.log('PASS stale-tab rejection, transaction isolation, admin-only exact snapshot authorization and retained exit history');await pg.close();})().catch(e=>{console.error(e);process.exit(1)});
