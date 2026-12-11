@@ -18,5 +18,10 @@ input.value='999999';input.dispatchEvent(new dom.window.Event('input',{bubbles:t
 // No impossible empty required selector; distinct messages for workflow holds and sample limit.
 data.sample_candidates=[];await ctx.LotQuality.open(69);await tick();assert.equal(doc.querySelector('#qualityForm'),null);assert.match(doc.body.textContent,/responsabile qualità/);
 data.eligible=[];await ctx.LotQuality.open(69);await tick();assert.equal(doc.querySelector('#qualityForm'),null);assert.match(doc.body.textContent,/Completa le lavorazioni/);
-data.eligible=['internal-573'];data.sample_candidates=['internal-573'];ctx.userCan=()=>false;await ctx.LotQuality.open(69);await tick();assert.equal(doc.querySelector('#qualityForm'),null);
+// A repaired failed sample can be selected explicitly without creating a result.
+data.eligible=['internal-573'];data.sample_candidates=['internal-573'];data.samples=[{code:'internal-573',outcome:'fail'}];data.retired_samples=[{code:'old',outcome:'fail'}];ctx.db.garments[0].barcode='__untagged__:old';ctx.saved=undefined;
+await ctx.LotQuality.open(69);await tick();assert.match(doc.body.textContent,/Ricontrolla capo sistemato/);assert.match(doc.body.textContent,/Campioni dismessi/);assert(!doc.body.textContent.includes('__untagged__:'));
+doc.querySelector('[data-quality-recheck]').click();assert.equal(doc.querySelector('[name=sample_code]').value,'internal-573');assert.equal(ctx.saved,undefined);assert.equal(doc.querySelector('[name=outcome]').value,'','operator must enter a real new outcome');
+data.sample_candidates=[];await ctx.LotQuality.open(69);await tick();assert.equal(doc.querySelector('[data-quality-recheck]'),null);assert.match(doc.body.textContent,/Completa le lavorazioni e gli interventi del capo/);
+data.eligible=['internal-573'];data.sample_candidates=['internal-573'];ctx.userCan=()=>false;await ctx.LotQuality.open(69);await tick();assert.equal(doc.querySelector('#qualityForm'),null);assert.equal(doc.querySelector('[data-quality-recheck]'),null);
 dom.window.close();console.log('PASS selector: exact scanned barcode maps to internal ID, real checklist required, recheck barcode accepted, unknown rejected, no empty form, unauthorized users read only');})().catch(e=>{console.error(e);process.exit(1)});

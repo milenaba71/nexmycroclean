@@ -16,6 +16,7 @@ rows.slice(0,9).forEach(r=>r.state='Uscito');rows.slice(9).forEach(r=>r.processi
 q=await call('read');assert.equal(q.eligible.length,3);assert.equal(q.released.length,0);
 await assert.rejects(()=>record('115446573'),/QUALITY_SAMPLE_LIMIT/); // reported regression
 await pg.exec(fs.readFileSync('supabase/migrations/20261130084706_quality_sample_after_exit.sql','utf8'));
+await pg.exec(fs.readFileSync('supabase/migrations/20261211085727_quality_recheck_retired_samples.sql','utf8'));
 q=await call('read');assert.equal(q.additional_sample_allowed,true);assert.equal(q.sample_target,2);assert.deepEqual(q.sample_candidates,['115446573','115446574','115446575']);assert.equal(q.checks.length,1);assert.equal(q.released.length,0,'opening selector is not a quality approval');
 await assert.rejects(()=>setRows(rows.map(r=>r.code==='115446573'?{...r,state:'Uscito'}:r)),/QUALITY_RELEASE_REQUIRED/);
 await assert.rejects(()=>record('missing'),/QUALITY_SAMPLE_NOT_READY/);await assert.rejects(()=>record('old-0'),/QUALITY_SAMPLE_NOT_READY/);
