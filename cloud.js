@@ -2,7 +2,7 @@ function userCan(cap){if(!cloudUser)return false;if(cap==='assistant_train')retu
 let cloudRevision=0,cloudUser=null,cloudBase=null,cloudBusy=false,cloudStopped=false,cloudQueue=[],cloudLocalBackup=null;
 const cloudEntities=['garments','clientRecords','processing','lots'];
 const clone=x=>JSON.parse(JSON.stringify(x));
-async function cloudRequest(action,payload){const {data,error}=await appSupabase.rpc('laundry_app',{p_action:action||'snapshot',p_payload:payload||{}});if(error){let msg=String(error.message||''),e=new Error(msg.includes('REVISION_CONFLICT')?'Un’altra postazione ha aggiornato i dati. Ricarica per continuare.':/ACCESS_DENIED|FORBIDDEN/.test(msg)?'Il tuo utente non è abilitato a questa operazione.':/UNAUTHORIZED|SESSION_REVOKED/.test(msg)?'Sessione scaduta. Accedi nuovamente.':msg.includes('CANNOT_DISABLE_SELF')?'Non puoi disattivare il tuo account amministratore.':msg.includes('INVALID_USER')?'Controlla nome, email e ruolo.':msg.includes('DUPLICATE_SCAN')?'Barcode già presente nel lotto: duplicato non registrato.':msg.includes('PRODUCT_ALREADY_IN_OPEN_LOT')?'Il prodotto è già presente in un altro lotto aperto.':msg.includes('PROCESSING_REQUIRED')?'Seleziona una lavorazione attiva.':msg.includes('INVALID_PRODUCT_TYPE')?'Seleziona un tipo prodotto attivo.':msg.includes('WORK_NOT_COMPLETED')?'Completa la lavorazione prima di registrare l’uscita.':msg.includes('OPEN_INTERVENTIONS')?'Completa riparazioni, etichette, verifiche e rilavaggi prima dell’uscita.':msg.includes('LOT_PRODUCT_CLIENT_MISMATCH')?'Il prodotto appartiene a un altro cliente.':'Operazione non completata. '+msg);e.status=msg.includes('REVISION_CONFLICT')?409:403;throw e}return data}
+async function cloudRequest(action,payload){const {data,error}=await appSupabase.rpc('laundry_app',{p_action:action||'snapshot',p_payload:payload||{}});if(error){let msg=String(error.message||''),e=new Error(msg.includes('REVISION_CONFLICT')?'Un’altra postazione ha aggiornato i dati. Ricarica per continuare.':/ACCESS_DENIED|FORBIDDEN/.test(msg)?'Il tuo utente non è abilitato a questa operazione.':/UNAUTHORIZED|SESSION_REVOKED/.test(msg)?'Sessione scaduta. Accedi nuovamente.':msg.includes('CANNOT_DISABLE_SELF')?'Non puoi disattivare il tuo account amministratore.':msg.includes('INVALID_USER')?'Controlla nome, email e ruolo.':msg.includes('DUPLICATE_SCAN')?'Barcode già presente nel lotto: duplicato non registrato.':msg.includes('PRODUCT_ALREADY_IN_OPEN_LOT')?'Il prodotto è già presente in un altro lotto aperto.':msg.includes('PROCESSING_REQUIRED')?'Seleziona una lavorazione attiva.':msg.includes('INVALID_PRODUCT_TYPE')?'Seleziona un tipo prodotto attivo.':msg.includes('WORK_NOT_COMPLETED')?'Completa la lavorazione prima di registrare l’uscita.':msg.includes('OPEN_INTERVENTIONS')?'Completa riparazioni, etichette, verifiche e rilavaggi prima dell’uscita.':msg.includes('LOT_PRODUCT_CLIENT_MISMATCH')?'Il prodotto appartiene a un altro cliente.':'Operazione non completata. '+msg);e.code=error.code||'';e.status=msg.includes('REVISION_CONFLICT')?409:(!error.code||/fetch|network|timeout|temporar/i.test(msg)?503:403);throw e}return data}
 
 function cloudStatus(text,error=false){let s=$('#cloudState');if(s){s.textContent=text;s.style.color=error?'#b52255':'#345b9d'}}
 function cloudAccept(result,redraw=true){let id=current?.id;db=result.db;cloudUser=result.user;cloudRevision=result.revision;cloudBase=clone(db);current=id?db.lots.find(l=>l.id===id)||null:null;if(redraw){render();cloudDecorate()}}
@@ -10,22 +10,34 @@ function cloudDecorate(){let s=$('#cloudState');if(!s){s=document.createElement(
  if(cloudUser.role==='viewer')document.querySelectorAll('button').forEach(b=>{if(/Nuovo|Nuova|Importa|Modifica|Ripristina|Registra|Simula|Avvia|Conferma lavorazione|Assegna/.test(b.textContent))b.disabled=true});}
 function cloudRole(r){return {admin:'Amministratore',operator:'Operatore',viewer:'Sola lettura'}[r]||r}
 function cloudDelta(snapshot){let changes={};for(let k of cloudEntities){let old=new Map((cloudBase[k]||[]).map(x=>[String(x.id),JSON.stringify(x)]));let rows=(snapshot[k]||[]).filter(x=>old.get(String(x.id))!==JSON.stringify(x));if(rows.length)changes[k]=rows}return changes}
-function save(){if(!cloudBase||cloudStopped)return;cloudQueue.push(clone(db));cloudStatus('Salvataggio in corso…');void cloudDrain()}
+function save(){if(!cloudBase)return;cloudQueue.push(clone(db));cloudPersistPending();cloudStatus(cloudStopped?'Modifiche conservate · salvataggio da riprendere':'Salvataggio in corso…',cloudStopped);if(!cloudStopped)void cloudDrain()}
 // Rebase only independent edits. Conflicting values are never overwritten.
-function cloudMergeValue(base,local,remote){
+function cloudMergeValue(base,local,remote,path=[]){
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  if(same(local,base))return remote;
  if(same(remote,base)||same(local,remote))return local;
+ if(base===undefined&&['events','history','barcodeAliases'].includes(path.at(-1))&&Array.isArray(local)&&Array.isArray(remote))base=[];
+ if(Array.isArray(base)&&Array.isArray(local)&&Array.isArray(remote)){
+  const field=path.at(-1),key=field==='rows'?'code':field==='repairWork'?'id':null;
+  if(key&&[base,local,remote].every(a=>a.every(x=>x&&x[key]!=null)&&new Set(a.map(x=>String(x[key]))).size===a.length)){
+   const maps=[base,local,remote].map(a=>new Map(a.map(x=>[String(x[key]),x]))),out=[];
+   for(const id of new Set([...maps[2].keys(),...maps[1].keys(),...maps[0].keys()])){const value=cloudMergeValue(maps[0].get(id),maps[1].get(id),maps[2].get(id),[...path,id]);if(value!==undefined)out.push(value)}
+   return out;
+  }
+  if(['events','history','barcodeAliases'].includes(field)&&base.every(x=>local.some(y=>same(x,y))&&remote.some(y=>same(x,y))))return [...new Map([...remote,...local].map(x=>[JSON.stringify(x),x])).values()];
+ }
  const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
  if(object(base)&&object(local)&&object(remote)){
   const out={};
   for(const key of new Set([...Object.keys(base),...Object.keys(local),...Object.keys(remote)])){
-   const value=cloudMergeValue(base[key],local[key],remote[key]);
+   const value=cloudMergeValue(base[key],local[key],remote[key],[...path,key]);
    if(value!==undefined)out[key]=value;
   }
   return out;
  }
- throw Error('Lo stesso dato è stato modificato nel frattempo. Conserva le modifiche e ricarica per verificarlo.');
+ const conflict={path,base,local,remote},signature=JSON.stringify(conflict),choice=cloudMergeValue.choices?.get(signature);
+ if(choice)return choice==='local'?local:remote;
+ const error=Error('Lo stesso dato è stato modificato da un’altra postazione. Scegli quale valore conservare.');error.conflict=conflict;throw error;
 }
 function cloudRebaseSnapshot(base,local,remote){
  const result=clone(remote);
@@ -35,7 +47,7 @@ function cloudRebaseSnapshot(base,local,remote){
   for(const row of local[key]||[]){
    const id=String(row.id);
    if(JSON.stringify(row)===JSON.stringify(before.get(id)))continue;
-   latest.set(id,cloudMergeValue(before.get(id),row,latest.get(id)));
+   const value=cloudMergeValue(before.get(id),row,latest.get(id),[key,id]);if(value===undefined)latest.delete(id);else latest.set(id,value);
   }
   result[key]=[...latest.values()];
  }
@@ -47,23 +59,18 @@ function cloudMergeSavedLots(submitted,local,savedLots){
  for(const remote of savedLots){
   const base=before.get(String(remote.id)),index=result.lots.findIndex(l=>String(l.id)===String(remote.id));
   if(!base||index<0)continue;
-  const working=result.lots[index],plain=l=>{const {rows,events,...rest}=l;return rest};
-  const merged=cloudMergeValue(plain(base),plain(working),plain(remote));
-  const oldRows=new Map(base.rows.map(r=>[r.code,r])),serverRows=new Map(remote.rows.map(r=>[r.code,r]));
-  merged.rows=working.rows.map(r=>cloudMergeValue(oldRows.get(r.code),r,serverRows.get(r.code)));
-  for(const r of remote.rows)if(!merged.rows.some(x=>x.code===r.code))merged.rows.push(r);
-  const seen=new Set();merged.events=[];
-  for(const e of [...(remote.events||[]),...(working.events||[])]){const key=JSON.stringify(e);if(!seen.has(key)){seen.add(key);merged.events.push(e)}}
+  const merged=cloudMergeValue(base,result.lots[index],remote,['lots',String(remote.id)]);
   result.lots[index]=merged;
  }
  return result;
 }
 async function cloudSaveSnapshot(snapshot){
+ const session=cloudUser?.email;const checkSession=()=>{if(cloudUser?.email!==session)throw Object.assign(Error('Sessione cambiata: modifiche conservate per il precedente utente.'),{sessionChanged:true})};
  for(let attempt=0;;attempt++){
   const changes=cloudDelta(snapshot);
   if(!Object.keys(changes).length)return snapshot;
   try{
-   const result=await cloudRequest('save',{revision:cloudRevision,changes});
+   const result=await cloudRequest('save',{revision:cloudRevision,changes});checkSession();
    cloudRevision=result.revision;
    if(result.savedLots?.length){
     const saved=cloudMergeSavedLots(snapshot,snapshot,result.savedLots);
@@ -75,8 +82,8 @@ async function cloudSaveSnapshot(snapshot){
    }
    return snapshot;
   }catch(e){
-   if(e.status!==409||attempt>=3)throw e;
-   const remote=await cloudRequest();
+   if(e.status!==409||attempt>=8)throw e;
+   const remote=await cloudReadForRebase(snapshot);checkSession();
    const next=cloudRebaseSnapshot(cloudBase,snapshot,remote.db);
    const working=cloudRebaseSnapshot(cloudBase,db,remote.db);
    const queued=cloudQueue.map(x=>cloudRebaseSnapshot(cloudBase,x,remote.db));
@@ -84,11 +91,76 @@ async function cloudSaveSnapshot(snapshot){
    snapshot=next;db=working;cloudQueue=queued;
    cloudBase=clone(remote.db);cloudRevision=remote.revision;cloudUser=remote.user;
    current=lotId?db.lots.find(l=>l.id===lotId)||null:null;
+   cloudPersistPending();
   }
  }
 }
-async function cloudDrain(){if(cloudBusy||cloudStopped)return;cloudBusy=true;try{while(cloudQueue.length){let snapshot=cloudQueue.shift();cloudBase=await cloudSaveSnapshot(snapshot)}cloudStatus('✓ Salvato su Supabase')}catch(e){cloudStopped=true;cloudStatus('Modifiche non salvate',true);show(`<h2>Salvataggio non completato</h2><p>${esc(e.message)}</p><p>Conserva una copia delle modifiche prima di aggiornare i dati.</p><div class="tools"><button class="btn secondary" onclick="download(JSON.stringify(db,null,2),'mycroclean-recupero.json','application/json')">Scarica copia di recupero</button><button class="btn" onclick="location.reload()">Ricarica dati condivisi</button></div>`)}finally{cloudBusy=false}}
-async function cloudFlush(){while(cloudBusy)await new Promise(r=>setTimeout(r,80));if(cloudStopped)throw Error('Il salvataggio è sospeso. Ricarica i dati.');if(cloudQueue.length){await cloudDrain();if(cloudStopped)throw Error('Il salvataggio non è completato.')}}
+async function cloudReadForRebase(snapshot){
+ const remote=await cloudRequest();
+ // Compact screens may omit a product edited earlier; hydrate it before treating it as deleted.
+ if(typeof productsRead==='function'){
+  const ids=new Set(),known=new Set((remote.db.garments||[]).map(g=>String(g.id)));
+  for(const local of [snapshot,db,...cloudQueue])for(const g of cloudDelta(local).garments||[])if(!known.has(String(g.id)))ids.add(g.id);
+  const pending=[...ids];
+  for(let offset=0;offset<pending.length;offset+=1000){const result=await productsRead({ids:pending.slice(offset,offset+1000),limit:1000,revision:remote.revision});if(result.revision!==remote.revision)throw Object.assign(Error('I dati condivisi stanno cambiando. Riprova il salvataggio.'),{status:409});remote.db.garments.push(...result.rows)}
+ }
+ return remote;
+}
+function cloudPendingKey(){return cloudUser?.email?'mycro-pending-v1:'+cloudUser.email.toLowerCase():null}
+function cloudPersistPending(){
+ if(typeof sessionStorage==='undefined'||!cloudBase||!cloudPendingKey())return;
+ try{
+  const scans=typeof scanQueue==='undefined'?[]:[...(typeof activeScanJob!=='undefined'&&activeScanJob?[activeScanJob]:[]),...scanQueue];
+  if(!cloudQueue.length&&!scans.length){sessionStorage.removeItem(cloudPendingKey());return}
+  const locals=[...cloudQueue,db].map(snapshot=>cloudDelta(snapshot)),base={};
+  for(const key of cloudEntities){const ids=new Set(locals.flatMap(x=>(x[key]||[]).map(r=>String(r.id))));base[key]=(cloudBase[key]||[]).filter(r=>ids.has(String(r.id)))}
+  sessionStorage.setItem(cloudPendingKey(),JSON.stringify({version:1,email:cloudUser.email,revision:cloudRevision,scans,base,queue:locals.slice(0,-1),working:locals.at(-1),savedAt:new Date().toISOString()}));
+ }catch{if(typeof cloudStatus==='function')cloudStatus('Modifiche in memoria · copia locale non disponibile',true)}
+}
+function cloudPendingNotice(error,recovery=false){
+ let box=document.getElementById('cloudPendingNotice');if(!box){box=document.createElement('section');box.id='cloudPendingNotice';box.setAttribute('role','status');box.style='position:fixed;right:16px;bottom:60px;z-index:110;max-width:min(420px,calc(100vw - 32px));max-height:45vh;overflow:auto;background:#fff8e6;border:1px solid #d5ab45;padding:14px;border-radius:10px';document.body.append(box)}
+ const conflict=error?.conflict;
+ box.innerHTML=`<b>${recovery?'Modifiche da recuperare':'Salvataggio in attesa'}</b><p>La pagina resta aperta e le modifiche sono conservate. ${esc(error?.message||'')}</p>${conflict?`<p><b>${esc(conflict.path.join(' / '))}</b></p><p>Mio valore: ${esc(JSON.stringify(conflict.local)??'rimosso')}<br>Valore condiviso: ${esc(JSON.stringify(conflict.remote)??'rimosso')}</p><button class="btn secondary" data-choice="local">Mantieni la mia modifica</button> <button class="btn secondary" data-choice="remote">Usa il dato condiviso</button>`:`<button class="btn" id="cloudRetryPending">${recovery?'Recupera modifiche':'Riprova salvataggio'}</button>`} <button class="link" id="cloudExportPending">Scarica copia</button>`;
+ box.querySelector('#cloudExportPending').onclick=()=>{let content;try{content=sessionStorage.getItem(cloudPendingKey())}catch{}download(content||JSON.stringify(db),'mycroclean-modifiche-da-recuperare.json','application/json')};
+ if(conflict)for(const button of box.querySelectorAll('[data-choice]'))button.onclick=()=>{(cloudMergeValue.choices??=new Map()).set(JSON.stringify(conflict),button.dataset.choice);void cloudRetrySave()};
+ else box.querySelector('#cloudRetryPending').onclick=()=>recovery?cloudRestorePending():cloudRetrySave();
+}
+function cloudOfferRecovery(){
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(cloudPendingKey())||'null');
+  if(saved?.version!==1||saved.email!==cloudUser.email||(!saved.queue?.length&&!saved.scans?.length))return;
+  const overlay=(base,changes)=>{const out=clone(base);for(const key of cloudEntities){const map=new Map((out[key]||[]).map(r=>[String(r.id),r]));for(const row of changes[key]||[])map.set(String(row.id),clone(row));out[key]=[...map.values()]}return out};
+  // Rebuild pending snapshots before accepting new edits. An old revision forces
+  // the normal three-way merge with the current server on the first retry.
+  const base=overlay(db,saved.base);for(const key of cloudEntities){const changed=new Set([...(saved.queue||[]),saved.working||{}].flatMap(x=>(x[key]||[]).map(r=>String(r.id)))),original=new Set((saved.base[key]||[]).map(r=>String(r.id)));base[key]=base[key].filter(r=>!changed.has(String(r.id))||original.has(String(r.id)))}cloudBase=base;cloudQueue=(saved.queue||[]).map(local=>overlay(base,local));db=overlay(base,saved.working);cloudRevision=-1;
+  if(typeof scanQueue!=='undefined'&&saved.scans?.length)scanQueue=saved.scans;
+  if(current)current=db.lots.find(l=>l.id===current.id)||null;
+  cloudStopped=true;cloudPendingNotice(null,true);
+ }catch{cloudStatus('Copia di recupero non leggibile: conserva la scheda aperta.',true)}
+}
+async function cloudRestorePending(){return cloudRetrySave()}
+async function cloudRetrySave(){
+ clearTimeout(cloudDrain.retryTimer);cloudStopped=false;cloudDrain.error=null;await cloudDrain();
+ if(!cloudStopped&&typeof scanQueue!=='undefined'&&scanQueue.length&&typeof drainBarcodeQueue==='function'){
+  if(current?.id===scanQueue[0].lotId&&stage===scanQueue[0].phase)void drainBarcodeQueue();
+  else cloudPendingNotice(Error('Apri il lotto '+scanQueue[0].lotId+' nella fase '+scanQueue[0].phase+' e premi Riprova per riprendere le scansioni conservate.'));
+ }
+}
+async function cloudDrain(){
+ if(cloudBusy||cloudStopped)return;cloudBusy=true;
+ try{
+  while(cloudQueue.length){const snapshot=cloudQueue[0];cloudBase=await cloudSaveSnapshot(snapshot);cloudQueue.shift();cloudPersistPending()}
+  cloudDrain.error=null;cloudDrain.failures=0;cloudMergeValue.choices?.clear();document.getElementById('cloudPendingNotice')?.remove();cloudStatus('✓ Salvato su Supabase');
+ }catch(e){
+  if(e.sessionChanged||!cloudUser)return;
+  cloudStopped=true;cloudDrain.error=e;cloudPersistPending();cloudStatus('Salvataggio in attesa · modifiche conservate',true);cloudPendingNotice(e);
+  if(!e.conflict&&(e.status===409||e.status>=500||e instanceof TypeError)){
+   cloudDrain.failures=(cloudDrain.failures||0)+1;
+   if(cloudDrain.failures<=5)cloudDrain.retryTimer=setTimeout(()=>void cloudRetrySave(),Math.min(30000,1000*2**cloudDrain.failures));
+  }
+ }finally{cloudBusy=false}
+}
+async function cloudFlush(){while(cloudBusy)await new Promise(r=>setTimeout(r,80));if(cloudStopped)throw Error('Salvataggio in attesa: le modifiche sono conservate. Usa Riprova salvataggio.');if(cloudQueue.length){await cloudDrain();if(cloudStopped)throw cloudDrain.error||Error('Salvataggio in attesa.')}}
 async function cloudRefresh(){try{await cloudFlush();cloudAccept(await cloudRequest())}catch(e){notify(e.message)}}
 async function createLot(e){e.preventDefault();let button=e.submitter;if(button)button.disabled=true;try{await cloudFlush();let f=new FormData(e.target);let r=await cloudRequest('lot_create',{revision:cloudRevision,client:f.get('client'),colli:+f.get('colli'),due:f.get('due')});$('#modal').close();cloudAccept(await cloudRequest(),false);openLot(r.lot.id);cloudDecorate();notify('Lotto creato sul database: '+lotno(r.lot))}catch(err){notify(err.message);if(button)button.disabled=false}}
 async function usersView(){if(cloudUser.role!=='admin')return notify('Accesso riservato agli amministratori.');$('#app').innerHTML=heading('Utenti e ruoli','Gestisci gli accessi operativi al gestionale.',`<button class="btn" onclick="editUser()">＋ Nuovo utente</button>`)+`<div class="panel" id="userList"><div class="empty">Caricamento…</div></div><div class="notice">Gli utenti accedono con email e password personali. Il Super amministratore può assegnare una password manuale. Se non la assegna, il collega usa “Primo accesso”. Il salvataggio non invia email.</div>`;try{let users=await cloudRequest('users',{});window.laundryUsers=users;$('#userList').innerHTML=`<div class="scroll"><table><thead><tr><th>Nome</th><th>Email</th><th>Ruolo</th><th>Stato</th><th></th></tr></thead><tbody>${users.map((u,i)=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${cloudRole(u.role)}</td><td>${badge(u.active?'Attivo':'Disattivato')}</td><td><button class="link" onclick="editUser(${i})">Modifica →</button></td></tr>`).join('')}</tbody></table></div>`}catch(e){$('#userList').innerHTML=`<div class="notice">${esc(e.message)}</div>`}}
@@ -151,6 +223,8 @@ async function cloudCheckView(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudPoll)void cloudCheckView()});
 window.addEventListener('focus',()=>{if(cloudPoll)void cloudCheckView()});
+window.addEventListener('online',()=>{if(cloudStopped&&!cloudDrain.error?.conflict&&cloudQueue.length)void cloudRetrySave()});
+window.addEventListener('beforeunload',event=>{if(cloudBusy||cloudQueue.length||cloudStopped||(typeof scanQueue!=='undefined'&&scanQueue.length)||(typeof scanningBatch!=='undefined'&&scanningBatch)){cloudPersistPending();event.preventDefault();event.returnValue=''}});
 async function cloudBoot(){
  const attempt=++cloudBootAttempt;let controller,timer;
  if(cloudPoll){clearInterval(cloudPoll);cloudPoll=null}
@@ -166,7 +240,9 @@ async function cloudBoot(){
   if(!data?.session)return standaloneLogin();
   const result=await cloudBootDeadline(cloudBootSnapshot(data.session,controller.signal),controller.signal);
   if(attempt!==cloudBootAttempt)return;
-  cloudStopped=false;cloudAccept(result);
+  while(cloudBusy)await new Promise(r=>setTimeout(r,80));
+  if(attempt!==cloudBootAttempt)return;
+  cloudQueue=[];cloudStopped=false;cloudAccept(result);cloudOfferRecovery();
   cloudPoll=setInterval(cloudCheckView,5000);
  }catch(e){if(attempt===cloudBootAttempt)cloudBootError(controller?.signal.aborted?'Il collegamento sta impiegando troppo tempo. Riprova oppure accedi di nuovo.':e.message)}finally{clearTimeout(timer)}
 }
