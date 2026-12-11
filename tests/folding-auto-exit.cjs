@@ -40,5 +40,33 @@ rr=await rows(4);rr[1].repair=false;await write(4,rr);assert.equal((await rows(4
 await seed(5,['PANTALONE']);await quality(5,'5-0','fail');assert.equal((await rows(5))[0].state,'In lavorazione');
 rr=await seed(6,['PANTALONE'],r=>({...r,foldedAt:undefined}));await quality(6,'6-0');await pg.exec("update laundry_products set data=jsonb_set(data,'{size}','\"XL\"') where id='6-0'");rr[0].foldedAt='2026-12-09T09:00:00Z';await write(6,rr);assert.equal((await rows(6))[0].state,'In lavorazione');
 const acl=(await pg.query("select has_function_privilege('authenticated','laundry_private.complete_fold_dispatch(bigint)','execute') can_run")).rows[0];assert.equal(acl.can_run,false);
+// Selected everyday types dispatch on folding without a separate quality pass.
+await pg.exec(fs.readFileSync('supabase/migrations/20261211085247_folding_exit_selected_types.sql','utf8'));
+const directTypes=['CAMICIA','CAMICIE','GILET','GIUBBOTTO','GIUBBOTTI','PANTALONE','PANTALONI','PILE','VESTAGLIA','VESTAGLIE','VESTAGLIA AC'];
+const separateTypes=['CAMICE','CAMICI','CAMICE SENZA CAPPUCCIO','TUTA','GAMBALE','CAPPUCCIO','MATERASSO','CASACCA','MAGLIETTA','Da definire',''];
+rr=await seed(20,[...directTypes,...separateTypes],r=>({...r,completed:false,foldedAt:undefined}));rr=rr.map(r=>({...r,completed:true,foldedAt:'2026-12-11T08:30:00Z'}));await write(20,rr);
+assert.equal((await rows(20)).filter(r=>r.state==='Uscito').length,directTypes.length);
+assert.equal((await pg.query('select count(*)::int n from laundry_quality_checks where lot_id=20')).rows[0].n,0,'no invented quality record');
+let exitEvents=(await pg.query("select jsonb_array_length(data->'events') n from laundry_lots where id=20")).rows[0].n;
+await write(20,await rows(20));assert.equal((await pg.query("select jsonb_array_length(data->'events') n from laundry_lots where id=20")).rows[0].n,exitEvents);
+await assert.rejects(()=>write(20,rr),/REVISION_CONFLICT/);
+// Exact lot-121 pattern: nine washed pieces and one without washing.
+rr=await seed(21,['CAMICIA','CAMICIA','GILET','GILET','PANTALONE','PANTALONE','PANTALONE','PILE','PILE','GIUBBOTTO'],(r,i)=>({...r,completed:false,foldedAt:undefined,...(i===9?{washed:false,washRequired:false}:{})}));
+await write(21,rr);assert((await rows(21)).every(r=>r.state==='In lavorazione'));
+rr=rr.map(r=>({...r,completed:true,foldedAt:'2026-12-11T08:30:00Z'}));await write(21,rr);
+assert((await rows(21)).every(r=>r.state==='Uscito'));
+assert((await pg.query("select data->>'wash' w from laundry_products")).rows.every(r=>r.w==='4'));
+// Incomplete steps, open interventions, active drying and failures still block.
+const edits=[r=>({...r,completed:false}),r=>({...r,foldedAt:undefined}),r=>({...r,washed:false}),r=>({...r,repair:true}),r=>({...r,relabel:true}),r=>({...r,verify:true}),r=>({...r,rewashPending:true}),r=>({...r,discard:true}),r=>({...r,state:'Dismesso'}),r=>({...r,requiresDrying:true,dryState:'running',washBatchId:water})];
+rr=await seed(22,edits.map(()=> 'VESTAGLIA'),(r,i)=>edits[i](r));await pg.query('insert into laundry_wash_items values(22,$1,$2)',['22-9',water]);await write(22,rr);
+assert((await rows(22)).every(r=>r.state!=='Uscito'));
+assert((await pg.query("select laundry_private.fold_dispatch_without_separate_quality(22,r) eligible from laundry_lots l,jsonb_array_elements(l.data->'rows') r where l.id=22")).rows.every(r=>!r.eligible));
+await seed(23,['PILE']);await quality(23,'23-0','fail');assert.equal((await rows(23))[0].state,'In lavorazione');
+await quality(23,'23-0');assert.equal((await rows(23))[0].state,'Uscito');
+// A direct exit cannot supply a missing folding record in the same write.
+rr=await seed(24,['GIUBBOTTO'],r=>({...r,foldedAt:undefined}));
+await assert.rejects(()=>write(24,rr.map(r=>({...r,state:'Uscito',foldedAt:'2026-12-11T08:30:00Z'}))),/QUALITY_RELEASE_REQUIRED/);
+const privateAcl=(await pg.query("select has_function_privilege('authenticated','laundry_private.fold_dispatch_without_separate_quality(bigint,jsonb)','execute') can_run")).rows[0];assert.equal(privateAcl.can_run,false);
+console.log('PASS selected types including gowns, mixed lots, no fabricated quality, folding required, safeguards, unchanged wash counters, idempotency and stale tabs');
 console.log('PASS automatic exit, exclusions, quality before/after fold, stale drying, water/repair/discard guards, invalidated quality, idempotency, stale clients, counters and private ACL');await pg.close();
 })().catch(e=>{console.error(e);process.exit(1)});
