@@ -17,19 +17,21 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,
   const box=el('section');box.style.cssText='border:1px solid #dce2ef;border-radius:10px;padding:12px;margin:12px 0;overflow-wrap:anywhere';box.className=compact?'support-message '+(who==='Tu'?'support-user':'support-assistant'):'';box.append(el('strong',compact&&who==='IA'?'Assistente':who),paragraph(text));
   if(sources.length){const d=el('details');d.append(el('summary','Dati e fonti consultati'));for(const s of sources)d.append(el('p',s.title+(s.revision?' · versione '+s.revision:'')+' · '+new Date(s.updatedAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})));box.append(d)}
   if(who==='IA'&&canTrain&&!compact)box.append(btn('Correggi / insegna la regola',()=>edit({title:question.slice(0,120),body:'',source:'Correzione approvata da un amministratore abilitato'})));
-  if(!(compact&&text.startsWith('Guidami nel lavoro su questo lotto:')))thread.append(box);if(who==='IA')speaker?.add(box,text,{fresh});if(compact)thread.scrollTop=thread.scrollHeight;
+  if(!(compact&&text.startsWith('Guidami nel lavoro su questo lotto:')))thread.append(box);if(who==='IA')speaker?.add(box,text,{fresh});return box;
  }
  const send=btn('Invia',async()=>{
-  const question=input.value.trim();if(!question||sending||dictating||!active())return;speaker?.stop();sending=true;send.disabled=true;status.textContent='L’IA sta verificando i dati del gestionale…';
+  const question=input.value.trim();if(!question||sending||dictating||!active())return;speaker?.stop();sending=true;send.disabled=true;status.textContent='';
+  const questionBox=message('Tu',question),pending=el('p','L’IA sta verificando i dati del gestionale…');pending.setAttribute('role','status');thread.append(pending);
+  if(compact&&questionBox.isConnected)questionBox.scrollIntoView?.({block:'start',behavior:'smooth'});
   try{
    const {data,error}=await appSupabase.functions.invoke('mycroclean-assistant',{body:{question,history:history.slice(-12),...(guide?{guide}:{}),...(support?{support:true}:{})}});
    if(!active())return;
    if(error){const detail=await error.context?.json?.().catch(()=>null);if(!active())return;showQuota(detail?.remaining);throw Error(detail?.error||'Servizio IA non disponibile.')}
-   showQuota(data.remaining);message('Tu',question);message('IA',data.answer,data.sources,question,true);
+   showQuota(data.remaining);pending.remove();message('IA',data.answer,data.sources,question,true);
    if(data.edit&&previewEdit){const proposal=el('section');thread.append(proposal);await previewEdit(data.edit,proposal)}
    history.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,4000)});if(history.length>12)history.splice(0,history.length-12);
    if(input.value.trim()===question)input.value='';status.textContent=compact?'':'Risposta aggiornata. Apri Dati e fonti consultati per verificare la lettura.';
-  }catch(e){if(active())status.textContent=errorText(e)}finally{if(active()){sending=false;send.disabled=false}}
+  }catch(e){if(active())pending.textContent=errorText(e)}finally{if(active()){sending=false;send.disabled=false}}
  });
  const clear=btn('Nuova conversazione',()=>{if(sending)return;speaker?.stop();voice?.cancel();history.length=0;thread.replaceChildren();input.value='';status.textContent='Conversazione azzerata. La memoria approvata resta salvata.'});
  if(compact)for(const h of history)message(h.role==='user'?'Tu':'IA',h.content);

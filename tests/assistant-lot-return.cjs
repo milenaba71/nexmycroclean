@@ -13,7 +13,7 @@ Object.assign(w,{cloudUser:{email:'test@example.test',name:'Test'},db:{lots},cur
 });
 w.sessionStorage.setItem('mycroclean-briefing-seen:test@example.test','true');
 w.eval(fs.readFileSync('assistant-deliveries.js','utf8'));w.eval(fs.readFileSync('assistant-memory.js','utf8'));
-w.eval(fs.readFileSync('office-assistant.js','utf8').replace("await import('./assistant-memory.js?v=20261202-voice');","await Promise.resolve();"));
+w.eval(fs.readFileSync('office-assistant.js','utf8').replace("await import('./assistant-memory.js?v=20261211-chat-flow');","await Promise.resolve();"));
 const tick=()=>new Promise(r=>setTimeout(r,20)),q=s=>w.document.querySelector(s);
 q('#mycrocleanAssistantButton').click();await tick();
 const dialog=q('#mycrocleanAssistantDialog'),input=q('[data-conversation] textarea');
