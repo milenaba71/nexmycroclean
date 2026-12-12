@@ -72,6 +72,12 @@
   .el.taglia { text-align:center; line-height:1; border:1px solid #0f172a; border-radius:1.5mm; padding:.8mm 1.4mm; }
   .el.taglia .lbl { font-size:1.9mm; color:#475569; text-transform:uppercase; letter-spacing:.3px; }
   .el.taglia .val { font-size:5.2mm; font-weight:800; }
+  .care-options { display:flex; flex-wrap:wrap; gap:4px; max-width:440px; padding:6px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; position:absolute; z-index:60; right:14px; width:min(440px, calc(100vw - 28px)); max-height:40vh; overflow:auto; }
+  #toolbar .care-options button { display:flex; align-items:center; gap:5px; background:#edf2f7; color:#0f172a; }
+  #toolbar .care-options svg { width:20px; height:20px; }
+  #carePicker summary { cursor:pointer; padding:5px 8px; }
+  .el.care-icon { width:6mm; height:6mm; }
+  .care-icon > img, .care-icon > svg { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; }
   .el.logo img { display:block; object-fit:contain; }
 
   .et.editable { outline:2px solid #16a34a; }
@@ -92,6 +98,7 @@
     .rotolo .et { border:none; }
     .et.editable { outline:none; }
     .et.editable .el { outline:none !important; background:none !important; }
+    #out.draft-preview { display:none !important; }
     .rzh { display:none !important; }
     .ftdel { display:none !important; }
   }
@@ -134,6 +141,12 @@
 
   <button class="imgbtn" id="btnImg">🖼️ Immagine</button>
   <button class="imgbtn" id="btnText">➕ Testo</button>
+  <details id="carePicker">
+    <summary>Simboli di lavaggio</summary>
+    <div class="care-options" id="careOptions"></div>
+  </details>
+  <button class="imgbtn" id="btnCareUpload" type="button" title="PNG, JPG, WebP o SVG fino a 2 MB">Carica icone</button>
+  <input type="file" id="careInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg" multiple hidden>
   <span id="logoName"></span>
   <button class="editbtn" id="btnEdit">✏️ Sposta/ridimensiona</button>
   <button class="ghost" id="btnData">📝 Dati</button>
@@ -180,6 +193,7 @@
 
 <div id="out"></div>
 
+<script src="label-care-icons.js?v=20261212-care-icons"></script>
 <script>
 if(window.pdfjsLib){ pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }
 
@@ -219,6 +233,43 @@ var DEFAULT_FS = 8;     // pt, corrisponde ai 2.8mm del CSS .el.txt
 var DEFAULT_LAYOUT = {};
 FIELDS.forEach(function(f){ DEFAULT_LAYOUT[f.key] = {x:f.x, y:f.y}; });
 var LAYOUT = loadLayout();
+var CARE_ICONS = [];
+
+function careIconPosition(index) {
+  return {x: 4 + (index % 6) * 12, y: index < 6 ? 65 : 35};
+}
+function addCareIcon(icon) {
+  icon.id = crypto.randomUUID();
+  LAYOUT[careElementKey(icon)] = careIconPosition(CARE_ICONS.length);
+  CARE_ICONS.push(icon);
+}
+function showCareIcons() {
+  saveLayout();
+  if (!EDIT) document.getElementById('btnEdit').click();
+  else render();
+}
+function placeCareIcons(label, heightMm, widthMm) {
+  var size = Math.min(6, heightMm * 0.3, widthMm * 0.11) + 'mm';
+  CARE_ICONS.forEach(function(icon, index) {
+    var key = careElementKey(icon);
+    var position = LAYOUT[key] || (LAYOUT[key] = careIconPosition(index));
+    var el = document.createElement('div');
+    el.className = 'el care-icon';
+    el.style.width = size;
+    el.style.height = size;
+    el.dataset.key = key;
+    el.style.left = position.x + '%';
+    el.style.top = position.y + '%';
+    if (position.s) {
+      el.style.transform = 'scale(' + position.s + ')';
+      el.style.transformOrigin = 'top left';
+    }
+    el.append(careGraphic(icon));
+    label.append(el);
+  });
+}
+
+
 
 function loadLayout(){ return JSON.parse(JSON.stringify(DEFAULT_LAYOUT)); }
 function saveLayout(){ if(window.LabelCloud) LabelCloud.dirty(); }
@@ -236,6 +287,7 @@ function gatherFields(){ var o={}; FIELDS.forEach(function(f){ var cb=document.g
 function currentPreset(){
   return {
     layout: JSON.parse(JSON.stringify(LAYOUT)),
+    careIcons: CARE_ICONS.map(function(icon){ return {...icon}; }),
     freetexts: JSON.parse(JSON.stringify(FREETEXTS)),
     fields: gatherFields(),
     logo: LOGO||'',
@@ -254,10 +306,11 @@ function applyPreset(p){
     var restored=loadLayout();
     Object.keys(p.layout).forEach(function(key){
       var value=p.layout[key];
-      if(value && typeof value==='object') restored[key]=Object.assign({x:35,y:50},restored[key]||{},value);
+      if(key!=='__proto__' && value && typeof value==='object') restored[key]=Object.assign({x:35,y:50},restored[key]||{},value);
     });
     LAYOUT=restored;
   }
+  CARE_ICONS=normalizeCareIcons(p.careIcons);
   if(p.freetexts) FREETEXTS=JSON.parse(JSON.stringify(p.freetexts));
   if(p.fields) FIELDS.forEach(function(f){ var cb=document.getElementById('f_'+f.key); if(cb && p.fields[f.key]!==undefined) cb.checked=p.fields[f.key]; });
   if(typeof p.logo==='string'){ LOGO=p.logo; document.getElementById('logoName').textContent=LOGO?'(logo dal layout)':''; }
@@ -473,13 +526,14 @@ function buildLabel(row, hmm, largMm){
     place(d,key);
   });
 
+  placeCareIcons(et, hmm, largMm);
   return et;
 }
 
 // ===== render =====
 function render(){
   setTimeout(updateFsCtl,0);
-  var out=document.getElementById('out'); out.innerHTML='';
+  var out=document.getElementById('out'); out.innerHTML=''; out.classList.remove('draft-preview');
   var copie=parseInt(document.getElementById('copie').value,10)||1;
 
   if(MODE==='pdfimg'){
@@ -490,7 +544,16 @@ function render(){
     return;
   }
 
-  if(!ROWS.length){ document.getElementById('count').textContent=''; return; }
+  if(!ROWS.length){
+    if(EDIT && CARE_ICONS.length){
+      out.classList.add('draft-preview');
+      if(document.getElementById('formato').value==='rotolo') renderRotolo(out,[{}]);
+      else renderA4(out,[{}]);
+      document.getElementById('count').textContent='Anteprima del layout';
+    } else document.getElementById('count').textContent='';
+    return;
+  }
+
 
   // 1) solo le righe spuntate "da stampare" (default: tutte)
   var base = ROWS.filter(function(row){ return row.__print !== false; });
@@ -528,6 +591,7 @@ function imgLabel(src, hmm, largMm){
     limg.style.maxHeight=Math.min(hmm/2,16)+'mm'; limg.style.maxWidth='22mm';
     lg.appendChild(limg); et.appendChild(lg);
   }
+  placeCareIcons(et, hmm, largMm);
   return et;
 }
 function renderImagesA4(out, imgs){
@@ -601,7 +665,20 @@ function makeDraggable(et){
   et.querySelectorAll('.el').forEach(function(el){
     var key=el.dataset.key;
     // --- testo libero: pulsante elimina (✕) + doppio click per correggere ---
-    if(key.indexOf('ft_')===0){
+    if(key.startsWith('icon_')){
+      var removeIcon=document.createElement('button');
+      removeIcon.type='button';
+      removeIcon.className='ftdel';
+      removeIcon.textContent='✕';
+      removeIcon.setAttribute('aria-label','Rimuovi icona');
+      removeIcon.addEventListener('pointerdown',function(ev){ ev.stopPropagation(); });
+      removeIcon.addEventListener('click',function(ev){
+        ev.stopPropagation();
+        CARE_ICONS=CARE_ICONS.filter(function(icon){ return careElementKey(icon)!==key; });
+        delete LAYOUT[key]; saveLayout(); render();
+      });
+      el.appendChild(removeIcon);
+    } else if(key.indexOf('ft_')===0){
       var del=document.createElement('div'); del.className='ftdel'; del.textContent='✕'; del.title='Elimina testo';
       del.addEventListener('pointerdown', function(ev){ ev.preventDefault(); ev.stopPropagation(); });
       del.addEventListener('click', function(ev){
@@ -1053,6 +1130,45 @@ drop.addEventListener('click', function(){ fileInput.click(); });
 fileInput.addEventListener('change', function(){ handleFile(this.files[0]); });
 document.getElementById('btnImg').addEventListener('click', function(){ imgInput.click(); });
 imgInput.addEventListener('change', function(){ handleImg(this.files[0]); });
+var carePicker=document.getElementById('carePicker');
+var careOptions=document.getElementById('careOptions');
+var careInput=document.getElementById('careInput');
+var careUploadButton=document.getElementById('btnCareUpload');
+Object.entries(careSymbols).forEach(function([symbol, definition]){
+  var button=document.createElement('button');
+  button.type='button';
+  var graphic=careGraphic({symbol:symbol});
+  graphic.setAttribute('aria-hidden','true');
+  button.append(graphic, definition[0]);
+  button.addEventListener('click',function(){
+    if(CARE_ICONS.length>=careIconLimit){ alert('Puoi inserire fino a '+careIconLimit+' icone per layout.'); return; }
+    addCareIcon({symbol:symbol});
+    carePicker.open=false;
+    carePicker.querySelector('summary').focus();
+    showCareIcons();
+  });
+  careOptions.append(button);
+});
+careUploadButton.addEventListener('click',function(){ careInput.click(); });
+careInput.addEventListener('change',async function(){
+  var files=Array.from(this.files);
+  this.value='';
+  careUploadButton.disabled=true;
+  var errors=[], added=0;
+  try {
+    for(var file of files){
+      if(CARE_ICONS.length>=careIconLimit){ errors.push('Puoi inserire fino a '+careIconLimit+' icone per layout.'); break; }
+      try {
+        var icon=await readCareIcon(file);
+        if(CARE_ICONS.length>=careIconLimit){ errors.push('Puoi inserire fino a '+careIconLimit+' icone per layout.'); break; }
+        addCareIcon(icon);
+        added++;
+      } catch(error){ errors.push(file.name+' — '+error.message); }
+    }
+    if(added) showCareIcons();
+    if(errors.length) alert(errors.join('\n'));
+  } finally { careUploadButton.disabled=false; }
+});
 document.getElementById('btnText').addEventListener('click', function(){
   var t=prompt('Testo libero da aggiungere (compare su tutte le etichette):');
   if(t===null || t==='') return;
@@ -1145,7 +1261,9 @@ document.getElementById('fsMinus').addEventListener('click', function(){ stepFs(
 document.getElementById('fsPlus').addEventListener('click', function(){ stepFs(0.5); });
 document.getElementById('textWeight').addEventListener('change',function(){setLabelTextWeight(this.value);});
 document.getElementById('btnReset').addEventListener('click', function(){
-  LAYOUT=JSON.parse(JSON.stringify(DEFAULT_LAYOUT)); saveLayout(); render();
+  LAYOUT=loadLayout();
+  CARE_ICONS.forEach(function(icon,index){ LAYOUT[careElementKey(icon)]=careIconPosition(index); });
+  saveLayout(); render();
 });
 document.getElementById('btnPrint').addEventListener('click', function(){ window.print(); });
 document.getElementById('btnNew').addEventListener('click', function(){
