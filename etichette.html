@@ -14,31 +14,96 @@
   body { font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:#f3f4f6; color:#111; }
 
   #toolbar {
-    position: sticky; top: 0; z-index: 50;
-    background:#0f172a; color:#fff; padding:12px 18px;
-    display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;
-    box-shadow:0 2px 8px rgba(0,0,0,.25);
+    --toolbar-ink:#172e4c;
+    --toolbar-muted:#4f6279;
+    --toolbar-line:#d8e2ed;
+    --toolbar-accent:#174978;
+    color:var(--toolbar-ink);
+    background:#f4f7fb;
+    border-bottom:1px solid var(--toolbar-line);
   }
-  #toolbar h1 { font-size:16px; margin:0 8px 0 0; font-weight:700; letter-spacing:.3px; }
-  #toolbar .grp { display:flex; align-items:center; gap:6px; font-size:13px; }
-  #toolbar label { font-size:13px; }
-  #toolbar select, #toolbar input[type=number] {
-    background:#1e293b; color:#fff; border:1px solid #334155; border-radius:6px; padding:4px 6px; font-size:13px;
+  .toolbar-header {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
+    background:#163456; color:#fff; padding:16px clamp(12px, 2.6vw, 28px);
+    border-bottom:3px solid #6bbbd6;
   }
-  #toolbar input[type=number] { width:58px; }
-  #toggles { display:flex; flex-wrap:wrap; gap:4px 6px; max-width:100%; }
-  #toggles .chk { display:flex; align-items:center; gap:3px; font-size:11px; background:#1e293b; padding:2px 7px; border-radius:6px; white-space:nowrap; }
-  #toolbar button { background:#2563eb; color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size:13px; font-weight:600; cursor:pointer; }
-  #toolbar button:hover { background:#1d4ed8; }
-  #toolbar button.ghost { background:#334155; }
-  #toolbar button.ghost:hover { background:#475569; }
-  #toolbar button.imgbtn { background:#0e7490; }
-  #toolbar button.editbtn { background:#7c3aed; }
-  #toolbar button.editbtn.on { background:#16a34a; }
-  #count { font-size:12px; opacity:.85; }
-  #logoName { font-size:11px; opacity:.8; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .toolbar-heading { display:grid; gap:4px; min-width:0; }
+  .toolbar-heading h1 { margin:0; font-size:clamp(20px, 3.2vw, 26px); font-weight:700; letter-spacing:-.025em; }
+  #count { font-size:13px; color:#d5e7f5; }
+  #count:empty, #logoName:empty { display:none; }
+  .toolbar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+  .toolbar-content {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;
+    padding:12px clamp(10px, 2.6vw, 28px) 16px;
+  }
+  .toolbar-section {
+    min-width:0; margin:0; padding:12px;
+    border:1px solid var(--toolbar-line); border-radius:12px; background:#fff;
+  }
+  .toolbar-section h2 { margin:0 0 8px; font-size:14px; font-weight:700; }
+  .toolbar-wide { grid-column:1/-1; }
+  .toolbar-settings { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+  .toolbar-control { display:grid; gap:5px; min-width:0; }
+  .toolbar-control > label, .toolbar-control > span:first-child { font-size:13px; font-weight:600; color:var(--toolbar-muted); }
+  .toolbar-filter { flex:1 1 165px; }
+  .toolbar-pair { display:flex; align-items:center; gap:5px; }
+  #toolbar :is(select,input:not([type=checkbox],[type=file])) {
+    min-width:0; min-height:38px; border:1px solid var(--toolbar-line); border-radius:7px;
+    background:#f8fafc; color:var(--toolbar-ink); padding:6px 9px;
+    font:inherit; font-size:14px;
+  }
+  #toolbar select[data-native-select] {
+    appearance:none; padding-inline-end:25px;
+    background-image:linear-gradient(45deg,transparent 50%,#526982 50%),linear-gradient(135deg,#526982 50%,transparent 50%);
+    background-position:calc(100% - 13px) 50%,calc(100% - 8px) 50%;
+    background-size:5px 5px; background-repeat:no-repeat;
+  }
+  #toolbar input[type=number] { width:68px; }
+  .toolbar-compact-select { width:142px; max-width:100%; min-width:0; }
+  .toolbar-preset { width:100%; margin-bottom:8px; }
+  .toolbar-preset select, #filtro { width:100%; }
+  #toolbar .mycro-select-hint { margin:0; }
+  .toolbar-note, #labelCloudStatus, #logoName { color:var(--toolbar-muted); font-size:13px; line-height:1.4; }
+  .toolbar-note { display:block; margin-top:8px; }
+  #labelCloudStatus { display:block; margin-top:8px; overflow-wrap:anywhere; }
+  #logoName { display:block; margin-top:8px; overflow-wrap:anywhere; }
+  #toggles { display:flex; flex-wrap:wrap; gap:5px; }
+  #toggles .chk {
+    display:inline-flex; align-items:center; gap:5px; min-height:33px; padding:4px 8px;
+    border:1px solid var(--toolbar-line); border-radius:7px;
+    color:var(--toolbar-muted); background:#fff; font-size:13px; cursor:pointer;
+  }
+  #toggles .chk:has(input:checked) { color:#123e69; background:#eaf3fb; border-color:#afcde5; }
+  #toggles input { margin:0; accent-color:var(--toolbar-accent); }
+  #toolbar button, #carePicker summary {
+    min-height:38px; padding:6px 10px; border:1px solid var(--toolbar-line); border-radius:7px;
+    color:var(--toolbar-ink); background:#fff; font:inherit; font-size:14px;
+    font-weight:600; line-height:1.3; cursor:pointer;
+  }
+  #toolbar button:hover:not(:disabled), #carePicker summary:hover { background:#eaf3fb; }
+  #toolbar :focus-visible { outline:2px solid #267eb4; outline-offset:2px; }
+  #toolbar button:disabled { opacity:.55; cursor:default; }
+  #toolbar button[hidden] { display:none; }
+  #toolbar #btnPrint { background:#e4f4ff; color:#13365c; border-color:#e4f4ff; }
+  #toolbar #btnNew { background:transparent; color:#fff; border-color:#7492ad; }
+  #toolbar #btnNew:hover { background:#2b4d70; }
+  #toolbar #btnSavePreset { background:var(--toolbar-accent); color:#fff; border-color:var(--toolbar-accent); }
+  #toolbar #btnSavePreset:hover { background:#11385f; }
+  #toolbar #btnEdit { color:#143f6b; background:#eaf3fb; border-color:#afcde5; }
+  #toolbar #btnEdit.on, #toolbar #btnData.on { color:#115345; background:#e2f5ee; border-color:#9acab9; }
+  #toolbar #btnDelPreset.action-destructive { color:#9e2525!important; background:#fff!important; border-color:#ebbbbb!important; }
+  #toolbar #btnDelPreset.action-destructive:hover { background:#fff1f1!important; }
 
-  #editbar { display:none; background:#ecfdf5; color:#065f46; border-bottom:1px solid #a7f3d0; padding:8px 18px; font-size:13px; position:sticky; top:52px; z-index:49; }
+  @media (max-width:650px) {
+    .toolbar-content { grid-template-columns:minmax(0,1fr); }
+    .toolbar-header { padding:12px; }
+    .toolbar-section { padding:10px; }
+    #toolbar :is(select,input:not([type=checkbox],[type=file])) { min-height:42px; font-size:16px; }
+    #toolbar button, #carePicker summary { min-height:42px; }
+    #toggles .chk { min-height:38px; }
+  }
+
+  #editbar { display:none; background:#ecfdf5; color:#065f46; border-bottom:1px solid #a7f3d0; padding:8px 18px; font-size:13px; position:sticky; top:0; z-index:49; }
   body.editing #editbar { display:block; }
   #editbar b { color:#047857; }
 
@@ -72,10 +137,24 @@
   .el.taglia { text-align:center; line-height:1; border:1px solid #0f172a; border-radius:1.5mm; padding:.8mm 1.4mm; }
   .el.taglia .lbl { font-size:1.9mm; color:#475569; text-transform:uppercase; letter-spacing:.3px; }
   .el.taglia .val { font-size:5.2mm; font-weight:800; }
-  .care-options { display:flex; flex-wrap:wrap; gap:4px; max-width:440px; padding:6px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; position:absolute; z-index:60; right:14px; width:min(440px, calc(100vw - 28px)); max-height:40vh; overflow:auto; }
-  #toolbar .care-options button { display:flex; align-items:center; gap:5px; background:#edf2f7; color:#0f172a; }
-  #toolbar .care-options svg { width:20px; height:20px; }
-  #carePicker summary { cursor:pointer; padding:5px 8px; }
+  #carePicker { position:relative; }
+  #carePicker summary { list-style:none; display:flex; gap:8px; align-items:center; }
+  #carePicker summary::-webkit-details-marker { display:none; }
+  #carePicker summary::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+  #carePicker[open] summary::after { transform:translateY(2px) rotate(225deg); }
+  .care-options {
+    position:absolute; z-index:60; inset-inline-start:0; top:calc(100% + 6px);
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
+    width:min(340px, calc(100vw - 42px)); max-height:40vh; overflow:auto;
+    padding:7px; background:#fff; border:1px solid #d8e2ed; border-radius:10px;
+    box-shadow:0 10px 24px #172e4c26;
+  }
+  #toolbar .care-options button { display:flex; align-items:center; gap:6px; font-size:13px; text-align:left; }
+  #toolbar .care-options svg { width:19px; height:19px; flex:none; }
+  @media (max-width:650px) {
+    #carePicker[open] { flex:1 0 100%; }
+    .care-options { position:static; width:100%; margin-top:5px; box-shadow:none; }
+  }
   .el.care-icon { width:6mm; height:6mm; }
   .care-icon > img, .care-icon > svg { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; }
   .el.logo img { display:block; object-fit:contain; }
@@ -108,61 +187,100 @@
 <body>
 
 <div id="toolbar">
-  <h1>🏷️ Etichette Mycroclean</h1>
-  <div class="grp">
-    <label>Formato</label>
-    <select id="formato">
-      <option value="a4" selected>A4 (foglio)</option>
-      <option value="rotolo">Rotolo termico</option>
-    </select>
-  </div>
-  <div class="grp a4only">
-    <label>Per riga</label>
-    <select id="perRiga"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select>
-  </div>
-  <div class="grp a4only">
-    <label>Altezza mm</label>
-    <input type="number" id="hmm" value="40" min="22" max="140">
-  </div>
-  <div class="grp rollonly" style="display:none">
-    <label>Etichetta L×A mm</label>
-    <input type="number" id="rollW" value="60" min="20" max="200">
-    <span>×</span>
-    <input type="number" id="rollH" value="40" min="15" max="200">
-  </div>
-  <div class="grp rollonly" style="display:none">
-    <label>Gap mm</label>
-    <input type="number" id="rollGap" value="2" min="0" max="20">
-  </div>
-  <div class="grp"><label>Copie/capo</label><input type="number" id="copie" value="1" min="1" max="50"></div>
-  <div class="grp"><label>Filtra</label><input type="text" id="filtro" placeholder="codici o nome…" style="width:150px;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px 8px;font-size:13px"></div>
+  <header class="toolbar-header">
+    <div class="toolbar-heading">
+      <h1>Editor etichette</h1>
+      <span id="count" aria-live="polite"></span>
+    </div>
+    <div class="toolbar-actions">
+      <button class="ghost" id="btnNew" type="button">Altro file</button>
+      <button id="btnPrint" type="button">Stampa</button>
+    </div>
+  </header>
 
-  <span id="toggles"></span>
+  <div class="toolbar-content">
+    <section class="toolbar-section toolbar-wide" aria-labelledby="toolbarFormat">
+      <h2 id="toolbarFormat">Impostazioni di stampa</h2>
+      <div class="toolbar-settings">
+        <div class="toolbar-control toolbar-compact-select">
+          <label for="formato">Formato</label>
+          <select id="formato" data-native-select>
+            <option value="a4" selected>A4 (foglio)</option>
+            <option value="rotolo">Rotolo termico</option>
+          </select>
+        </div>
+        <div class="toolbar-control a4only">
+          <label for="perRiga">Per riga</label>
+          <select id="perRiga" data-native-select aria-label="Etichette per riga"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select>
+        </div>
+        <div class="toolbar-control a4only">
+          <label for="hmm">Altezza (mm)</label>
+          <input type="number" id="hmm" value="40" min="22" max="140">
+        </div>
+        <div class="toolbar-control rollonly" style="display:none">
+          <span>Etichetta L × A (mm)</span>
+          <div class="toolbar-pair">
+            <input type="number" id="rollW" value="60" min="20" max="200" aria-label="Larghezza etichetta in millimetri">
+            <span aria-hidden="true">×</span>
+            <input type="number" id="rollH" value="40" min="15" max="200" aria-label="Altezza etichetta in millimetri">
+          </div>
+        </div>
+        <div class="toolbar-control rollonly" style="display:none">
+          <label for="rollGap">Gap (mm)</label>
+          <input type="number" id="rollGap" value="2" min="0" max="20">
+        </div>
+        <div class="toolbar-control">
+          <label for="copie">Copie per capo</label>
+          <input type="number" id="copie" value="1" min="1" max="50">
+        </div>
+        <div class="toolbar-control toolbar-filter">
+          <label for="filtro">Filtra etichette</label>
+          <input type="text" id="filtro" placeholder="Codice o nome">
+        </div>
+      </div>
+      <span class="toolbar-note a4only">Margine A4: 1 cm · Stampa al 100%</span>
+    </section>
 
-  <button class="imgbtn" id="btnImg">🖼️ Immagine</button>
-  <button class="imgbtn" id="btnText">➕ Testo</button>
-  <details id="carePicker">
-    <summary>Simboli di lavaggio</summary>
-    <div class="care-options" id="careOptions"></div>
-  </details>
-  <button class="imgbtn" id="btnCareUpload" type="button" title="PNG, JPG, WebP o SVG fino a 2 MB">Carica icone</button>
-  <input type="file" id="careInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg" multiple hidden>
-  <span id="logoName"></span>
-  <button class="editbtn" id="btnEdit">✏️ Sposta/ridimensiona</button>
-  <button class="ghost" id="btnData">📝 Dati</button>
-  <div class="grp">
-    <label>Layout</label>
-    <select id="presetSel" title="Layout salvati"><option value="">— layout —</option></select>
-    <button class="ghost" id="btnSavePreset" title="Salva sul server per tutti gli utenti abilitati">Salva layout condiviso</button>
-    <button class="ghost" id="btnDelPreset" title="Elimina il layout selezionato">🗑</button>
-    <button class="ghost" id="btnExportLayout" title="Esporta i layout in un file">⬇️ Esporta</button>
-    <button class="ghost" id="btnImportLayout" title="Carica i layout da un file">⬆️ Carica</button>
-    <button class="ghost" id="btnReloadLayouts">Aggiorna dal server</button><button class="ghost" id="btnLegacyLayouts" hidden>Recupera vecchi layout locali</button><span id="labelCloudStatus" role="status" aria-live="polite">Caricamento layout condivisi…</span><input type="file" id="layoutInput" accept=".json,application/json" style="display:none">
+    <section class="toolbar-section toolbar-wide" aria-labelledby="toolbarFields">
+      <h2 id="toolbarFields">Campi in etichetta</h2>
+      <div id="toggles"></div>
+    </section>
+
+    <section class="toolbar-section" aria-labelledby="toolbarElements">
+      <h2 id="toolbarElements">Elementi e modifica</h2>
+      <div class="toolbar-actions">
+        <button id="btnImg" type="button">Immagine</button>
+        <button id="btnText" type="button">Testo</button>
+        <details id="carePicker">
+          <summary>Simboli di lavaggio</summary>
+          <div class="care-options" id="careOptions"></div>
+        </details>
+        <button id="btnCareUpload" type="button" title="PNG, JPG, WebP o SVG fino a 2 MB">Carica icone</button>
+        <button id="btnEdit" type="button">Sposta/ridimensiona</button>
+        <button id="btnData" type="button">Dati</button>
+        <input type="file" id="careInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg" multiple hidden>
+        <input type="file" id="imgInput" accept="image/*" hidden>
+      </div>
+      <span id="logoName"></span>
+    </section>
+
+    <section class="toolbar-section" aria-labelledby="toolbarLayouts">
+      <h2 id="toolbarLayouts"><label for="presetSel">Layout condivisi</label></h2>
+      <div class="toolbar-control toolbar-preset">
+        <select id="presetSel" title="Layout salvati" aria-label="Layout condivisi"><option value="">— layout —</option></select>
+      </div>
+      <div class="toolbar-actions">
+        <button id="btnSavePreset" type="button" title="Salva sul server per tutti gli utenti abilitati">Salva layout condiviso</button>
+        <button id="btnReloadLayouts" type="button">Aggiorna dal server</button>
+        <button id="btnExportLayout" type="button" title="Esporta i layout in un file">Esporta</button>
+        <button id="btnImportLayout" type="button" title="Carica i layout da un file">Carica layout</button>
+        <button id="btnDelPreset" type="button" title="Elimina il layout selezionato">Elimina</button>
+        <button id="btnLegacyLayouts" type="button" hidden>Recupera vecchi layout locali</button>
+        <input type="file" id="layoutInput" accept=".json,application/json" hidden>
+      </div>
+      <span id="labelCloudStatus" role="status" aria-live="polite">Caricamento layout condivisi…</span>
+    </section>
   </div>
-  <span class="a4only" style="font-size:12px">Margine A4: 1 cm · Stampa al 100%</span><button id="btnPrint">🖨️ Stampa</button>
-  <button class="ghost" id="btnNew">📂 Altro file</button>
-  <span id="count"></span>
-  <input type="file" id="imgInput" accept="image/*" style="display:none">
 </div>
 
 <div id="editbar">
@@ -1195,7 +1313,7 @@ document.getElementById('filtro').addEventListener('input', render);
 document.getElementById('formato').addEventListener('change', function(){ updateFormatoUI(); render(); });
 document.getElementById('btnEdit').addEventListener('click', function(){
   EDIT=!EDIT; document.body.classList.toggle('editing',EDIT); this.classList.toggle('on',EDIT);
-  this.textContent=EDIT?'✅ Fine modifica':'✏️ Sposta/ridimensiona'; render();
+  this.textContent=EDIT?'Fine modifica':'Sposta/ridimensiona'; render();
 });
 document.getElementById('btnSavePreset').addEventListener('click', async function(){
   var cur=document.getElementById('presetSel').value;
