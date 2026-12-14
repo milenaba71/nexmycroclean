@@ -59,7 +59,7 @@ F.arrivals=async function(){
   const cleanTitle='<strong style="display:block;padding:6px 8px;border-radius:6px;background:#e8f0fa;color:#193e65">Riconsegna del pulito</strong>';
   const party=item=>esc(nameFor(item))+' · '+esc(calendarDepartmentName(item));
   const arrivalKey=(id,arrival)=>JSON.stringify([id,arrival]);
-  const warehouse=new Set();
+  let warehouse=new Map();
   const pending=new Set();
   let warehouseReady=false;
   let weekRequest=0;
@@ -67,8 +67,10 @@ F.arrivals=async function(){
   let warehouseMessage='';
   const itemList=(entries,delivery)=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>{
    const key=arrivalKey(item.id,item.arrival),received=!delivery&&warehouse.has(key);
-   const check=!delivery&&item.id?'<label style="display:inline-flex;min-height:36px;align-items:center;gap:8px"><input type="checkbox" style="width:20px;height:20px;accent-color:#136338" data-warehouse-arrival="'+attr(key)+'"'+
-    (received?' checked':'')+(!warehouseReady||pending.has(key)||!userCan('lots_work')?' disabled':'')+'> Arrivato · in magazzino</label>':'';
+   const markedBy=warehouse.get(key);
+   const operator=received&&markedBy!==undefined?' · <strong data-arrival-operator>'+esc(markedBy||'Utente non disponibile')+'</strong>':'';
+   const check=!delivery&&item.id?'<label style="display:inline-flex;min-height:36px;align-items:center;gap:8px"><input type="checkbox" style="width:20px;height:20px;margin:0;flex:none;accent-color:#136338" data-warehouse-arrival="'+attr(key)+'"'+
+    (received?' checked':'')+(!warehouseReady||pending.has(key)||!userCan('lots_work')?' disabled':'')+'><span>Arrivato · in magazzino'+operator+'</span></label>':'';
    return '<li style="margin-bottom:8px"><strong'+(received?' style="color:#12552e;background:#dff5e7;padding:2px 6px;border-radius:4px"':'')+'>'+
     esc(time.slice(11,16)||'Orario da definire')+' · '+party(item)+'</strong><br>'+
     (delivery?'Arrivo dello sporco: ':'Riconsegna del pulito: ')+'<strong>'+esc(dayTime(delivery?item.arrival:item.due))+'</strong>'+(check?'<div>'+check+'</div>':'')+'</li>';
@@ -107,9 +109,9 @@ F.arrivals=async function(){
     .find(input=>input.dataset.warehouseArrival===focusKey)?.focus({preventScroll:true});
   };
   async function readWarehouse(week){
-   const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_start:week});
+   const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrival_read',{p_start:week});
    if(error||!Array.isArray(rows))throw Error('Stato magazzino non disponibile.');
-   return rows.map(row=>arrivalKey(row.id,row.arrival));
+   return new Map(rows.map(row=>[arrivalKey(row.id,row.arrival),row.markedByName??null]));
   }
   async function loadWarehouse(){
    const request=++weekRequest;
@@ -118,10 +120,9 @@ F.arrivals=async function(){
    warehouseMessage='Caricamento stato magazzino…';
    render();
    try{
-    const keys=await readWarehouse(start);
+    const receipts=await readWarehouse(start);
     if(request!==weekRequest||!isOpen())return;
-    warehouse.clear();
-    for(const key of keys)warehouse.add(key);
+    warehouse=receipts;
     warehouseReady=true;
     warehouseMessage='';
    }catch{
@@ -144,8 +145,9 @@ F.arrivals=async function(){
     const {data:state,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_appointment:id,p_arrival:arrival,p_received:received});
     if(error||state?.received!==received)throw Error();
     if(request!==weekRequest||!panel.isConnected||!modal.open)return;
-    if(received)warehouse.add(key);else warehouse.delete(key);
+    if(received)warehouse.set(key,undefined);else warehouse.delete(key);
     warehouseMessage='';
+    requestRefresh();
    }catch{
     if(request!==weekRequest||!panel.isConnected||!modal.open)return;
     warehouseMessage='Modifica non confermata. Riapri il calendario per verificare lo stato.';
@@ -182,15 +184,15 @@ F.arrivals=async function(){
    refreshRunning=true;
    const request=weekRequest,writes=warehouseWrites;
    try{
-    const [next,keys]=await Promise.all([readCalendar(),readWarehouse(start)]);
+    const [next,receipts]=await Promise.all([readCalendar(),readWarehouse(start)]);
     if(!isOpen())return;
     if(request!==weekRequest||writes!==warehouseWrites||pending.size){refreshQueued=true;return;}
     const nextVersion=JSON.stringify(next);
-    if(nextVersion===calendarVersion&&warehouseReady&&keys.length===warehouse.size&&keys.every(key=>warehouse.has(key))&&!warehouseMessage)return;
+    const sameReceipts=receipts.size===warehouse.size&&Array.from(receipts).every(([key,name])=>warehouse.get(key)===name);
+    if(nextVersion===calendarVersion&&warehouseReady&&sameReceipts&&!warehouseMessage)return;
     calendar=next;
     calendarVersion=nextVersion;
-    warehouse.clear();
-    for(const key of keys)warehouse.add(key);
+    warehouse=receipts;
     warehouseReady=true;
     warehouseMessage='';
     render();

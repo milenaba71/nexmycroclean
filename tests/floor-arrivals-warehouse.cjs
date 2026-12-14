@@ -22,6 +22,8 @@ async function main() {
    grant usage on schema laundry_private,realtime to authenticated;
    create table laundry_production(id boolean primary key, data jsonb);
    create table laundry_clients(id text primary key,data jsonb);
+   create table auth.users(id uuid primary key,email text);
+   create table public.laundry_members(email text primary key,name text);
    create table laundry_private.client_schedules(data jsonb);
    create table realtime.messages(payload jsonb,event text,topic text,private boolean,extension text);
    alter table realtime.messages enable row level security;
@@ -51,15 +53,33 @@ async function main() {
     ('{"clientId":"A","active":true,"weekday":1,"deliveryDays":2,"arrivalTime":"08:00","deliveryTime":"09:00"}');
   `);
   await db.exec(fs.readFileSync('sql/calendar-warehouse-arrivals.sql','utf8'));
+  await db.exec(`
+   insert into auth.users values
+    ('10000000-0000-0000-0000-000000000001','uno@example.test'),
+    ('10000000-0000-0000-0000-000000000002','due@example.test'),
+    ('10000000-0000-0000-0000-000000000003','Precedente@example.test');
+   insert into public.laundry_members values
+    ('uno@example.test','Operatore <uno>'),('due@example.test','Operatore due'),
+    ('precedente@example.test','Operatore precedente');
+   insert into laundry_private.calendar_warehouse_arrivals(appointment_id,arrival,marked_by)
+   values ('legacy','2026-12-07T08:00','10000000-0000-0000-0000-000000000003');
+  `);
   await db.exec(fs.readFileSync('sql/floor-calendar-live.sql','utf8'));
+  await db.exec(fs.readFileSync('sql/calendar-warehouse-arrival-operator.sql','utf8'));
   const rpc = async (start, id, arrival, received) =>
    (await db.query('select public.laundry_calendar_warehouse_arrivals($1,$2,$3,$4) as data',
     [start, id, arrival, received])).rows[0].data;
 
+  const readReceipts=async week=>(await db.query('select public.laundry_calendar_warehouse_arrival_read($1) as data',[week])).rows[0].data;
+
   await db.exec('set role anon');
+  await assert.rejects(() => readReceipts('2026-12-14'), /permission denied/);
   await assert.rejects(() => rpc('2026-12-14'), /permission denied/);
   await assert.rejects(() => db.query('select public.laundry_floor_calendar()'), /permission denied/);
   await db.exec('set role authenticated');
+  assert.deepEqual(await readReceipts('2026-12-07'),[
+   {id:'legacy',arrival:'2026-12-07T08:00',markedByName:'Operatore precedente'}
+  ]);
   await assert.rejects(() => rpc(null,'cancelled','2026-12-14T11:00',true), /APPOINTMENT_UNAVAILABLE/);
   await assert.rejects(() => rpc(null,'arrival-a','2026-12-14T09:00',true), /APPOINTMENT_UNAVAILABLE/);
 
@@ -99,6 +119,7 @@ async function main() {
     removeChannel(){removedChannels++;},
     async rpc(name,args){
      if(name==='laundry_floor_calendar')return {data:(await db.query('select public.laundry_floor_calendar() as data')).rows[0].data};
+     if(name==='laundry_calendar_warehouse_arrival_read')return {data:await readReceipts(args.p_start)};
      operation=rpc(args.p_start,args.p_appointment,args.p_arrival,args.p_received);
      return {data:await operation};
     }
@@ -123,7 +144,10 @@ async function main() {
   assert.match($('[data-arrivals-results]').textContent,/Riconsegna del pulito/);
   assert(!checkboxes()[0].disabled);
   await toggle(checkboxes()[0],true);
+  for(let i=0;i<60&&!$('[data-arrival-operator]');i++)await new Promise(resolve=>setTimeout(resolve,25));
   assert(checkboxes()[0].checked);
+  assert.equal(checkboxes()[0].closest('label').querySelector('[data-arrival-operator]').textContent,'Operatore <uno>');
+  assert.equal($('uno'),null);
   assert.match(checkboxes()[0].closest('li').querySelector('strong').getAttribute('style'),/#dff5e7/);
   assert(!checkboxes()[1].checked);
 
@@ -132,6 +156,7 @@ async function main() {
   closeCalendar();
   await w.F.arrivals();
   assert(checkboxes()[0].checked && checkboxes()[0].disabled,'another viewer sees the saved arrival');
+  assert.equal($('[data-arrival-operator]').textContent,'Operatore <uno>','another station reads the original operator, not its own user');
   await assert.rejects(() => rpc(null,'arrival-a','2026-12-14T08:00',false), /FORBIDDEN/);
   assert.deepEqual(await rpc('2026-12-21'),[]);
 
@@ -142,11 +167,14 @@ async function main() {
   assert(checkboxes()[0].checked);
 
   await db.exec("set test.can_work='on'");
+  assert.deepEqual(await rpc(null,'arrival-a','2026-12-14T08:00',true),{received:true});
+  assert.equal((await readReceipts('2026-12-14'))[0].markedByName,'Operatore <uno>');
   mayWrite = true;
   closeCalendar();
   await w.F.arrivals();
   await toggle(checkboxes()[0],false);
   assert(!checkboxes()[0].checked);
+  assert.equal($('[data-arrival-operator]'),null);
   assert.equal(checkboxes()[0].closest('li').querySelector('strong').getAttribute('style'),null);
   assert.deepEqual(await rpc('2026-12-14'),[]);
 
