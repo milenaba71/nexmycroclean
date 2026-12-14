@@ -67,7 +67,8 @@ F.arrivals=async function(){
   let warehouseMessage='';
   const itemList=(entries,delivery)=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>{
    const key=arrivalKey(item.id,item.arrival),received=!delivery&&warehouse.has(key);
-   const operator=received?' · <strong data-arrival-operator>'+esc(warehouse.get(key)||'Utente non disponibile')+'</strong>':'';
+   const markedBy=warehouse.get(key);
+   const operator=received&&markedBy!==undefined?' · <strong data-arrival-operator>'+esc(markedBy||'Utente non disponibile')+'</strong>':'';
    const check=!delivery&&item.id?'<label style="display:inline-flex;min-height:36px;align-items:center;gap:8px"><input type="checkbox" style="width:20px;height:20px;margin:0;flex:none;accent-color:#136338" data-warehouse-arrival="'+attr(key)+'"'+
     (received?' checked':'')+(!warehouseReady||pending.has(key)||!userCan('lots_work')?' disabled':'')+'><span>Arrivato · in magazzino'+operator+'</span></label>':'';
    return '<li style="margin-bottom:8px"><strong'+(received?' style="color:#12552e;background:#dff5e7;padding:2px 6px;border-radius:4px"':'')+'>'+
@@ -108,7 +109,7 @@ F.arrivals=async function(){
     .find(input=>input.dataset.warehouseArrival===focusKey)?.focus({preventScroll:true});
   };
   async function readWarehouse(week){
-   const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_start:week});
+   const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrival_read',{p_start:week});
    if(error||!Array.isArray(rows))throw Error('Stato magazzino non disponibile.');
    return new Map(rows.map(row=>[arrivalKey(row.id,row.arrival),row.markedByName??null]));
   }
@@ -144,8 +145,9 @@ F.arrivals=async function(){
     const {data:state,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_appointment:id,p_arrival:arrival,p_received:received});
     if(error||state?.received!==received)throw Error();
     if(request!==weekRequest||!panel.isConnected||!modal.open)return;
-    if(received)warehouse.set(key,state.markedByName??null);else warehouse.delete(key);
+    if(received)warehouse.set(key,undefined);else warehouse.delete(key);
     warehouseMessage='';
+    requestRefresh();
    }catch{
     if(request!==weekRequest||!panel.isConnected||!modal.open)return;
     warehouseMessage='Modifica non confermata. Riapri il calendario per verificare lo stato.';
