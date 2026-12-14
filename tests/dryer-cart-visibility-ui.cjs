@@ -9,13 +9,26 @@ const cards=[
 ];
 const ctx={document,window:{floor:{openDryLot(){}}},F:{machineDepartment:'dryer'},dryState:{carts:cards,admin:true},washState:{batches:[]},db:{lots:cards.map(c=>({id:c.lotId,rows:[]}))},prod:{machines:[{id:'e1',kind:'dryer',name:'Essiccatoio 1'}]},dryError:'',page:'Produzione',prodTab:'board',current:null,
  cartDeliveryOrder:()=>0,userCan:()=>true,dryAllowedPrograms:()=>[{id:'p'}],washTime:s=>s||'',machineEndButton:()=>'<button>Ferma · asciugatura terminata</button>',washLotIdentity:b=>'<p>Lotto '+b.lot_id+'</p>',esc:s=>String(s??'').replaceAll('<','&lt;'),attr:String,lotSearchText:s=>String(s).toLowerCase(),waterCartSearch:ids=>ids.join(' '),activeWashCarts:()=>[],machineInfo:()=>({tone:'free',title:'LIBERO',detail:''}),button:()=>'',shell:html=>document.getElementById('app').innerHTML=html,$:s=>document.querySelector(s)};
+ctx.MachineLoadException={history:()=>''};
+ctx.washCartNoteBadges=new Map();
+ctx.queueWashCartNoteBadge=()=>{};
 vm.createContext(ctx);
 function include(file,names){const s=fs.readFileSync(file,'utf8'),found=[];function visit(n){if(!n||typeof n!=='object')return;if(n.type==='FunctionDeclaration'&&names.includes(n.id.name)){vm.runInContext(s.slice(n.start,n.end),ctx);found.push(n.id.name)}for(const v of Object.values(n))if(Array.isArray(v))v.forEach(visit);else if(v&&typeof v==='object')visit(v)}visit(acorn.parse(s,{ecmaVersion:'latest'}));assert.equal(found.length,names.length)}
 include('dryer-phase.js',['dryCartNumber','dryCartHeader','dryCompleted','dryActive','dryStatus','dryCard','dryCanStart','drySection','dryRenderProduction']);
+include('wash-batches.js',['washCartNoteButton','updateWashCartNoteBadge']);
 include('operator-view.js',['dryQueueMarkup','drawMachines','washQueueSearchMarkup']);
 const src=fs.readFileSync('operator-view.js','utf8');vm.runInContext(src.slice(src.indexOf('F.filterWater=function'),src.indexOf('function washQueueSearchMarkup')),ctx);
 ctx.busy=()=>false;ctx.F.openLot=(id,phase)=>{ctx.opened={id,phase}};vm.runInContext(src.slice(src.indexOf('F.openDryLot=function'),src.indexOf('function dryQueueMarkup')),ctx);ctx.F.foldDepartment='clean';ctx.F.openDryLot(113);assert.equal(ctx.F.foldDepartment,null);assert.deepEqual(ctx.opened,{id:113,phase:'fold'});
+ctx.updateWashCartNoteBadge('pending',true,1);
 ctx.drawMachines();assert.equal(document.querySelectorAll('[data-wash-department]').length,4);
+for(const card of document.querySelectorAll('[data-dry-batch]')){
+ const notes=card.querySelector('[data-cart-note-badge]');
+ assert.equal(notes.dataset.cart,card.dataset.dryBatch,'drying uses the originating wash cart note');
+ assert.equal(notes.getAttribute('onclick'),'openWashCartNote(this.dataset.cart)');
+ assert.equal(notes.querySelector('span').hidden,card.dataset.dryBatch!=='pending');
+}
+ctx.updateWashCartNoteBadge('running',true,2);
+assert.equal(document.querySelector('[data-dry-batch="running"] [data-cart-note-badge] span').hidden,false);
 assert.equal(document.querySelectorAll('[data-dry-batch]').length,4,'active and finished cards remain visible, empty pending excluded');
 const done=document.querySelector('[data-dry-batch="done"]');assert.match(done.textContent,/N° 194/);assert.match(done.textContent,/ASCIUGATURA TERMINATA/);assert.match(done.textContent,/Essiccatoio 3/);assert.match(done.textContent,/Lotto 113/);assert(!done.innerHTML.includes('dryStartDialog'));assert.match(done.textContent,/Apri lotto in piegatura/);
 assert.match(document.querySelector('[data-dry-batch="running"]').textContent,/ASCIUGATURA/);
