@@ -17,10 +17,10 @@ function evidence(snapshot,{query='',page=0,now=new Date()}={}){
   const remaining=quantity(o.remaining),ordered=quantity(o.quantity),due=day(o.due);
   if(remaining===0)continue;
   rows.push({id:item.id,code:text(o.code),customerOrder:text(o.customerOrder),clients,due,
-   priority:!due?'Data da definire':due<today?'Scaduto':due===today?'Oggi':'Prossime consegne',
+   priority:remaining===null?'Quantità da verificare':!due?'Data da definire':due<today?'Scaduto':due===today?'Oggi':'Prossime consegne',
    daysOverdue:due&&due<today?Math.round((Date.parse(today)-Date.parse(due))/86400000):0,
    quantity:ordered,remaining,delivered:ordered!==null&&remaining!==null&&remaining<=ordered?ordered-remaining:null,
-   quantityWarning:remaining===null?'Quantità residua non disponibile':ordered!==null&&remaining>ordered?'Residuo superiore alla quantità ordinata: verificare':null,
+   quantityWarning:remaining===null?(typeof o.remaining==='number'&&Number.isFinite(o.remaining)&&o.remaining<0?'Residuo negativo ('+o.remaining+'): verificare in Airtable':'Quantità residua non disponibile'):ordered!==null&&remaining>ordered?'Residuo superiore alla quantità ordinata: verificare':null,
    status:text(o.status),productionLot:text(o.productionLot),texoCode:text(o.texoCode),notes:text(o.notes).slice(0,300),
    sourceReadAt:item.sourceReadAt||null,syncedAt:item.syncedAt||null});
  }
