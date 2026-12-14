@@ -42,6 +42,26 @@ function evidence(r){
  return {asOf:r.asOf,from:r.from,days:r.days,minutes:r.minutes,unknown:r.unknown,machines:r.machines,recurrences:r.recurrences,excludedTests:r.excludedTests.length,totalTickets:r.tickets.length,includedTickets:selected.length,
   tickets:selected.map(t=>({id:t.id,machineId:t.machineId,status:t.status,blocking:t.blocking,description:text(t.description),createdAt:t.createdAt,unknown:t.unknown,reopens:t.reopens,maintenance:Object.fromEntries(['kind','component','errorCode','cause','work','parts','nextDate'].map(k=>[k,text(t.maintenance?.[k])])),historyTruncated:t.history.length>8,history:t.history.slice(-8).map(h=>({at:h.at,status:h.status,blocking:h.blocking,note:text(h.note)}))}))};
 }
-root.MaintenanceCore={report,evidence,downtime,union,isTest};
+function upcoming(state,{days=7,query=''}={}){
+ const {today,machines,plans}=state||{};
+ const cutoff=new Date(today+'T12:00:00Z');
+ if(!Number.isFinite(cutoff.getTime())||!Array.isArray(machines)||!Array.isArray(plans))throw Error('DATA_UNAVAILABLE');
+ cutoff.setUTCDate(cutoff.getUTCDate()+days);
+ const through=cutoff.toISOString().slice(0,10);
+ const machineNames=new Map(machines.map(machine=>[machine.id,machine.name]));
+ const needle=norm(query);
+ const items=plans
+  .filter(plan=>plan.active&&plan.next_date&&plan.next_date<=through)
+  .map(plan=>({
+   machine:machineNames.get(plan.machine_id)||plan.machine_id,
+   title:plan.title,
+   due:plan.next_date,
+   status:plan.next_date<today?'overdue':plan.next_date===today?'today':'upcoming'
+  }))
+  .filter(item=>!needle||norm(item.machine+' '+item.title).includes(needle))
+  .sort((a,b)=>a.due.localeCompare(b.due)||a.machine.localeCompare(b.machine)||a.title.localeCompare(b.title));
+ return {today,through,items};
+}
+root.MaintenanceCore={report,evidence,downtime,union,isTest,upcoming};
 if(typeof module!=='undefined')module.exports=root.MaintenanceCore;
 })(globalThis);
