@@ -45,7 +45,48 @@ function washCartNumberMarkup(batch){
  if(!numbers.length)return '';
  return '<div class="wash-cart-number" style="padding:12px 16px;margin-bottom:12px;border-radius:12px;background:#213d75;color:white"><span style="display:block;font-size:14px;font-weight:700">'+(numbers.length>1?'CARRELLI':'CARRELLO')+'</span><strong style="display:block;font-size:36px;line-height:1.2;overflow-wrap:anywhere">'+numbers.map(n=>'N° '+esc(String(n))).join(' · ')+'</strong><div data-wash-running-label'+(batch.state==='running'?'':' hidden')+' style="margin-top:10px;padding:6px 10px;border-radius:6px;background:#fff0aa;color:#213d75;font-size:22px;font-weight:800;letter-spacing:1px">LAVAGGIO</div></div>';
 }
-function washCard(b){let remaining=Math.max(0,Math.ceil((new Date(b.expected_end)-Date.now())/60000)),l=db.lots.find(l=>l.id===b.lot_id);return `<article class="wash-cart ${b.state}" data-wash-batch="${esc(b.id)}" data-wash-state="${esc(b.state)}">${washCartNumberMarkup(b)}${MachineLoadException.history(b.events)}<div><b>${esc(b.program_name)} · ${esc(b.machine_name)}</b>${washLotIdentity(b)}</div><strong>${b.quantity}/${b.capacity} prodotti</strong><p data-wash-timer>${washStatus(b)}${b.state==='running'?` · ${remaining} min · fine prevista ${washTime(b.expected_end)}`:''}</p>${['gathering','ready','blocked'].includes(b.state)&&userCan('production_execute')?`<button class="btn" onclick="washStartDialog('${b.id}')">${b.state==='blocked'?'Riavvia ciclo completo':b.quantity<b.capacity?'Avvia macchinata parziale':'Avvia macchinata'}</button>`:''}${b.state==='running'&&userCan('production_execute')?`<button class="btn secondary" onclick="washInterrupt('${b.id}')">Segnala interruzione</button>`:''}</article>`}
+function washFinishedMarkup(batch){
+ if(batch.state!=='estimated')return '';
+ return '<div role="status" style="border:2px solid #22824c;border-radius:10px;padding:10px 14px;background:#dff5e7;color:#12552e"><strong style="display:block;font-size:22px">FINE LAVAGGIO</strong><span>Durata prevista del ciclo raggiunta</span></div>';
+}
+function washCartNoteButton(batch){
+ return batch?.id?'<button type="button" class="btn secondary" onclick="openWashCartNote(this.dataset.cart)" data-cart="'+esc(batch.id)+'">Note carrello</button>':'';
+}
+async function openWashCartNote(batchId){
+ if(lotBusy())return notify('Attendi la registrazione in corso.');
+ const modal=$('#modal');
+ show('<h2>Note carrello</h2><form id="washCartNoteForm"><label>Nota condivisa<textarea name="note" rows="5" maxlength="2000" disabled></textarea></label><p role="status">Caricamento…</p><div class="tools"><button type="submit" class="btn" hidden>Salva nota</button><button type="button" class="btn secondary">Chiudi</button></div></form>');
+ const form=$('#washCartNoteForm'),field=form.elements.note,status=form.querySelector('[role=status]'),saveButton=form.querySelector('[type=submit]');
+ form.querySelector('[type=button]').onclick=()=>modal.close();
+ const request=async payload=>{
+  const {data,error}=await appSupabase.rpc('laundry_wash_cart_note',{p_batch:batchId,...payload});
+  if(error)throw Error(error.message);
+  return data;
+ };
+ try{
+  const loaded=await request({});
+  if(!form.isConnected||!modal.open)return;
+  status.textContent='';
+  field.value=loaded.note;
+  field.disabled=false;
+  field.readOnly=!userCan('lots_work');
+  saveButton.hidden=field.readOnly;
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(saveButton.disabled||field.readOnly)return;
+   saveButton.disabled=true;field.readOnly=true;
+   try{
+    const saved=await request({p_note:field.value,p_revision:loaded.revision});
+    loaded.revision=saved.revision;
+    field.value=saved.note;
+    status.textContent='Nota condivisa salvata.';
+   }catch(error){
+    status.textContent=error.message.includes('CART_NOTE_CONFLICT')?'Un collega ha modificato la nota. Copia il tuo testo, poi riapri la nota per vedere la versione aggiornata.':error.message;
+   }finally{saveButton.disabled=false;field.readOnly=false;}
+  };
+ }catch(error){status.textContent='Nota non disponibile. '+error.message;}
+}
+function washCard(b){let remaining=Math.max(0,Math.ceil((new Date(b.expected_end)-Date.now())/60000)),l=db.lots.find(l=>l.id===b.lot_id);return `<article class="wash-cart ${b.state}" data-wash-batch="${esc(b.id)}" data-wash-state="${esc(b.state)}">${washCartNumberMarkup(b)}${washFinishedMarkup(b)}${MachineLoadException.history(b.events)}<div><b>${esc(b.program_name)} · ${esc(b.machine_name)}</b>${washLotIdentity(b)}</div><strong>${b.quantity}/${b.capacity} prodotti</strong><p data-wash-timer>${washStatus(b)}${b.state==='running'?` · ${remaining} min · fine prevista ${washTime(b.expected_end)}`:''}</p>${['gathering','ready','blocked'].includes(b.state)&&userCan('production_execute')?`<button class="btn" onclick="washStartDialog('${b.id}')">${b.state==='blocked'?'Riavvia ciclo completo':b.quantity<b.capacity?'Avvia macchinata parziale':'Avvia macchinata'}</button>`:''}${b.state==='running'&&userCan('production_execute')?`<button class="btn secondary" onclick="washInterrupt('${b.id}')">Segnala interruzione</button>`:''}${washCartNoteButton(b)}</article>`}
 function washLotCartGroups(batches){
  const pending=[],started=[];
  for(const b of washDistinctLoads(batches)){
