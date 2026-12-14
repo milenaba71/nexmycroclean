@@ -49,8 +49,41 @@ function washFinishedMarkup(batch){
  if(batch.state!=='estimated')return '';
  return '<div role="status" style="border:2px solid #22824c;border-radius:10px;padding:10px 14px;background:#dff5e7;color:#12552e"><strong style="display:block;font-size:22px">FINE LAVAGGIO</strong><span>Durata prevista del ciclo raggiunta</span></div>';
 }
+const washCartNoteBadges=new Map();
+const washCartNoteQueue=new Set();
+let washCartNoteTimer;
+function updateWashCartNoteBadge(id,hasNote,revision){
+ if((washCartNoteBadges.get(id)?.revision??-1)>revision)return;
+ washCartNoteBadges.set(id,{hasNote,revision,readAt:Date.now()});
+ for(const control of document.querySelectorAll('[data-cart-note-badge]')){
+  if(control.dataset.cart!==id)continue;
+  control.querySelector('span').hidden=!hasNote;
+  control.setAttribute('aria-label',hasNote?'Note carrello · 1 nota salvata':'Note carrello');
+ }
+}
+function queueWashCartNoteBadge(id){
+ if(Date.now()-(washCartNoteBadges.get(id)?.readAt??0)<15000)return;
+ washCartNoteQueue.add(id);
+ if(washCartNoteTimer)return;
+ washCartNoteTimer=setTimeout(async()=>{
+  washCartNoteTimer=null;
+  const ids=[...washCartNoteQueue];
+  washCartNoteQueue.clear();
+  for(let offset=0;offset<ids.length;offset+=200){
+   try{
+    const {data,error}=await appSupabase.rpc('laundry_wash_cart_note_badges',{p_batches:ids.slice(offset,offset+200)});
+    if(!error)for(const item of data||[])updateWashCartNoteBadge(item.batch_id,item.has_note,item.revision);
+   }catch{/* Il pulsante resta disponibile anche se il badge non si aggiorna. */}
+  }
+ },50);
+}
 function washCartNoteButton(batch){
- return batch?.id?'<button type="button" class="btn secondary" onclick="openWashCartNote(this.dataset.cart)" data-cart="'+esc(batch.id)+'">Note carrello</button>':'';
+ if(!batch?.id)return '';
+ const hasNote=washCartNoteBadges.get(batch.id)?.hasNote;
+ queueWashCartNoteBadge(batch.id);
+ return '<button type="button" class="btn secondary" style="position:relative" aria-label="'+
+  (hasNote?'Note carrello · 1 nota salvata':'Note carrello')+'" onclick="openWashCartNote(this.dataset.cart)" data-cart="'+esc(batch.id)+'" data-cart-note-badge>Note carrello'+
+  '<span aria-hidden="true"'+(hasNote?'':' hidden')+' style="position:absolute;top:-9px;right:-7px;min-width:20px;padding:1px 5px;border:2px solid white;border-radius:20px;background:#b81749;color:#fff;font-size:12px;font-weight:700;text-align:center">1</span></button>';
 }
 async function openWashCartNote(batchId){
  if(lotBusy())return notify('Attendi la registrazione in corso.');
@@ -67,6 +100,7 @@ async function openWashCartNote(batchId){
   const loaded=await request({});
   if(!form.isConnected||!modal.open)return;
   status.textContent='';
+  updateWashCartNoteBadge(batchId,!!loaded.note,loaded.revision);
   field.value=loaded.note;
   field.disabled=false;
   field.readOnly=!userCan('lots_work');
@@ -79,6 +113,7 @@ async function openWashCartNote(batchId){
     const saved=await request({p_note:field.value,p_revision:loaded.revision});
     loaded.revision=saved.revision;
     field.value=saved.note;
+    updateWashCartNoteBadge(batchId,!!saved.note,saved.revision);
     status.textContent='Nota condivisa salvata.';
    }catch(error){
     status.textContent=error.message.includes('CART_NOTE_CONFLICT')?'Un collega ha modificato la nota. Copia il tuo testo, poi riapri la nota per vedere la versione aggiornata.':error.message;
