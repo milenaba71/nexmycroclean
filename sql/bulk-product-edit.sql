@@ -9,10 +9,10 @@ begin
  select revision into rev from public.laundry_meta where id for update;
  if p_revision is distinct from rev then raise exception 'REVISION_CONFLICT';end if;
  for field_key,field_value in select key,value#>>'{}' from jsonb_each(p_patch) loop
-  if field_key not in ('type','size','color','client','dept','name','ARMADIO','POSIZIONE','ESTERNA','NOTE','estimatedBirthDate') or jsonb_typeof(p_patch->field_key)<>'string' or length(field_value)>(case when field_key='NOTE' then 5000 else 150 end) then raise exception 'INVALID_PRODUCT_PATCH';end if;
+  if field_key not in ('type','size','color','client','dept','name','ARMADIO','POSIZIONE','ESTERNA','NOTE','estimatedBirthDate','personalization') or jsonb_typeof(p_patch->field_key)<>'string' or length(field_value)>(case when field_key='NOTE' then 5000 else 150 end) then raise exception 'INVALID_PRODUCT_PATCH';end if;
   if field_key in ('type','size','color','client') and btrim(field_value)='' then raise exception 'INVALID_CATALOG_VALUE';end if;
-  if field_key='estimatedBirthDate' and field_value<>'' then
-   if field_value !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception 'INVALID_BIRTH_DATE';end if;
+  if field_key in ('estimatedBirthDate','personalization') and field_value<>'' then
+   if field_value !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception '%',case when field_key='personalization' then 'INVALID_PERSONALIZATION_DATE' else 'INVALID_BIRTH_DATE' end;end if;
    perform field_value::date;
   end if;
   if field_key='type' and not exists(select 1 from public.laundry_types where name=field_value and active) then raise exception 'INVALID_CATALOG_VALUE';end if;
@@ -26,9 +26,9 @@ begin
   if g is null then skipped:=skipped||jsonb_build_array(jsonb_build_object('id',pid,'reason','Prodotto non più presente'));continue;end if;
   next_product:=g;
   for field_key,field_value in select key,value#>>'{}' from jsonb_each(p_patch) loop
-   raw_key:=case field_key when 'type' then 'TIPO' when 'size' then 'TAGLIA' when 'color' then 'COLORE' when 'client' then 'AZIENDA' when 'dept' then 'REPARTO' when 'name' then 'NOME E COGNOME' when 'estimatedBirthDate' then 'DATA PRESUNTA NASCITA INDUMENTO' else field_key end;
+   raw_key:=case field_key when 'type' then 'TIPO' when 'size' then 'TAGLIA' when 'color' then 'COLORE' when 'client' then 'AZIENDA' when 'dept' then 'REPARTO' when 'name' then 'NOME E COGNOME' when 'estimatedBirthDate' then 'DATA PRESUNTA NASCITA INDUMENTO' when 'personalization' then 'DATA DI PERSONALIZZAZIONE' else field_key end;
    if field_key in ('type','size','color','client','dept','name') then next_product:=jsonb_set(next_product,array[field_key],to_jsonb(field_value));end if;
-   if field_key='estimatedBirthDate' and field_value<>'' then field_value:=to_char(field_value::date,'DD/MM/YYYY');end if;
+   if field_key in ('estimatedBirthDate','personalization') and field_value<>'' then field_value:=to_char(field_value::date,'DD/MM/YYYY');end if;
    next_product:=jsonb_set(next_product,'{raw}',coalesce(next_product->'raw','{}')||jsonb_build_object(raw_key,field_value));
   end loop;
   if next_product=g then unchanged:=array_append(unchanged,pid);continue;end if;
