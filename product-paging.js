@@ -98,7 +98,8 @@ checkedProcess=async function(code){
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
   productsHydrate(r.rows);productRemote.pinned=r.rows.map(g=>g.id);
   const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
-  const error=await checkedBeforePaging(canonical);
+  // Entry validates the physical code again when saving. Other phases use the lot row ID.
+  const error=await checkedBeforePaging(phase==='Entrata'?lookupCode:canonical);
   status(error?'error':'refresh',error);
   return error;
  }catch(e){const message=e.message||'Registrazione non completata.';status('error',message);return message}

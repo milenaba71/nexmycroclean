@@ -12,4 +12,39 @@ const section=source.slice(source.indexOf('async function productsLookupForScan'
  lookupError=null;ctx.productsRead=async()=>{ctx.current={id:2,rows:[{code:'internal-1',state:'In lavorazione'}]};return {rows:[{id:'internal-1',barcode:'PRINT-1'}]}};
  assert.match(await ctx.checkedProcess('PRINT-1'),/Schermata cambiata/);assert.equal(saved,1);
  console.log('PASS uncached printed barcode, canonical ID, duplicate guard, quality guard, visible lookup errors and navigation race');
+ const workflow=fs.readFileSync('lot-workflow.js','utf8');
+ const entryProcessing=workflow.split('\n').find(line=>line.startsWith('checkedProcess=async function(code)'));
+ const entryAcquisition=workflow.slice(workflow.indexOf('async function acquireLotProductWithType('),workflow.indexOf('async function retryPendingLotType('));
+ const garment={id:'OLD-TAG',barcode:'ACTIVE-TAG',type:'Tuta'};
+ const entryWrites=[],warningChecks=[];
+ const entry={
+  current:{id:3,rows:[]},stage:'Entrata',db:{garments:[garment]},productRemote:{pinned:[]},
+  window:{},setTimeout,clearTimeout,AbortController,cloudFlush:async()=>{},
+  resolveBarcode:code=>code===garment.barcode?garment.id:code,
+  warningCheck:async code=>{warningChecks.push(code);return null},
+  selectedProcessing:()=>({id:'relabel'}),pendingTypeFor:()=>null,cloudAccept(){},
+  chooseNewLotProductType(){throw Error('Capo già esistente')},
+  productsRead:async({code})=>{
+   if(code!==garment.barcode)throw Error('TAG_NOT_IN_USE');
+   return {rows:[garment]};
+  },
+  productsHydrate:rows=>{entry.db.garments=rows},
+  lotAtomicRequest:async(action,payload)=>{
+   entryWrites.push({action,code:payload.code});
+   if(payload.code!==garment.barcode)throw Error('TAG_NOT_IN_USE');
+   return {};
+  }
+ };
+ vm.createContext(entry);
+ vm.runInContext(entryProcessing+'\n'+entryAcquisition+'\n'+section,entry);
+ entry.activeScanJob={code:garment.id,rawCode:garment.barcode,lotId:3,phase:'Entrata'};
+ assert.equal(await entry.checkedProcess(garment.id),null,'a queued scan must send the active tag to entry');
+ entry.activeScanJob=null;
+ entry.db.garments=[];
+ assert.equal(await entry.checkedProcess(garment.barcode),null,'a direct RFID scan must send the active tag to entry');
+ assert.deepEqual(entryWrites,[{action:'lot_acquire',code:garment.barcode},{action:'lot_acquire',code:garment.barcode}]);
+ assert.deepEqual(warningChecks,[garment.id,garment.id],'product warnings still use the internal identifier');
+ assert.match(await entry.checkedProcess(garment.id),/TAG_NOT_IN_USE/,'a physically scanned released tag remains blocked');
+ assert.equal(entryWrites.length,2);
+ console.log('PASS entry saves the scanned tag, uses the internal ID for warnings and rejects released tags');
 })().catch(e=>{console.error(e);process.exitCode=1});
