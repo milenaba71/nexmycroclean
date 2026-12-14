@@ -29,6 +29,9 @@ function floorCalendarWeek(appointments,start){
  }
  return days.map(day=>({day,...buckets.get(day)}));
 }
+function normalizeArrivalSearch(value){
+ return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('it');
+}
 F.arrivals=async function(){
  if(busy())return notify('Attendi la registrazione in corso.');
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome'}).format(new Date());
@@ -44,18 +47,29 @@ F.arrivals=async function(){
   const shortDate=day=>day.slice(8,10)+'/'+day.slice(5,7)+'/'+day.slice(0,4);
   const itemList=entries=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>
    '<li><strong>'+esc(time.slice(11,16))+' · '+esc(clientName(item.clientId))+'</strong><br>'+esc(calendarDepartmentName(item))+'</li>').join('')+'</ul>':'<p class="muted">Nessun movimento previsto.</p>';
+  body.innerHTML=`<div class="tools" style="align-items:center;flex-wrap:wrap">
+   <label style="display:flex;align-items:center;gap:8px;flex:1 1 200px;min-width:0"><strong>Cerca</strong><input id="floorArrivalsSearch" type="search" placeholder="Cliente o reparto" style="width:100%;min-width:0"></label>
+   ${button('Settimana precedente','', 'secondary','data-week="-7"')}${button('Questa settimana','','secondary','data-week="0"')}${button('Settimana successiva','','secondary','data-week="7"')}</div>
+   <div data-arrivals-results></div>`;
+  const search=body.querySelector('#floorArrivalsSearch');
+  const results=body.querySelector('[data-arrivals-results]');
   const render=()=>{
-   const days=floorCalendarWeek(appointments,start);
-   body.innerHTML=`<div class="tools">${button('Settimana precedente','', 'secondary','data-week="-7"')}${button('Questa settimana','','secondary','data-week="0"')}${button('Settimana successiva','','secondary','data-week="7"')}</div>
-    <p><strong>${shortDate(start)} – ${shortDate(days[6].day)}</strong></p>
-    ${days.map(({day,arrivals,deliveries})=>`<section class="panel" style="padding:12px;margin:8px 0"><h3>${weekDays[PC.weekday(day)]} ${shortDate(day)}</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px"><div><strong>Arrivi · sporco</strong>${itemList(arrivals)}</div><div><strong>Consegne · pulito</strong>${itemList(deliveries)}</div></div></section>`).join('')}`;
-   body.querySelectorAll('[data-week]').forEach(control=>control.onclick=()=>{
-    const offset=Number(control.dataset.week);
-    start=offset?PC.dateAdd(start,offset):monday(today);
-    render();
-    body.querySelector('[data-week="'+offset+'"]').focus({preventScroll:true});
-   });
+   const terms=normalizeArrivalSearch(search.value).split(/\s+/).filter(Boolean);
+   const filtered=terms.length?appointments.filter(item=>{
+    const label=normalizeArrivalSearch(clientName(item.clientId)+' '+calendarDepartmentName(item));
+    return terms.every(term=>label.includes(term));
+   }):appointments;
+   const days=floorCalendarWeek(filtered,start);
+   const hasMatches=days.some(day=>day.arrivals.length||day.deliveries.length);
+   results.innerHTML=`<p><strong>${shortDate(start)} – ${shortDate(days[6].day)}</strong></p>
+    ${terms.length&&!hasMatches?'<p>Nessun arrivo o consegna corrisponde alla ricerca in questa settimana.</p>':days.map(({day,arrivals,deliveries})=>`<section class="panel" style="padding:12px;margin:8px 0"><h3>${weekDays[PC.weekday(day)]} ${shortDate(day)}</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px"><div><strong>Arrivi · sporco</strong>${itemList(arrivals)}</div><div><strong>Consegne · pulito</strong>${itemList(deliveries)}</div></div></section>`).join('')}`;
   };
+  search.addEventListener('input',render);
+  body.querySelectorAll('[data-week]').forEach(control=>control.onclick=()=>{
+   const offset=Number(control.dataset.week);
+   start=offset?PC.dateAdd(start,offset):monday(today);
+   render();
+  });
   render();
  }catch(error){
   if(panel.isConnected&&modal.open)body.textContent='Impossibile caricare il calendario. Chiudi e riprova. '+calendarError(error);
