@@ -161,7 +161,7 @@ async function cloudDrain(){
  }finally{cloudBusy=false}
 }
 async function cloudFlush(){while(cloudBusy)await new Promise(r=>setTimeout(r,80));if(cloudStopped)throw Error('Salvataggio in attesa: le modifiche sono conservate. Usa Riprova salvataggio.');if(cloudQueue.length){await cloudDrain();if(cloudStopped)throw cloudDrain.error||Error('Salvataggio in attesa.')}}
-async function cloudRefresh(){try{await cloudFlush();cloudAccept(await cloudRequest())}catch(e){notify(e.message)}}
+async function cloudRefresh(){try{await cloudFlush();cloudAccept(await cloudRequest());return true}catch(e){notify(e.message);return false}}
 async function createLot(e){e.preventDefault();let button=e.submitter;if(button)button.disabled=true;try{await cloudFlush();let f=new FormData(e.target);let r=await cloudRequest('lot_create',{revision:cloudRevision,client:f.get('client'),colli:+f.get('colli'),due:f.get('due')});$('#modal').close();cloudAccept(await cloudRequest(),false);openLot(r.lot.id);cloudDecorate();notify('Lotto creato sul database: '+lotno(r.lot))}catch(err){notify(err.message);if(button)button.disabled=false}}
 async function usersView(){if(cloudUser.role!=='admin')return notify('Accesso riservato agli amministratori.');$('#app').innerHTML=heading('Utenti e ruoli','Gestisci gli accessi operativi al gestionale.',`<button class="btn" onclick="editUser()">＋ Nuovo utente</button>`)+`<div class="panel" id="userList"><div class="empty">Caricamento…</div></div><div class="notice">Gli utenti accedono con email e password personali. Il Super amministratore può assegnare una password manuale. Se non la assegna, il collega usa “Primo accesso”. Il salvataggio non invia email.</div>`;try{let users=await cloudRequest('users',{});window.laundryUsers=users;$('#userList').innerHTML=`<div class="scroll"><table><thead><tr><th>Nome</th><th>Email</th><th>Ruolo</th><th>Stato</th><th></th></tr></thead><tbody>${users.map((u,i)=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${cloudRole(u.role)}</td><td>${badge(u.active?'Attivo':'Disattivato')}</td><td><button class="link" onclick="editUser(${i})">Modifica →</button></td></tr>`).join('')}</tbody></table></div>`}catch(e){$('#userList').innerHTML=`<div class="notice">${esc(e.message)}</div>`}}
 function editUser(index){let u=Number.isInteger(index)?window.laundryUsers[index]:{name:'',email:'',role:'operator',active:true};show(`<h2>${u.email?'Modifica utente':'Nuovo utente'}</h2><form onsubmit="saveUser(event)"><label>Nome e cognome<input name="name" required value="${esc(u.name)}"></label><label>Email di accesso<input name="email" type="email" required ${u.email?'readonly':''} value="${esc(u.email)}"></label><label>Ruolo<select name="role"><option value="admin" ${u.role==='admin'?'selected':''}>Amministratore</option><option value="operator" ${u.role==='operator'?'selected':''}>Operatore</option><option value="viewer" ${u.role==='viewer'?'selected':''}>Sola lettura</option></select></label><label>Stato<select name="active"><option value="yes" ${u.active?'selected':''}>Attivo</option><option value="no" ${!u.active?'selected':''}>Disattivato</option></select></label><label>Password da assegnare (facoltativa)<input name="manualPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128"><button type="button" class="link" aria-pressed="false" onclick="const input=this.previousElementSibling;const visible=input.type==='password';input.type=visible?'text':'password';this.textContent=visible?'Nascondi password':'Mostra password';this.setAttribute('aria-pressed',String(visible))">Mostra password</button></label><label>Ripeti password<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128"><button type="button" class="link" aria-pressed="false" onclick="const input=this.previousElementSibling;const visible=input.type==='password';input.type=visible?'text':'password';this.textContent=visible?'Nascondi password':'Mostra password';this.setAttribute('aria-pressed',String(visible))">Mostra password</button></label><p class="wide">Minimo 12 caratteri. Compila per assegnare o sostituire la password. Lascia entrambi i campi vuoti per non cambiarla. Con la password assegnata il collega può accedere direttamente.</p><p class="wide" id="userSaveError" role="alert"></p><p class="wide">Amministratore: anagrafiche, utenti e operazioni.<br>Operatore: lotti, entrata, lavorazione e uscita.<br>Sola lettura: consultazione ed esportazione.</p><div class="wide"><button class="btn">Salva utente</button><button type="button" class="btn secondary" onclick="document.querySelector('dialog').close()">Annulla</button></div></form>`)}
@@ -187,29 +187,68 @@ async function cloudRecoverAccess(){
  try{for(const suffix of ['', '-code-verifier', '-user'])localStorage.removeItem(key+suffix)}catch{cloudBootError('Il browser non consente di ripristinare la sessione. Apri il gestionale in una nuova scheda.');return}
  location.reload();
 }
-// Other workstations may invalidate data, but must never rebuild the current form.
-function cloudUpdatesAvailable(){
- if(document.getElementById('cloudUpdatesAvailable'))return;
- const note=document.createElement('div');note.id='cloudUpdatesAvailable';note.setAttribute('role','status');
- note.style='position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(120px + env(safe-area-inset-bottom));z-index:20;box-sizing:border-box;max-width:min(320px,calc(100vw - 32px));padding:12px;background:#fff8e6;border:1px solid #d5ab45;border-radius:10px';
- note.innerHTML='Nuovi dati disponibili. La tua pagina resta invariata. <button type="button" class="link" id="cloudApplyUpdates">Aggiorna quando hai finito</button>';
- document.body.append(note);
- document.getElementById('cloudApplyUpdates').onclick=async()=>{
-  if(document.querySelector('#modal')?.open)return notify('Completa o chiudi prima la scheda aperta.');
+// Keep background updates pending until the operator leaves the active work screen.
+let cloudUpdatePending=false,cloudUpdateObserver,cloudUpdateApplying=false;
+function cloudUpdateNoticeAllowed(){
+ const floor=window.floor;
+ if(floor?.active&&['lot','repair','labels'].includes(floor.screen))return false;
+ if(current&&$('#scan'))return false;
+ return cloudViewCanRefresh()&&!(typeof lotBusy==='function'&&lotBusy())&&!floor?.loading;
+}
+function cloudSyncUpdateNotice(){
+ const existing=$('#cloudUpdatesAvailable');
+ if(!cloudUpdatePending||!cloudUpdateNoticeAllowed()){
+  existing?.remove();
+  return;
+ }
+ const app=$('#app');
+ if(!app||existing)return;
+ const note=document.createElement('div');
+ note.id='cloudUpdatesAvailable';
+ note.className='notice';
+ note.style='display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin:0 0 12px;padding:8px 12px';
+ note.innerHTML='<span role="status">Nuovi dati disponibili</span><button type="button" class="link" id="cloudApplyUpdates">Aggiorna dati</button>';
+ const apply=note.querySelector('button');
+ apply.disabled=cloudUpdateApplying;
+ apply.onclick=async()=>{
+  if(cloudUpdateApplying||!cloudUpdateNoticeAllowed())return;
   if(!confirm('Aggiornare la schermata? Prima salva eventuali campi o selezioni ancora in corso.'))return;
-  if(window.floor?.active)await window.floor.refresh();else await cloudRefresh();
-  note.remove();
+  const floor=window.floor;
+  cloudUpdateApplying=true;apply.disabled=true;
+  try{
+   if(floor?.active){await floor.refresh();if(!floor.error)cloudUpdatePending=false;}
+   else if(await cloudRefresh())cloudUpdatePending=false;
+  }finally{
+   cloudUpdateApplying=false;
+   apply.disabled=false;
+   const activeButton=$('#cloudApplyUpdates');
+   if(activeButton)activeButton.disabled=false;
+   cloudSyncUpdateNotice();
+  }
  };
+ app.prepend(note);
+}
+function cloudUpdatesAvailable(){
+ cloudUpdatePending=true;
+ if(!cloudUpdateObserver){
+  cloudUpdateObserver=new MutationObserver(cloudSyncUpdateNotice);
+  const app=$('#app'),modal=$('#modal');
+  if(app)cloudUpdateObserver.observe(app,{childList:true});
+  if(modal)cloudUpdateObserver.observe(modal,{attributes:true,attributeFilter:['open']});
+  document.addEventListener('focusin',cloudSyncUpdateNotice);
+ }
+ cloudSyncUpdateNotice();
 }
 let cloudCheckingVersion=false;
 function cloudViewCanRefresh(){
  const field=document.activeElement;
  return cloudUser&&!document.hidden&&!cloudBusy&&!cloudStopped&&!cloudQueue.length&&
-  !(typeof scanningBatch!=='undefined'&&scanningBatch)&&!(typeof lotActionBusy!=='undefined'&&lotActionBusy)&&
-  !(typeof washBusy!=='undefined'&&washBusy)&&!(typeof dryBusy!=='undefined'&&dryBusy)&&
-  !$('#modal').open&&(!field?.matches('input,textarea,select,[contenteditable="true"]')||(field.id==='scan'&&!field.value));
+  !(typeof scanningBatch!=='undefined'&&scanningBatch)&&!(typeof scanQueue!=='undefined'&&scanQueue.length)&&!(typeof lotActionBusy!=='undefined'&&lotActionBusy)&&
+  !(typeof washBusy!=='undefined'&&washBusy)&&!(typeof dryBusy!=='undefined'&&dryBusy)&&!(typeof prodBusy!=='undefined'&&prodBusy)&&
+  !$('#modal')?.open&&(!field?.matches('input,textarea,select,[contenteditable="true"]')||(field.id==='scan'&&!field.value));
 }
 async function cloudCheckView(){
+ if(cloudUpdatePending)cloudSyncUpdateNotice();
  if(cloudCheckingVersion||window.floor?.loading||!cloudViewCanRefresh())return;
  const revision=cloudRevision,session=cloudUser.email,lot=current?.id,view=page,phase=stage,attempt=cloudBootAttempt;
  const sameView=()=>cloudViewCanRefresh()&&attempt===cloudBootAttempt&&cloudUser.email===session&&cloudRevision===revision&&current?.id===lot&&page===view&&stage===phase;
