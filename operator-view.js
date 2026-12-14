@@ -64,13 +64,13 @@ F.arrivals=async function(){
   let warehouseReady=false;
   let weekRequest=0;
   let warehouseWrites=0;
-  let warehouseMessage='';
+  let warehouseMessage='',arrivalEntryMessage='';
   const itemList=(entries,delivery)=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>{
    const key=arrivalKey(item.id,item.arrival),received=!delivery&&warehouse.has(key);
    const markedBy=warehouse.get(key);
    const operator=received&&markedBy!==undefined?' · <strong data-arrival-operator>'+esc(markedBy||'Utente non disponibile')+'</strong>':'';
    const check=!delivery&&item.id?'<label style="display:inline-flex;min-height:36px;align-items:center;gap:8px"><input type="checkbox" style="width:20px;height:20px;margin:0;flex:none;accent-color:#136338" data-warehouse-arrival="'+attr(key)+'"'+
-    (received?' checked':'')+(!warehouseReady||pending.has(key)||!userCan('lots_work')?' disabled':'')+'><span>Arrivato · in magazzino'+operator+'</span></label>':'';
+    (received?' checked':'')+(!warehouseReady||pending.size||!userCan('lots_work')?' disabled':'')+'><span>Arrivato · in magazzino'+operator+'</span></label>':'';
    return '<li style="margin-bottom:8px"><strong'+(received?' style="color:#12552e;background:#dff5e7;padding:2px 6px;border-radius:4px"':'')+'>'+
     esc(time.slice(11,16)||'Orario da definire')+' · '+party(item)+'</strong><br>'+
     (delivery?'Arrivo dello sporco: ':'Riconsegna del pulito: ')+'<strong>'+esc(dayTime(delivery?item.arrival:item.due))+'</strong>'+(check?'<div>'+check+'</div>':'')+'</li>';
@@ -84,7 +84,7 @@ F.arrivals=async function(){
   const warehouseStatus=body.querySelector('[data-warehouse-status]');
   const render=(focusKey=document.activeElement?.dataset.warehouseArrival)=>{
    const {appointments,schedules}=calendar;
-   warehouseStatus.textContent=warehouseMessage;
+   warehouseStatus.textContent=warehouseMessage||arrivalEntryMessage;
    const terms=normalizeArrivalSearch(search.value).split(/\s+/).filter(Boolean);
    const matches=item=>{
     const label=normalizeArrivalSearch(nameFor(item)+' '+calendarDepartmentName(item));
@@ -118,6 +118,7 @@ F.arrivals=async function(){
    warehouseReady=false;
    warehouse.clear();
    warehouseMessage='Caricamento stato magazzino…';
+   arrivalEntryMessage='';
    render();
    try{
     const receipts=await readWarehouse(start);
@@ -131,15 +132,44 @@ F.arrivals=async function(){
    }
    render();
   }
+  async function openArrivalEntry(id,arrival,request){
+   const owner=cloudUser?.email;
+   const stillHere=()=>isOpen()&&request===weekRequest&&cloudUser?.email===owner;
+   const ready=()=>!busy()&&!cloudStopped&&!cloudQueue.length;
+   if(!ready())throw Error('Attendi il completamento del salvataggio prima di aprire il lotto.');
+   const latest=await readCalendar();
+   if(!stillHere())return;
+   const appointment=latest.appointments.find(item=>item.id===id&&item.arrival===arrival&&!item.cancelled);
+   if(!appointment)throw Error('Appuntamento cambiato. Aggiorna il calendario per aprire il lotto.');
+   const lotId=Number(appointment.lotId);
+   if(!lotId&&!userCan('lots_create'))throw Error('Il lotto non è ancora collegato. Serve il permesso di creare lotti.');
+   if(!lotId||!db.lots.some(lot=>lot.id===lotId)){
+    const snapshot=await cloudRequest('snapshot',{});
+    if(!stillHere())return;
+    if(!ready()||snapshot.user?.email!==owner)throw Error('I dati della postazione sono cambiati. Riprova da Controllo entrata.');
+    cloudAccept(snapshot,false);
+   }
+   if(!ready())throw Error('Attendi il completamento del salvataggio prima di aprire il lotto.');
+   if(lotId&&!db.lots.some(lot=>lot.id===lotId))throw Error('Il lotto collegato non è disponibile in Controllo entrata.');
+   modal.close();
+   if(lotId){await F.openLot(lotId,'entry');return;}
+   const opening=newLot('',appointment.id),form=modal.querySelector('form');
+   await opening;
+   if(form?.isConnected&&modal.open&&form.elements.calendarId?.value!==appointment.id){
+    modal.close();
+    notify('Arrivo registrato. L’appuntamento non è più disponibile per aprire un nuovo lotto.');
+   }
+  }
   results.addEventListener('change',async event=>{
    const control=event.target.closest('[data-warehouse-arrival]'),key=control?.dataset.warehouseArrival;
-   if(!key||!warehouseReady||pending.has(key)||!userCan('lots_work'))return;
+   if(!key||!warehouseReady||pending.size||!userCan('lots_work'))return;
    const [id,arrival]=JSON.parse(key),received=control.checked;
    const request=weekRequest;
    pending.add(key);
    warehouseWrites++;
-   control.disabled=true;
+   results.querySelectorAll('[data-warehouse-arrival]').forEach(input=>{input.disabled=true});
    warehouseMessage='Salvataggio in corso…';
+   arrivalEntryMessage='';
    warehouseStatus.textContent=warehouseMessage;
    try{
     const {data:state,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_appointment:id,p_arrival:arrival,p_received:received});
@@ -148,6 +178,14 @@ F.arrivals=async function(){
     if(received)warehouse.set(key,undefined);else warehouse.delete(key);
     warehouseMessage='';
     requestRefresh();
+    if(received){
+     warehouseStatus.textContent='Arrivo registrato. Apertura del lotto…';
+     try{await openArrivalEntry(id,arrival,request);}
+     catch(error){
+      const message='Arrivo registrato. '+error.message;
+      if(isOpen())arrivalEntryMessage=message;else notify(message);
+     }
+    }
    }catch{
     if(request!==weekRequest||!panel.isConnected||!modal.open)return;
     warehouseMessage='Modifica non confermata. Riapri il calendario per verificare lo stato.';
