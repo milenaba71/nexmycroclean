@@ -5,7 +5,7 @@ const original={id:'A',name:'Olga',wash:1,raw:{NOTE:'prima'},history:[]},payload
 const conflict={error:{message:'REVISION_CONFLICT'}};
 (async()=>{
  fresh={revision:2,db:{garments:[{history:[],raw:{NOTE:'prima'},wash:1,name:'Olga',id:'A'}]}};responses=[conflict,{data:{saved_id:'A'}}];
- assert.equal((await ctx.saveProductWithRevisionRetry(payload,original)).saved_id,'A');assert.equal(calls.length,2);assert.equal(calls[1].revision,2);assert.equal(calls[1].product.name,'Nuovo');
+ assert.equal((await ctx.saveProductWithRevisionRetry(payload,original)).saved_id,'A');assert.equal(calls.length,2);assert.equal(calls[1].revision,2);assert.equal(calls[1].product.name,'Nuovo');assert.deepEqual(calls[0].expected_product,original);assert.deepEqual(calls[1].expected_product,original);
  calls=[];fresh.db.garments[0].wash=2;responses=[conflict];await assert.rejects(()=>ctx.saveProductWithRevisionRetry(payload,original),/PRODUCT_CHANGED_DURING_EDIT/);assert.equal(calls.length,1);
  calls=[];responses=[conflict,{data:{saved_id:'NEW'}}];assert.equal((await ctx.saveProductWithRevisionRetry({revision:1,original_id:null,product:{}},null)).saved_id,'NEW');
  calls=[];responses=[{error:{message:'BARCODE_ALREADY_EXISTS'}}];await assert.rejects(()=>ctx.saveProductWithRevisionRetry(payload,original),/BARCODE_ALREADY_EXISTS/);assert.equal(calls.length,1);
