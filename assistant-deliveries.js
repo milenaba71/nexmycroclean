@@ -47,13 +47,28 @@ function renderViews(host,options){
  const lotsButton=document.createElement('button'),ceoButton=document.createElement('button');
  lotsButton.textContent='Lotti';ceoButton.textContent='CEO';ceoButton.title='Ordini Airtable ancora da consegnare';
  for(const b of [lotsButton,ceoButton])b.type='button';
- function select(ceo){lotsPanel.hidden=ceo;ceoPanel.hidden=!ceo;for(const [b,on] of [[lotsButton,!ceo],[ceoButton,ceo]]){b.setAttribute('aria-pressed',String(on));b.className=on?'btn':'btn secondary';}}
- lotsButton.onclick=()=>select(false);ceoButton.onclick=()=>select(true);
- controls.append(lotsButton,ceoButton);host.append(controls,lotsPanel,ceoPanel);
+ const views=[[lotsButton,lotsPanel],[ceoButton,ceoPanel]];
+ if(root.AirtablePick){
+  const button=document.createElement('button'),panel=document.createElement('div');
+  button.type='button';button.textContent='Pick';panel.dataset.deliveryView='pick';
+  views.push([button,panel,()=>root.AirtablePick.render(panel)]);
+ }
+ function select(index){
+  views.forEach(([button,panel],i)=>{
+   const selected=index===i;
+   panel.hidden=!selected;
+   button.setAttribute('aria-pressed',String(selected));
+   button.className=selected?'btn':'btn secondary';
+  });
+  const [,panel,load]=views[index];
+  if(load&&!panel.firstChild)load();
+ }
+ host.append(controls);
+ views.forEach(([button,panel],i)=>{button.onclick=()=>select(i);controls.append(button);host.append(panel);});
  render(lotsPanel,{briefing:options.briefing,lotError:options.lotError});
  const heading=document.createElement('h3');heading.textContent='CEO · Ordini Airtable da consegnare';ceoPanel.append(heading);
  render(ceoPanel,{briefing:{today:options.briefing?.today},orders:options.orders,orderError:options.orderError});
- select(false);return {lotsPanel,ceoPanel};
+ select(0);return {lotsPanel,ceoPanel};
 }
 root.AssistantDeliveries={render,renderViews};
 })(globalThis);
