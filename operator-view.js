@@ -38,12 +38,18 @@ F.arrivals=async function(){
  let start=monday(today);
  show(`<section id="floorArrivals"><h2>Arrivi e consegne</h2><div class="tools">${button('Chiudi',"$('#modal').close()")}</div><div id="floorArrivalsBody" aria-live="polite">Caricamento calendario…</div></section>`);
  const panel=$('#floorArrivals'),body=$('#floorArrivalsBody'),modal=$('#modal');
- try{
-  const {data,error}=await appSupabase.rpc('laundry_client_calendar',{p_action:'read',p_payload:{}});
-  if(!panel.isConnected||!modal.open)return;
+ const isOpen=()=>panel.isConnected&&modal.open;
+ async function readCalendar(){
+  const {data,error}=await appSupabase.rpc('laundry_floor_calendar');
   if(error)throw Error(error.message);
-  const appointments=data?.production?.data?.calendars;
-  if(!Array.isArray(appointments))throw Error('Calendario non disponibile.');
+  if(!Array.isArray(data?.appointments)||!Array.isArray(data?.schedules))throw Error('Calendario non disponibile.');
+  return data;
+ }
+ try{
+  let calendar=await readCalendar();
+  if(!isOpen())return;
+  let calendarVersion=JSON.stringify(calendar);
+  const nameFor=item=>calendar.clientNames?.[item.clientId]||clientName(item.clientId);
   const shortDate=day=>day.slice(8,10)+'/'+day.slice(5,7)+'/'+day.slice(0,4);
   const dayTime=value=>{
    if(!value)return 'Da definire';
@@ -51,12 +57,13 @@ F.arrivals=async function(){
    return weekDays[PC.weekday(day)]+' '+shortDate(day)+(time?' alle '+time:'');
   };
   const cleanTitle='<strong style="display:block;padding:6px 8px;border-radius:6px;background:#e8f0fa;color:#193e65">Riconsegna del pulito</strong>';
-  const party=item=>esc(clientName(item.clientId))+' · '+esc(calendarDepartmentName(item));
+  const party=item=>esc(nameFor(item))+' · '+esc(calendarDepartmentName(item));
   const arrivalKey=(id,arrival)=>JSON.stringify([id,arrival]);
   const warehouse=new Set();
   const pending=new Set();
   let warehouseReady=false;
   let weekRequest=0;
+  let warehouseWrites=0;
   let warehouseMessage='';
   const itemList=(entries,delivery)=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>{
    const key=arrivalKey(item.id,item.arrival),received=!delivery&&warehouse.has(key);
@@ -66,8 +73,6 @@ F.arrivals=async function(){
     esc(time.slice(11,16)||'Orario da definire')+' · '+party(item)+'</strong><br>'+
     (delivery?'Arrivo dello sporco: ':'Riconsegna del pulito: ')+'<strong>'+esc(dayTime(delivery?item.arrival:item.due))+'</strong>'+(check?'<div>'+check+'</div>':'')+'</li>';
   }).join('')+'</ul>':'<p class="muted">Nessun movimento previsto.</p>';
-  const schedules=(Array.isArray(data.schedules)?data.schedules:[]).filter(rule=>rule.active===true&&(!rule.end||rule.end>=today))
-   .sort((a,b)=>((Number(a.weekday)+6)%7)-((Number(b.weekday)+6)%7)||String(a.arrivalTime).localeCompare(String(b.arrivalTime)));
   body.innerHTML=`<div class="tools" style="align-items:center;flex-wrap:wrap">
    <label style="display:flex;align-items:center;gap:8px;flex:1 1 200px;min-width:0"><strong>Cerca</strong><input id="floorArrivalsSearch" type="search" placeholder="Cliente o reparto" style="width:100%;min-width:0"></label>
    ${button('Settimana precedente','', 'secondary','data-week="-7"')}${button('Questa settimana','','secondary','data-week="0"')}${button('Settimana successiva','','secondary','data-week="7"')}</div>
@@ -75,15 +80,18 @@ F.arrivals=async function(){
   const search=body.querySelector('#floorArrivalsSearch');
   const results=body.querySelector('[data-arrivals-results]');
   const warehouseStatus=body.querySelector('[data-warehouse-status]');
-  const render=()=>{
+  const render=(focusKey=document.activeElement?.dataset.warehouseArrival)=>{
+   const {appointments,schedules}=calendar;
    warehouseStatus.textContent=warehouseMessage;
    const terms=normalizeArrivalSearch(search.value).split(/\s+/).filter(Boolean);
    const matches=item=>{
-    const label=normalizeArrivalSearch(clientName(item.clientId)+' '+calendarDepartmentName(item));
+    const label=normalizeArrivalSearch(nameFor(item)+' '+calendarDepartmentName(item));
     return terms.every(term=>label.includes(term));
    };
    const filtered=terms.length?appointments.filter(matches):appointments;
-   body.querySelector('[data-arrivals-fixed]').innerHTML=schedules.filter(matches).map(rule=>{
+   const activeSchedules=schedules.filter(rule=>rule.active===true&&(!rule.end||rule.end>=today)&&matches(rule))
+    .sort((a,b)=>((Number(a.weekday)+6)%7)-((Number(b.weekday)+6)%7)||String(a.arrivalTime).localeCompare(String(b.arrivalTime)));
+   body.querySelector('[data-arrivals-fixed]').innerHTML=activeSchedules.map(rule=>{
     const weekday=Number(rule.weekday),delay=Number(rule.deliveryDays),due=weekDays[(weekday+delay)%7];
     const after=delay===0?'in giornata':delay===1?'il giorno dopo':'dopo '+delay+' giorni';
     return '<section class="panel" style="padding:10px;margin:6px 0"><strong>'+party(rule)+'</strong>'+
@@ -95,7 +103,14 @@ F.arrivals=async function(){
    const hasMatches=days.some(day=>day.arrivals.length||day.deliveries.length);
    results.innerHTML=`<p><strong>${shortDate(start)} – ${shortDate(days[6].day)}</strong></p>
     ${terms.length&&!hasMatches?'<p>Nessun arrivo o consegna corrisponde alla ricerca in questa settimana.</p>':days.map(({day,arrivals,deliveries})=>`<section class="panel" style="padding:12px;margin:8px 0"><h3>${weekDays[PC.weekday(day)]} ${shortDate(day)}</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px"><div><strong>Arrivo dello sporco</strong>${itemList(arrivals,false)}</div><div>${cleanTitle}${itemList(deliveries,true)}</div></div></section>`).join('')}`;
+   if(focusKey)Array.from(results.querySelectorAll('[data-warehouse-arrival]'))
+    .find(input=>input.dataset.warehouseArrival===focusKey)?.focus({preventScroll:true});
   };
+  async function readWarehouse(week){
+   const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_start:week});
+   if(error||!Array.isArray(rows))throw Error('Stato magazzino non disponibile.');
+   return rows.map(row=>arrivalKey(row.id,row.arrival));
+  }
   async function loadWarehouse(){
    const request=++weekRequest;
    warehouseReady=false;
@@ -103,10 +118,10 @@ F.arrivals=async function(){
    warehouseMessage='Caricamento stato magazzino…';
    render();
    try{
-    const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_start:start});
-    if(error||!Array.isArray(rows))throw Error();
-    if(request!==weekRequest||!panel.isConnected||!modal.open)return;
-    for(const row of rows)warehouse.add(arrivalKey(row.id,row.arrival));
+    const keys=await readWarehouse(start);
+    if(request!==weekRequest||!isOpen())return;
+    warehouse.clear();
+    for(const key of keys)warehouse.add(key);
     warehouseReady=true;
     warehouseMessage='';
    }catch{
@@ -121,6 +136,7 @@ F.arrivals=async function(){
    const [id,arrival]=JSON.parse(key),received=control.checked;
    const request=weekRequest;
    pending.add(key);
+   warehouseWrites++;
    control.disabled=true;
    warehouseMessage='Salvataggio in corso…';
    warehouseStatus.textContent=warehouseMessage;
@@ -138,20 +154,81 @@ F.arrivals=async function(){
     if(request===weekRequest&&panel.isConnected&&modal.open){
      const active=document.activeElement;
      const focused=active?.dataset.warehouseArrival||(active===document.body?key:null);
-     render();
-     if(focused)Array.from(results.querySelectorAll('[data-warehouse-arrival]'))
-      .find(input=>input.dataset.warehouseArrival===focused)?.focus({preventScroll:true});
+     render(focused);
+     if(refreshQueued)requestRefresh();
     }
    }
   });
-  search.addEventListener('input',render);
+  search.addEventListener('input',()=>render());
   body.querySelectorAll('[data-week]').forEach(control=>control.onclick=()=>{
    if(pending.size)return;
    const offset=Number(control.dataset.week);
-   start=offset?PC.dateAdd(start,offset):monday(today);
+   start=offset?PC.dateAdd(start,offset):monday(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome'}).format(new Date()));
    void loadWarehouse();
+   requestRefresh();
   });
+
+  // Refresh only this open calendar. A short debounce groups office writes and receipt updates.
+  let refreshQueued=false,refreshRunning=false,refreshTimer=null;
+  function requestRefresh(){
+   if(!isOpen()||document.hidden)return;
+   refreshQueued=true;
+   if(!refreshRunning&&!pending.size&&!refreshTimer)refreshTimer=setTimeout(refreshCalendar,180);
+  }
+  async function refreshCalendar(){
+   refreshTimer=null;
+   if(!isOpen()||document.hidden||pending.size)return;
+   refreshQueued=false;
+   refreshRunning=true;
+   const request=weekRequest,writes=warehouseWrites;
+   try{
+    const [next,keys]=await Promise.all([readCalendar(),readWarehouse(start)]);
+    if(!isOpen())return;
+    if(request!==weekRequest||writes!==warehouseWrites||pending.size){refreshQueued=true;return;}
+    const nextVersion=JSON.stringify(next);
+    if(nextVersion===calendarVersion&&warehouseReady&&keys.length===warehouse.size&&keys.every(key=>warehouse.has(key))&&!warehouseMessage)return;
+    calendar=next;
+    calendarVersion=nextVersion;
+    warehouse.clear();
+    for(const key of keys)warehouse.add(key);
+    warehouseReady=true;
+    warehouseMessage='';
+    render();
+   }catch{
+    if(isOpen()&&!warehouseReady&&request===weekRequest)warehouseStatus.textContent='Stato magazzino non disponibile. Riprovo automaticamente.';
+   }finally{
+    refreshRunning=false;
+    if(refreshQueued)requestRefresh();
+   }
+  }
+
   await loadWarehouse();
+  if(!isOpen())return;
+  let liveConnected=false,lastRefreshCheck=Date.now();
+  const channel=appSupabase.channel('mycroclean:calendar',{config:{private:true}})
+   .on('broadcast',{event:'changed'},requestRefresh)
+   .subscribe(status=>{
+    liveConnected=status==='SUBSCRIBED';
+    if(liveConnected)requestRefresh();
+   });
+  const refreshCheck=setInterval(()=>{
+   if(!isOpen()){stopLiveCalendar();return;}
+   if(!liveConnected||Date.now()-lastRefreshCheck>=60000){
+    lastRefreshCheck=Date.now();
+    requestRefresh();
+   }
+  },12000);
+  function stopLiveCalendar(){
+   clearInterval(refreshCheck);
+   clearTimeout(refreshTimer);
+   document.removeEventListener('visibilitychange',requestRefresh);
+   window.removeEventListener('online',requestRefresh);
+   modal.removeEventListener('close',stopLiveCalendar);
+   void appSupabase.removeChannel(channel);
+  }
+  modal.addEventListener('close',stopLiveCalendar);
+  document.addEventListener('visibilitychange',requestRefresh);
+  window.addEventListener('online',requestRefresh);
  }catch(error){
   if(panel.isConnected&&modal.open)body.textContent='Impossibile caricare il calendario. Chiudi e riprova. '+calendarError(error);
  }
