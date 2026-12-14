@@ -1,14 +1,23 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const source=require('node:module').stripTypeScriptTypes(fs.readFileSync('supabase/functions/mycroclean-assistant/index.ts','utf8').replace("import './maintenance-core.js';",'').replace("import './airtable-orders-core.js';",''));
-async function run({denied=false,failData=false,badSource=false,cartQuestion=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,badTool=false,modelFailure=false,incomplete=false}={}){
+async function run({denied=false,failData=false,badSource=false,cartQuestion=false,dueQuestion=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,badTool=false,modelFailure=false,incomplete=false}={}){
  let handler,requests=[],step=0;
- vm.runInNewContext(source,{Response,AbortSignal,Date,JSON,String,Set,Array,Object,Number,Error,console:{warn:()=>{}},Deno:{env:{get:k=>k==='PRODUCT_PHOTO_OPENAI_KEY'?'fake':'https://example.test'},serve:f=>handler=f},fetch:async(url,options)=>{
+ vm.runInNewContext(source,{MaintenanceCore:require("../supabase/functions/mycroclean-assistant/maintenance-core.js"),Response,AbortSignal,Date,JSON,String,Set,Array,Object,Number,Error,console:{warn:()=>{}},Deno:{env:{get:k=>k==='PRODUCT_PHOTO_OPENAI_KEY'?'fake':'https://example.test'},serve:f=>handler=f},fetch:async(url,options)=>{
   const b=JSON.parse(options.body);requests.push({url,body:b});
   if(url.includes('/rpc/')){
    if(denied)return Response.json({}, {status:403});
    if(url.includes('knowledge'))return Response.json({canTrain:false,total:1});
    if(url.includes('quota'))return Response.json({allowed:true,remaining:null});
    if(failData)return Response.json({}, {status:503});
+   if(url.includes('laundry_ordinary_maintenance'))return Response.json({
+    today:'2026-12-14',machines:[{id:'m',name:'Lavatrice ad acqua'}],
+    plans:[
+     {title:'Pulizia filtro',machine_id:'m',next_date:'2026-12-15',active:true,notes:'Nota interna'},
+     {title:'Intervento oltre soglia',machine_id:'m',next_date:'2026-12-22',active:true},
+     {title:'Intervento disattivato',machine_id:'m',next_date:'2026-12-14',active:false},
+     {title:'Intervento scaduto',machine_id:'m',next_date:'2026-12-01',active:true}
+    ],history:[{work:'Storico non richiesto'}]
+   });
    if(b.p_scope==='machines')return Response.json({asOf:'2026-12-10T13:00:00Z',scope:'machines',data:{matches:1,carts:[{cart:202,lot:117,quantity:1,state:'ready',items:[{code:'20244720V',type:'VESTAGLIA'}],washPath:['Lavoro','Lavaggio','Rep Acqua','Carrello 202'],machineId:'water-1'}],machines:[{id:'water-1',occupiedBy:[{cart:216,lot:118,state:'running',expectedEndRome:'10/12/2026 14:55'}]}]}});
    return Response.json({asOf:'2026-11-30T10:00:00Z',users:[{name:'Massimi Maurice',garments:84}],data:{tasks:[],openEntrySessions:[{operator:'Massimi Maurice',lot:80}]}});
   }
@@ -16,9 +25,10 @@ async function run({denied=false,failData=false,badSource=false,cartQuestion=fal
   if(incomplete)return Response.json({status:'incomplete',output:[]});
   step++;
   let call;
-  if(step===1)call={name:badTool?'execute_sql':edit?'prepare_edit':'operational_context',arguments:JSON.stringify(badTool?{query:'drop'}:edit?{entity:'product',target:'A',field:'size',value:'XL'}:{scope:cartQuestion?'machines':'activity',query:cartQuestion?'20244720V':'',lot:cartQuestion?117:null,includeArchived:false})};
-  else if(step===2&&!edit&&!cartQuestion)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
-  return Response.json({status:'completed',output:[{type:'reasoning',id:'reason'+step,summary:[],encrypted_content:'test-encrypted'},call?{type:'function_call',call_id:'call'+step,name:call.name,arguments:call.arguments}:{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({answer:failData?'Non posso verificare i dati.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||failData?[]:cartQuestion?['source-1']:['source-1','source-2']})}]}]});
+  if(step===1&&dueQuestion)call={name:'maintenance_due',arguments:JSON.stringify({query:'acqua',days:7})};
+  else if(step===1)call={name:badTool?'execute_sql':edit?'prepare_edit':'operational_context',arguments:JSON.stringify(badTool?{query:'drop'}:edit?{entity:'product',target:'A',field:'size',value:'XL'}:{scope:cartQuestion?'machines':'activity',query:cartQuestion?'20244720V':'',lot:cartQuestion?117:null,includeArchived:false})};
+  else if(step===2&&!edit&&!cartQuestion&&!dueQuestion)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
+  return Response.json({status:'completed',output:[{type:'reasoning',id:'reason'+step,summary:[],encrypted_content:'test-encrypted'},call?{type:'function_call',call_id:'call'+step,name:call.name,arguments:call.arguments}:{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({answer:failData?'Non posso verificare i dati.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||failData?[]:cartQuestion||dueQuestion?['source-1']:['source-1','source-2']})}]}]});
  }});
  const response=await handler(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify(body)}));return {status:response.status,data:await response.json(),requests};
 }
@@ -50,5 +60,13 @@ async function run({denied=false,failData=false,badSource=false,cartQuestion=fal
  assert(firstModel.some(x=>x.content?.includes('cartContext')&&x.content.includes('Carrello 202')));
  assert(firstModel.some(x=>x.content?.includes('Piegatura · Acqua')),'current department retained');
  assert(firstModel.some(x=>x.content?.includes('programMachineId')&&x.content.includes('estimateElapsed')));
+ r=await run({dueQuestion:true,body:{question:'Quali manutenzioni scadono a breve per le lavatrici ad acqua?',history:[]}});
+ assert.equal(r.status,200);
+ assert.equal(r.data.sources[0].title,'Scadenze manutenzioni ordinarie');
+ assert.deepEqual(r.requests.find(request=>request.url.includes('laundry_ordinary_maintenance')).body,{p_action:'read',p:{}});
+ const dueEvidence=JSON.parse(r.requests.filter(request=>request.url.includes('openai.com')).at(-1).body.input.find(i=>i.type==='function_call_output').output);
+ assert.deepEqual(dueEvidence.data.items.map(item=>[item.title,item.status]),[['Intervento scaduto','overdue'],['Pulizia filtro','upcoming']]);
+ assert(!JSON.stringify(dueEvidence).includes('Storico non richiesto'));
+ assert(!JSON.stringify(dueEvidence).includes('Nota interna'));
  console.log('PASS: free questions join live sources, single quota, auth, errors never zero, no arbitrary SQL or writes, source validation and history isolation');
 })().catch(e=>{console.error(e);process.exit(1)});

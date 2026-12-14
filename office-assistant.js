@@ -55,7 +55,7 @@
   button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(56px + env(safe-area-inset-bottom));z-index:20;border:1px solid #ccd7e4;border-radius:28px;background:white;height:48px;width:auto;min-height:48px;padding:0 16px;font-size:16px;font-weight:800;color:#172b4d;cursor:pointer;box-shadow:0 2px 8px #203b7826';
   const dialog=document.createElement('dialog');dialog.id='mycrocleanAssistantDialog';dialog.setAttribute('aria-label','Assistente IA Mycroclean');dialog.style.cssText='width:min(94vw,760px);max-height:88dvh;overflow:auto;padding:18px;border:1px solid #ccd7e4;border-radius:12px';
 
-  dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>🤖 Consegne e priorità</h2><button class="btn secondary" type="button" data-close>Chiudi</button></div><div data-briefing></div><div data-conversation></div><small data-quota aria-live="polite"></small>';
+  dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>🤖 Consegne e priorità</h2><button class="btn secondary" type="button" data-close>Chiudi</button></div><section data-maintenance-due aria-live="polite"></section><div data-briefing></div><div data-conversation></div><small data-quota aria-live="polite"></small>';
   const target=dialog.querySelector('[data-conversation]'),quotaLabel=dialog.querySelector('[data-quota]');
   function showQuota(){quotaLabel.textContent='Domande senza limite giornaliero.';}
   dialog.querySelector('[data-close]').onclick=()=>dialog.close();
@@ -113,6 +113,7 @@
     if(lotReturn){resumeAssistant();return}
     dialog.showModal();const id=++generation,active=()=>(dialog.open||!!lotReturn)&&id===generation&&allowed();
     target.textContent='Apertura assistente…';quotaLabel.textContent='';void loadBriefing(active);
+    void window.OrdinaryMaintenance?.showUpcoming(dialog.querySelector('[data-maintenance-due]'),active);
     try{
       await import('./assistant-memory.js?v=20261211-chat-flow');
       if(active())await window.openCompanyAssistant(target,{active,showQuota,previewEdit,support:true});

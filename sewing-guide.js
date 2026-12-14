@@ -25,6 +25,7 @@
   dialog.innerHTML=`<div class="sewing-guide-heading"><div><h2>🤖 Ti aiuto io</h2><p>${esc(selected.department)}${lot?' · '+esc(lotno(lot)+' · '+lot.client):''}</p></div>${button('Chiudi guida','close')}</div>
    <p class="support-intro">Un passo alla volta: ti aiuto nel reparto in cui stai lavorando.</p>
    <div class="sewing-guide-prompts">${button('Da dove inizio?','priority')}${button('Cosa manca?','remaining')}${button('Ho un problema','problem')}</div>
+   <section data-maintenance-due aria-live="polite"></section>
    <details class="sewing-guide-actions"><summary>Azioni sul capo</summary>
     <label>Codice / tag del capo<input data-guide-code type="text" autocomplete="off" placeholder="Scansiona o scrivi il codice"></label>
     <div>${button('Apri capo','product')}${userCan('lots_work')?button('Registra etichettatura','label')+button('Registra riparazione','repair')+button('Segnala intervento da fare','request'):''}${button('Apri elenco del lotto','list')}</div>
@@ -35,6 +36,7 @@
   const due=String(lot?.due||'').slice(0,10);
   if(lot&&!lot.archived&&/^\d{4}-\d{2}-\d{2}$/.test(due)&&due<today&&lot.rows.some(r=>!['Uscito','Dismesso'].includes(r.state)&&!r.lifecycleClosed&&!r.replacedBy)){const warning=document.createElement('p');warning.className='support-overdue';warning.textContent='Consegna scaduta il '+due.split('-').reverse().join('/')+': il lotto è in ritardo e ha priorità.';dialog.querySelector('.support-intro').after(warning)}
   dialog.showModal();
+  void window.OrdinaryMaintenance?.showUpcoming(dialog.querySelector('[data-maintenance-due]'),()=>valid()&&id===generation);
   try{
    await import('./assistant-memory.js?v=20261211-chat-flow');
    if(!valid()||id!==generation)return;

@@ -11,7 +11,25 @@ Object.assign(w,{$:s=>w.document.querySelector(s),esc:x=>String(x??'').replaceAl
  if(p_action==='complete'){completions++;lastPayload=p;if(saveFails)return {error:{message:'Connessione interrotta. Riprova.'}};counts={due:0,overdue:0};d.history=[{...p,plan_id:id,actor_name:'Operatore',plan_snapshot:plan,next_date:'2027-01-04'}];}
  return {data:d};
 }}});
+w.eval(fs.readFileSync('supabase/functions/mycroclean-assistant/maintenance-core.js','utf8'));
 w.eval(fs.readFileSync('ordinary-maintenance.js','utf8'));const tick=()=>new Promise(r=>setTimeout(r,0));await tick();
+const briefing=w.document.createElement('section');
+d.plans.push(
+ {...plan,title:'Intervento lontano',next_date:'2026-12-12'},
+ {...plan,title:'Intervento scaduto',next_date:'2026-11-30'},
+ {...plan,title:'Intervento disattivato',next_date:'2026-12-04',active:false},
+ {...plan,title:'Intervento entro sette giorni',next_date:'2026-12-11'}
+);
+await w.OrdinaryMaintenance.showUpcoming(briefing,()=>true);
+assert.deepEqual([...briefing.querySelectorAll('li')].map(row=>row.textContent),[
+ 'Scaduta · 30/11/2026 · Lavatrice · Intervento scaduto',
+ 'Da fare oggi · 04/12/2026 · Lavatrice · Pulizia filtro',
+ 'In scadenza · 11/12/2026 · Lavatrice · Intervento entro sette giorni'
+]);
+d.plans=[{...plan,next_date:'2027-01-04'}];
+await w.OrdinaryMaintenance.showUpcoming(briefing,()=>true);
+assert.match(briefing.textContent,/Nessuna manutenzione scaduta/);
+d.plans=[plan];
 const draft=w.document.querySelector('#operatorDraft');draft.value='Lavoro in corso';draft.focus();
 assert.match(w.document.querySelector('#ordinaryMaintenanceNotice').textContent,/2 scadute · 1 da fare oggi/);assert.match(w.document.querySelector('#ordinaryMaintenanceFloor').textContent,/3 da fare/);
 counts={due:2,overdue:3};await w.OrdinaryMaintenance.refreshAlerts(true);assert.equal(draft.value,'Lavoro in corso');assert.equal(w.document.activeElement,draft);assert.equal(w.document.querySelectorAll('#ordinaryMaintenanceNotice').length,1);

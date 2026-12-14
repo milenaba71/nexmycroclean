@@ -8,6 +8,33 @@ window.OrdinaryMaintenance=(function(){
  const btn=(text,action,id='')=>`<button type="button" class="btn secondary" data-om="${action}" data-id="${esc(id)}">${text}</button>`;
  const error=e=>({REVISION_CONFLICT:'La scheda è stata aggiornata da un altro operatore. Riapri l’elenco prima di riprovare.',INVALID_EXECUTION_DATE:'La data non può essere futura o precedente all’ultima manutenzione.',INVALID_FIELDS:'Compila il lavoro svolto e le problematiche, oppure scrivi Nessuna.',PLAN_NOT_ACTIVE:'Questo programma non è attivo.',PHOTO_REQUIRED:'Allega da 1 a 3 foto dell’intervento prima di confermare.',INVALID_PHOTO:'La foto non risulta caricata correttamente. Selezionala e riprova.'})[e.message]||e.message;
  async function rpc(action,p={}){const r=await appSupabase.rpc('laundry_ordinary_maintenance',{p_action:action,p});if(r.error)throw Error(r.error.message);return r.data;}
+ async function showUpcoming(host,active){
+  if(!active())return;
+  host.textContent='Verifica delle scadenze di manutenzione…';
+  const node=(tag,text)=>{const element=document.createElement(tag);element.textContent=text;return element;};
+  try{
+   const state=await rpc('read');
+   if(!active())return;
+   const {items}=globalThis.MaintenanceCore.upcoming(state);
+   host.replaceChildren(node('h3','Manutenzioni da eseguire'));
+   if(!items.length){host.append(node('p','Nessuna manutenzione scaduta o in scadenza nei prossimi 7 giorni.'));return;}
+   const list=document.createElement('ul');
+   for(const item of items){
+    const row=document.createElement('li');
+    const label=item.status==='overdue'?'Scaduta':item.status==='today'?'Da fare oggi':'In scadenza';
+    const due=node('strong',label+' · '+date(item.due));
+    if(item.status==='overdue')due.style.color='#9e1b16';
+    row.append(due,document.createTextNode(' · '+item.machine+' · '+item.title));
+    list.append(row);
+   }
+   host.append(list);
+  }catch{
+   if(!active())return;
+   const retry=node('button','Riprova');
+   retry.type='button';retry.className='btn secondary';retry.onclick=()=>showUpcoming(host,active);
+   host.replaceChildren(node('h3','Manutenzioni da eseguire'),node('p','Scadenze non disponibili.'),retry);
+  }
+ }
  function clearPhotos(){for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls.clear();}
  function render(html){clearPhotos();show(`<h2>Manutenzioni ordinarie</h2>${html}<p id="omError" role="alert" style="color:#a32222"></p>`);$('#modal').style.maxWidth='1100px';}
  async function open(){if(busy)return;const token=++viewToken;render('<p>Caricamento…</p>');try{const result=await rpc('read');if(token!==viewToken||!$('#modal').open)return;data=result;list();}catch(e){if(token===viewToken)render(`<p role="alert">${esc(error(e))}</p>${btn('Riprova','open')}${btn('Chiudi','close')}`)}}
@@ -97,5 +124,5 @@ window.OrdinaryMaintenance=(function(){
  mountAccess();
  setInterval(()=>{if(!document.hidden)refreshAlerts();},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAlerts();});
- return {open,nextDate,refreshAlerts};
+ return {open,nextDate,refreshAlerts,showUpcoming};
 })();
