@@ -729,7 +729,7 @@ function drawWater(){
  }
  const free=machines.filter(m=>machineInfo(m).tone==='free'),other=machines.filter(m=>machineInfo(m).tone!=='free');
  const search=washQueueSearchMarkup();
- shell(search+'<section data-water-queue class="water-queue floor-carts phase-wash"><h2>Carrelli da lavare · <span data-water-count>'+waiting.length+'</span></h2><div class="wash-carts">'+waiting.map(b=>'<div data-water-search="'+attr(waterCartSearch(washLoadMembers(b).map(m=>m.lot_id))+' '+washLoadMembers(b).map(m=>m.cart_number||'').join(' '))+'">'+WashLoads.card(b)+'</div>').join('')+'</div><p data-water-empty hidden>Nessun carrello da lavare corrisponde alla ricerca.</p>'+WashLoads.toolbar(waiting)+'</section>'+
+ shell('<div class="tools">'+button('Storico lavaggi','WashTrace.open()')+'</div>'+search+'<section data-water-queue class="water-queue floor-carts phase-wash"><h2>Carrelli da lavare · <span data-water-count>'+waiting.length+'</span></h2><div class="wash-carts">'+waiting.map(b=>'<div data-water-search="'+attr(waterCartSearch(washLoadMembers(b).map(m=>m.lot_id))+' '+washLoadMembers(b).map(m=>m.cart_number||'').join(' '))+'">'+WashLoads.card(b)+'</div>').join('')+'</div><p data-water-empty hidden>Nessun carrello da lavare corrisponde alla ricerca.</p>'+WashLoads.toolbar(waiting)+'</section>'+
  '<section data-water-queue class="water-queue floor-carts phase-dry"><h2>Carrelli da asciugare · <span data-water-count>'+dryWaiting.length+'</span></h2><div class="wash-carts">'+dryWaiting.map(c=>'<div data-water-search="'+attr(waterCartSearch([c.lotId])+' '+dryCartNumber(c)+' '+(c.cycle?.machine_name||''))+'">'+dryCard(c)+'</div>').join('')+'</div><p data-water-empty hidden>Nessun carrello da asciugare corrisponde alla ricerca.</p></section>'+
  dryQueueMarkup(dryCompleted(),'Asciugature terminate · ultime 24 ore')+
  '<h2>Macchine libere · '+free.length+'</h2><div class="floor-machines">'+(free.map(machineCard).join('')||'<p>Nessuna macchina libera.</p>')+'</div>'+
@@ -761,7 +761,7 @@ function drawMachines(){
   if(kind==='water'||kind==='dryer')detail+=dryQueueMarkup(dryers,'Carrelli da asciugare e in asciugatura')+dryQueueMarkup(completed,'Asciugature terminate · ultime 24 ore');
   detail+='<h2>Macchine del reparto</h2><div class="floor-machines">'+(machines.map(m=>{const status=machineInfo(m);return '<article class="floor-machine '+status.tone+' phase-'+(m.kind==='dryer'?'dry':'wash')+'"><span class="floor-machine-phase">'+(m.kind==='dryer'?'ESSICCATOIO':selected[1])+'</span><h2>'+esc(m.name)+'</h2><strong><i aria-hidden="true"></i>'+esc(status.title)+'</strong><p>'+esc(status.detail)+'</p></article>'}).join('')||'<p>Nessuna macchina configurata per questo reparto.</p>')+'</div>';
  }
- shell('<p class="floor-lead">Scegli il reparto di lavaggio oppure Essiccatoi per i carrelli da asciugare, in corso e terminati.</p>'+tiles+detail+
+ shell('<div class="tools">'+button('Storico lavaggi','WashTrace.open()')+'</div><p class="floor-lead">Scegli il reparto di lavaggio oppure Essiccatoi per i carrelli da asciugare, in corso e terminati.</p>'+tiles+detail+
   '<div class="tools">'+button('Aggiorna','floor.refresh()')+'</div>'+
   (selected?'<p class="floor-explain">I pulsanti registrano l’avvio: non comandano la macchina reale.</p>':'')+
   (F.error?'<p role="alert">'+esc(F.error)+'</p>':''),'Lavaggio e asciugatura','wash');
