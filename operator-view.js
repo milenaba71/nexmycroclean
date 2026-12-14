@@ -45,32 +45,113 @@ F.arrivals=async function(){
   const appointments=data?.production?.data?.calendars;
   if(!Array.isArray(appointments))throw Error('Calendario non disponibile.');
   const shortDate=day=>day.slice(8,10)+'/'+day.slice(5,7)+'/'+day.slice(0,4);
-  const itemList=entries=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>
-   '<li><strong>'+esc(time.slice(11,16))+' · '+esc(clientName(item.clientId))+'</strong><br>'+esc(calendarDepartmentName(item))+'</li>').join('')+'</ul>':'<p class="muted">Nessun movimento previsto.</p>';
+  const dayTime=value=>{
+   if(!value)return 'Da definire';
+   const day=value.slice(0,10),time=value.slice(11,16);
+   return weekDays[PC.weekday(day)]+' '+shortDate(day)+(time?' alle '+time:'');
+  };
+  const cleanTitle='<strong style="display:block;padding:6px 8px;border-radius:6px;background:#e8f0fa;color:#193e65">Riconsegna del pulito</strong>';
+  const party=item=>esc(clientName(item.clientId))+' · '+esc(calendarDepartmentName(item));
+  const arrivalKey=(id,arrival)=>JSON.stringify([id,arrival]);
+  const warehouse=new Set();
+  const pending=new Set();
+  let warehouseReady=false;
+  let weekRequest=0;
+  let warehouseMessage='';
+  const itemList=(entries,delivery)=>entries.length?'<ul>'+[...entries].sort((a,b)=>a.time.localeCompare(b.time)).map(({item,time})=>{
+   const key=arrivalKey(item.id,item.arrival),received=!delivery&&warehouse.has(key);
+   const check=!delivery&&item.id?'<label style="display:inline-flex;min-height:36px;align-items:center;gap:8px"><input type="checkbox" style="width:20px;height:20px;accent-color:#136338" data-warehouse-arrival="'+attr(key)+'"'+
+    (received?' checked':'')+(!warehouseReady||pending.has(key)||!userCan('lots_work')?' disabled':'')+'> Arrivato · in magazzino</label>':'';
+   return '<li style="margin-bottom:8px"><strong'+(received?' style="color:#12552e;background:#dff5e7;padding:2px 6px;border-radius:4px"':'')+'>'+
+    esc(time.slice(11,16)||'Orario da definire')+' · '+party(item)+'</strong><br>'+
+    (delivery?'Arrivo dello sporco: ':'Riconsegna del pulito: ')+'<strong>'+esc(dayTime(delivery?item.arrival:item.due))+'</strong>'+(check?'<div>'+check+'</div>':'')+'</li>';
+  }).join('')+'</ul>':'<p class="muted">Nessun movimento previsto.</p>';
+  const schedules=(Array.isArray(data.schedules)?data.schedules:[]).filter(rule=>rule.active===true&&(!rule.end||rule.end>=today))
+   .sort((a,b)=>((Number(a.weekday)+6)%7)-((Number(b.weekday)+6)%7)||String(a.arrivalTime).localeCompare(String(b.arrivalTime)));
   body.innerHTML=`<div class="tools" style="align-items:center;flex-wrap:wrap">
    <label style="display:flex;align-items:center;gap:8px;flex:1 1 200px;min-width:0"><strong>Cerca</strong><input id="floorArrivalsSearch" type="search" placeholder="Cliente o reparto" style="width:100%;min-width:0"></label>
    ${button('Settimana precedente','', 'secondary','data-week="-7"')}${button('Questa settimana','','secondary','data-week="0"')}${button('Settimana successiva','','secondary','data-week="7"')}</div>
-   <div data-arrivals-results></div>`;
+   <details style="margin:12px 0"><summary><strong>Giorni fissi · Programmi ricorrenti</strong></summary><div data-arrivals-fixed></div></details><p data-warehouse-status role="status"></p><div data-arrivals-results></div>`;
   const search=body.querySelector('#floorArrivalsSearch');
   const results=body.querySelector('[data-arrivals-results]');
+  const warehouseStatus=body.querySelector('[data-warehouse-status]');
   const render=()=>{
+   warehouseStatus.textContent=warehouseMessage;
    const terms=normalizeArrivalSearch(search.value).split(/\s+/).filter(Boolean);
-   const filtered=terms.length?appointments.filter(item=>{
+   const matches=item=>{
     const label=normalizeArrivalSearch(clientName(item.clientId)+' '+calendarDepartmentName(item));
     return terms.every(term=>label.includes(term));
-   }):appointments;
+   };
+   const filtered=terms.length?appointments.filter(matches):appointments;
+   body.querySelector('[data-arrivals-fixed]').innerHTML=schedules.filter(matches).map(rule=>{
+    const weekday=Number(rule.weekday),delay=Number(rule.deliveryDays),due=weekDays[(weekday+delay)%7];
+    const after=delay===0?'in giornata':delay===1?'il giorno dopo':'dopo '+delay+' giorni';
+    return '<section class="panel" style="padding:10px;margin:6px 0"><strong>'+party(rule)+'</strong>'+
+     '<p>Arrivo dello sporco: <b>'+esc(weekDays[weekday]+' '+(rule.arrivalTime||''))+'</b><br>'+
+     'Riconsegna del pulito: <b style="color:#12552e">'+esc(due+' '+(rule.deliveryTime||'')+' · '+after)+'</b></p>'+
+     (rule.start?'<small>Valido dal '+esc(shortDate(rule.start))+(rule.end?' al '+esc(shortDate(rule.end)):'')+'</small>':'')+'</section>';
+   }).join('')||'<p>Nessun programma fisso attivo o futuro per questa ricerca.</p>';
    const days=floorCalendarWeek(filtered,start);
    const hasMatches=days.some(day=>day.arrivals.length||day.deliveries.length);
    results.innerHTML=`<p><strong>${shortDate(start)} – ${shortDate(days[6].day)}</strong></p>
-    ${terms.length&&!hasMatches?'<p>Nessun arrivo o consegna corrisponde alla ricerca in questa settimana.</p>':days.map(({day,arrivals,deliveries})=>`<section class="panel" style="padding:12px;margin:8px 0"><h3>${weekDays[PC.weekday(day)]} ${shortDate(day)}</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px"><div><strong>Arrivi · sporco</strong>${itemList(arrivals)}</div><div><strong>Consegne · pulito</strong>${itemList(deliveries)}</div></div></section>`).join('')}`;
+    ${terms.length&&!hasMatches?'<p>Nessun arrivo o consegna corrisponde alla ricerca in questa settimana.</p>':days.map(({day,arrivals,deliveries})=>`<section class="panel" style="padding:12px;margin:8px 0"><h3>${weekDays[PC.weekday(day)]} ${shortDate(day)}</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px"><div><strong>Arrivo dello sporco</strong>${itemList(arrivals,false)}</div><div>${cleanTitle}${itemList(deliveries,true)}</div></div></section>`).join('')}`;
   };
+  async function loadWarehouse(){
+   const request=++weekRequest;
+   warehouseReady=false;
+   warehouse.clear();
+   warehouseMessage='Caricamento stato magazzino…';
+   render();
+   try{
+    const {data:rows,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_start:start});
+    if(error||!Array.isArray(rows))throw Error();
+    if(request!==weekRequest||!panel.isConnected||!modal.open)return;
+    for(const row of rows)warehouse.add(arrivalKey(row.id,row.arrival));
+    warehouseReady=true;
+    warehouseMessage='';
+   }catch{
+    if(request!==weekRequest||!panel.isConnected||!modal.open)return;
+    warehouseMessage='Stato magazzino non disponibile. Riapri il calendario per riprovare.';
+   }
+   render();
+  }
+  results.addEventListener('change',async event=>{
+   const control=event.target.closest('[data-warehouse-arrival]'),key=control?.dataset.warehouseArrival;
+   if(!key||!warehouseReady||pending.has(key)||!userCan('lots_work'))return;
+   const [id,arrival]=JSON.parse(key),received=control.checked;
+   const request=weekRequest;
+   pending.add(key);
+   control.disabled=true;
+   warehouseMessage='Salvataggio in corso…';
+   warehouseStatus.textContent=warehouseMessage;
+   try{
+    const {data:state,error}=await appSupabase.rpc('laundry_calendar_warehouse_arrivals',{p_appointment:id,p_arrival:arrival,p_received:received});
+    if(error||state?.received!==received)throw Error();
+    if(request!==weekRequest||!panel.isConnected||!modal.open)return;
+    if(received)warehouse.add(key);else warehouse.delete(key);
+    warehouseMessage='';
+   }catch{
+    if(request!==weekRequest||!panel.isConnected||!modal.open)return;
+    warehouseMessage='Modifica non confermata. Riapri il calendario per verificare lo stato.';
+   }finally{
+    pending.delete(key);
+    if(request===weekRequest&&panel.isConnected&&modal.open){
+     const active=document.activeElement;
+     const focused=active?.dataset.warehouseArrival||(active===document.body?key:null);
+     render();
+     if(focused)Array.from(results.querySelectorAll('[data-warehouse-arrival]'))
+      .find(input=>input.dataset.warehouseArrival===focused)?.focus({preventScroll:true});
+    }
+   }
+  });
   search.addEventListener('input',render);
   body.querySelectorAll('[data-week]').forEach(control=>control.onclick=()=>{
+   if(pending.size)return;
    const offset=Number(control.dataset.week);
    start=offset?PC.dateAdd(start,offset):monday(today);
-   render();
+   void loadWarehouse();
   });
-  render();
+  await loadWarehouse();
  }catch(error){
   if(panel.isConnected&&modal.open)body.textContent='Impossibile caricare il calendario. Chiudi e riprova. '+calendarError(error);
  }
