@@ -16,7 +16,8 @@ newLot=async function(orderId=''){
  let request=++airtableLotDialogRequest;
  newLotBeforeOrders();
  let form=$('#modal form'),client=form.elements.client;
- client.innerHTML=ensureClients().filter(c=>c.active!==false).map(c=>`<option>${esc(c.name)}</option>`).join('');
+ // Preserve the registered name when HTML would collapse spaces in the option label.
+ client.replaceChildren(...ensureClients().filter(c=>c.active!==false).map(c=>new Option(c.name,c.name)));
  form.elements.due.value=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Rome'});
  let label=document.createElement('label');label.className='wide';label.innerHTML='Ordine cliente Airtable<select name="airtableOrderId" disabled><option value="">Caricamento ordini…</option></select>';
  let note=document.createElement('p');note.className='wide notice';note.textContent='Puoi creare più lotti per lo stesso ordine.';client.parentNode.after(label);label.after(note);
