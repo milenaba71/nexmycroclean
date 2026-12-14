@@ -89,8 +89,10 @@ async function main() {
    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const dateAdd = (day, offset) => new Date(Date.parse(day) + offset * 86400000).toISOString().slice(0,10);
   const weekday = day => new Date(day).getUTCDay();
-  let mayWrite = true;
-  let operation, receiveChange, removedChannels=0;
+  let mayWrite=true, mayCreate=false, rejectReceipt=false;
+  let operation, receiveChange, removedChannels=0, snapshotReads=0;
+  const openedLots=[],openedForms=[];
+  const cloudUser={email:'operatore@example.test'};
   const channel={
    on(type,options,callback){
     assert.equal(type,'broadcast');
@@ -101,7 +103,20 @@ async function main() {
    subscribe(){return this;}
   };
   Object.assign(w, {
-   $, esc, attr: esc, F: {}, busy: () => false, userCan: () => mayWrite,
+   $, esc, attr: esc, F: {}, busy: () => false,
+   userCan: capability => capability==='lots_create'?mayCreate:mayWrite,
+   cloudUser, cloudStopped:false, cloudQueue:[], db:{lots:[]},
+   async cloudRequest(action){
+    assert.equal(action,'snapshot');
+    snapshotReads++;
+    return {user:cloudUser,db:{lots:[{id:139}]}};
+   },
+   cloudAccept(snapshot,redraw){assert.equal(redraw,false);w.db=snapshot.db;},
+   notify(message){throw Error(message);},
+   async newLot(orderId,appointmentId){
+    openedForms.push([orderId,appointmentId]);
+    w.show('<form><input name="calendarId" value="'+esc(appointmentId)+'"></form>');
+   },
    PC: { dateAdd, weekday }, monday: day => dateAdd(day, -((weekday(day)+6)%7)),
    weekDays: ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'],
    Intl: { DateTimeFormat: function () { return { format: () => '2026-12-14' }; } },
@@ -120,6 +135,10 @@ async function main() {
     async rpc(name,args){
      if(name==='laundry_floor_calendar')return {data:(await db.query('select public.laundry_floor_calendar() as data')).rows[0].data};
      if(name==='laundry_calendar_warehouse_arrival_read')return {data:await readReceipts(args.p_start)};
+     if(rejectReceipt){
+      operation=Promise.resolve();
+      return {error:{message:'Offline'}};
+     }
      operation=rpc(args.p_start,args.p_appointment,args.p_arrival,args.p_received);
      return {data:await operation};
     }
@@ -131,6 +150,16 @@ async function main() {
   const closeCalendar = () => {
    $('#modal').removeAttribute('open');
    $('#modal').dispatchEvent(new w.Event('close'));
+  };
+  $('#modal').close=closeCalendar;
+  w.F.openLot=async (id,phase)=>{
+   assert.equal($('#modal').open,false);
+   assert((await readReceipts('2026-12-14')).some(row=>row.id==='arrival-b'),'receipt is saved before opening Entry');
+   openedLots.push([id,phase]);
+  };
+  const waitUntil=async condition=>{
+   for(let i=0;i<60&&!condition();i++)await new Promise(resolve=>setTimeout(resolve,25));
+   assert(condition());
   };
   const toggle = async (checkbox, value) => {
    checkbox.checked = value;
@@ -150,6 +179,9 @@ async function main() {
   assert.equal($('uno'),null);
   assert.match(checkboxes()[0].closest('li').querySelector('strong').getAttribute('style'),/#dff5e7/);
   assert(!checkboxes()[1].checked);
+  assert.match($('[data-warehouse-status]').textContent,/Serve il permesso di creare lotti/);
+  assert.deepEqual(openedLots,[]);
+  assert.deepEqual(openedForms,[]);
 
   await db.exec("set test.user_id='10000000-0000-0000-0000-000000000002'; set test.can_work='off'");
   mayWrite = false;
@@ -177,6 +209,8 @@ async function main() {
   assert.equal($('[data-arrival-operator]'),null);
   assert.equal(checkboxes()[0].closest('li').querySelector('strong').getAttribute('style'),null);
   assert.deepEqual(await rpc('2026-12-14'),[]);
+  assert.deepEqual(openedLots,[],'unchecking does not open Entry');
+  assert.deepEqual(openedForms,[],'unchecking does not open a new lot form');
 
   const searchLive=$('#floorArrivalsSearch');
   searchLive.value='nuovo cliente';
@@ -203,7 +237,34 @@ async function main() {
   assert.match(checkboxes()[0].closest('li').textContent,/Nuovo cliente/);
   closeCalendar();
   assert.equal(removedChannels,3);
-  console.log('PASS floor calendar: receipt permissions and persistence, green highlight, live office changes, fresh client names and preserved search');
+
+  await w.F.arrivals();
+  rejectReceipt=true;
+  await toggle(checkboxes()[1],true);
+  assert.match($('[data-warehouse-status]').textContent,/Modifica non confermata/);
+  assert.equal(openedLots.length,0);
+  assert.equal(openedForms.length,0);
+  rejectReceipt=false;
+  await db.exec('reset role');
+  await db.exec(`
+   update laundry_production
+   set data=jsonb_set(data,'{calendars,1,lotId}','139'::jsonb);
+   set role authenticated;
+  `);
+  await toggle(checkboxes()[1],true);
+  await waitUntil(()=>openedLots.length===1);
+  assert.deepEqual(openedLots,[[139,'entry']],'opens a lot linked by the office after the calendar was opened');
+  assert.equal(snapshotReads,1,'an uncached lot is loaded through a read-only snapshot');
+  assert.deepEqual(openedForms,[]);
+
+  mayCreate=true;
+  await w.F.arrivals();
+  await toggle(checkboxes()[0],true);
+  await waitUntil(()=>openedForms.length===1);
+  assert.deepEqual(openedForms,[['','arrival-a']],'unlinked arrival opens the existing form for the exact appointment');
+  assert.equal($('#modal form').elements.calendarId.value,'arrival-a');
+  assert.equal(openedLots.length,1);
+  console.log('PASS floor calendar: shared receipts and names, live office updates, save before opening Entry, and exact new-lot form for an unlinked arrival');
  } finally {
   dom.window.close();
   await db.close();
