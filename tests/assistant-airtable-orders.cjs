@@ -8,6 +8,8 @@ assert.equal(e.today,'2026-12-09');assert.deepEqual(e.orders.map(o=>o.code),['ol
 assert.equal(e.totalPendingOrders,5);assert.equal(e.totalKnownRemaining,67);assert.equal(e.unknownRemainingOrders,1);assert.equal(e.overdueOrders,1);assert.equal(e.undatedOrders,2);
 assert.equal(e.orders[0].delivered,70);assert.equal(e.orders[0].daysOverdue,8);assert.equal(e.orders.at(-1).delivered,null);assert.equal(e.asOf,snapshot.metadata.lastReadAt);
 assert.equal(core.evidence(snapshot,{query:'CLIENTE A',now}).totalMatches,6);assert.equal(core.evidence(snapshot,{query:'closed',now}).totalMatches,0);
+const negative=core.evidence({orders:[order('negative','2026-12-01',-8),order('zero','2026-12-01',0),order('pending','2026-12-01',3)]},{now});
+assert.equal(negative.totalPendingOrders,1);assert.equal(negative.totalKnownRemaining,3);assert.equal(negative.unknownRemainingOrders,1);assert.equal(negative.orders.some(o=>o.code==='zero'),false);assert.equal(negative.orders.find(o=>o.code==='negative').priority,'Quantità da verificare');assert.match(negative.orders.find(o=>o.code==='negative').quantityWarning,/Residuo negativo \(-8\)/);
 assert.throws(()=>core.evidence({},{}),/ORDERS_UNAVAILABLE/);assert.throws(()=>core.evidence(snapshot,{page:-1}),/INVALID_FILTER/);
 const many={orders:Array.from({length:45},(_,i)=>order(String(i).padStart(2,'0'),'2026-12-10',1))};
 assert.equal(core.evidence(many,{page:0,now}).nextPage,1);assert.equal(core.evidence(many,{page:2,now}).orders.length,5);assert.equal(core.evidence(many,{page:2,now}).nextPage,null);assert.equal(core.evidence(many,{now}).asOf,null);
