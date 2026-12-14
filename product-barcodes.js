@@ -45,6 +45,7 @@ function productSaveFingerprint(value){
  return JSON.stringify(value);
 }
 async function saveProductWithRevisionRetry(payload,original){
+ if(payload.original_id&&original)payload={...payload,expected_product:original};
  for(let attempt=0;attempt<3;attempt++){
   const result=await appSupabase.rpc('laundry_product_save',{p_payload:payload});
   if(!result.error)return result.data;
