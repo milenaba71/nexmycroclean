@@ -183,3 +183,4 @@ body.floor-mode{background:#f2f4f8}body.floor-mode>aside,body.floor-mode header:
 .floor-lot-with-actions{display:flex;flex-direction:column;gap:8px;min-width:0}.floor-lot-with-actions>.floor-lot-choice{width:100%;flex:1}.floor-lot-archive{align-self:flex-end;min-width:120px}
 
 #floorProducts .floor-folded-label{display:block;color:#c62828;font-size:16px;font-weight:800;letter-spacing:.03em;margin-bottom:6px}
+.phase-quality{--phase:#0f766e;--phase-pale:#effbf9}
