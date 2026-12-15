@@ -16,7 +16,7 @@ selectedProcessing=function(){let pair=washChoiceParts();if(pair){let o=washOpti
 const enqueueBeforeWashBatches=enqueueBarcode;
 enqueueBarcode=function(value){if(washBusy||!washState)return notify('Attendi il caricamento di macchine e carrelli.');if(stage==='Entrata'&&!washChoice)return notify('Scegli prima lavaggio e macchina.');if(stage==='Entrata'&&washChoiceParts()){let o=washOptions().find(o=>o.key===washChoice);if(!o)return notify('Macchina non disponibile. Scegli un’altra macchina.');if(!o.m.capacity)return notify('Capacità macchina da definire in Produzione → Macchine.')}const queued=enqueueBeforeWashBatches(value);/* drain starts synchronously: capture both the active and queued job */if(activeScanJob?.phase==='Entrata'&&activeScanJob.washChoice===undefined)activeScanJob.washChoice=washChoice;for(let j of scanQueue)if(j.phase==='Entrata'&&j.washChoice===undefined)j.washChoice=washChoice;return queued};
 const requestBeforeWashBatches=cloudRequest;
-cloudRequest=async function(action,payload){let pair=washChoiceParts();if(action==='lot_acquire'&&pair){return washRpc('acquire',{...payload,lotId:payload.lot_id,programId:pair[0],machineId:pair[1]})}return requestBeforeWashBatches(action,payload)};
+cloudRequest=async function(action,payload){let pair=washChoiceParts();if(action==='lot_acquire'&&pair){return washRpc('acquire',{...payload,lotId:payload.lot_id,programId:pair[0],machineId:pair[1]})}if(action==='lot_acquire_new'&&pair){payload={...payload,program_id:pair[0],machine_id:pair[1]}}return requestBeforeWashBatches(action,payload)};
 const checkedBeforeWashBatches=checkedProcess;
 checkedProcess=async function(code){
  const lotId=current?.id,phase=stage,pair=washChoiceParts();

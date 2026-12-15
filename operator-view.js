@@ -866,20 +866,53 @@ function drawRepairOverview(){const previousInput=$('#floorSewingSearch'),select
 }
 function drawRepairLot(id){repairLotId=Number(id);repairProductCode=null;const l=db.lots.find(l=>l.id===repairLotId);if(!l)return F.repairs();const rows=pendingRows(l);shell(`<p class="floor-lead">${esc(lotno(l))} · ${esc(l.client)} · ${rows.length} capi da controllare</p>${repairNotesMarkup(l.notes,'Note del lotto')}<div class="floor-product-cards">${rows.map(r=>`<article class="floor-product-card">${garmentLine(r)}${sewingWashLimitNotice(db.garments.find(g=>g.id===r.code))}<div>${flagBadges(r)}</div>${repairNotesMarkup(r.notes)}${window.LotActors?LotActors.rowMarkup(l,r):''}${button('Apri capo',`repairProductDetail(${repairCall(l.id,r.code)})`)}</article>`).join('')||'<p class="floor-empty">Tutti gli interventi del lotto sono completati. Gli interventi eseguiti restano nello storico.</p>'}</div>${sewingDetailsPanel(l)}${button('Elenco completo del lotto',`floor.openLotProducts(${l.id})`)}`,'Interventi del lotto','repair');}
 function drawRepairProduct(id,code){repairLotId=Number(id);repairProductCode=code;const l=db.lots.find(l=>l.id===repairLotId),r=l?.rows.find(r=>r.code===code);if(!r)return drawRepairLot(id);const flags=pendingFlags(r),writable=!l.archived&&userCan('lots_work')&&!['Uscito','Dismesso'].includes(r.state),review=flags.includes('discardReview')||flags.includes('replacement');shell(`<p class="floor-lead">${esc(lotno(l))} · ${esc(l.client)}</p>${repairNotesMarkup(l.notes,'Note del lotto')}<article class="floor-product-card">${garmentLine(r)}${sewingWashLimitNotice(db.garments.find(g=>g.id===r.code))}<div>${flagBadges(r)}</div>${repairNotesMarkup(r.notes)}<div class="floor-repair-actions">${repairWorkActions(l,r)}${repairRequestAction(l,r)}${review?(userCan('products_manage')?button('Valuta scarto / sostituzione',`assetReplace(${arg(code)})`):'<p>Scarto e sostituzione: conferma riservata al responsabile abilitato.</p>'):''}${flags.includes('rewash')?button('Apri entrata per il rilavaggio',`floor.openLot(${id},'entry')`):''}${button('Segnalazioni e note',`floor.openLotProducts(${id},${arg(code)})`)}</div></article>${sewingDetailsPanel(l,code)}`,'Intervento sul capo','repair');repairWashDecorate();void repairWashRefresh();}
-F.openLotProducts=async function(id,code){if(busy())return notify('Attendi la registrazione in corso.');F.productsOpen=true;await F.openLot(id,'entry');if(code)F.flags(code);else $('#floorProducts')?.scrollIntoView({block:'start'})};
+F.openLotProducts=async function(id,code){
+ if(busy())return notify('Attendi la registrazione in corso.');
+ F.productsOpen=true;
+ await F.openLot(id,'entry');
+ if(current?.id!==Number(id)||F.screen!=='lot'||F.phase!=='entry')return;
+ const panel=$('#floorProducts');
+ if(panel)panel.open=true;
+ F.productsOpen=true;
+ if(code)F.flags(code);else panel?.scrollIntoView({block:'start'});
+};
 const productPageSizes=[10,50,100,1000];
 try{const stored=Number(localStorage.getItem('mycroclean.reparto.pageSize'));F.productPageSize=productPageSizes.includes(stored)?stored:10}catch{F.productPageSize=10}
 F.productPage=1;
 // Coalesce keyboard/scanner bursts; stale callbacks must not redraw another lot.
 F.queueProductSearch=function(input){
  clearTimeout(F.productSearchTimer);
- const lot=current,phase=F.phase;
+ const lotId=current?.id,phase=F.phase;
  F.productSearchTimer=setTimeout(()=>{
-  if(!input.isConnected||current!==lot||F.phase!==phase||!F.active||F.screen!=='lot')return;
+  if(!input.isConnected||current?.id!==lotId||F.phase!==phase||!F.active||F.screen!=='lot')return;
   F.drawProducts();
  },120);
 };
-F.productList=function(){if(!F.active||F.screen!=='lot'||!current)return;let panel=$('#floorProducts');if(!panel){panel=document.createElement('details');panel.id='floorProducts';panel.className='floor-products';panel.open=!!F.productsOpen;panel.innerHTML='<summary>Elenco capi del lotto</summary><label>Cerca codice o utilizzatore<input id="floorProductSearch" type="search" placeholder="Codice, nome, tipo o reparto"></label><div class="floor-pagination"><label>Capi per pagina<select id="floorProductPageSize" data-native-select aria-label="Capi per pagina" onchange="floor.setProductPageSize(this.value)"><option value="10">10</option><option value="50">50</option><option value="100">100</option><option value="1000">1.000</option></select></label><button type="button" class="floor-button" id="floorProductPrevious" onclick="floor.productPageTo(floor.productPage-1)">Precedente</button><span id="floorProductPage" role="status"></span><button type="button" class="floor-button" id="floorProductNext" onclick="floor.productPageTo(floor.productPage+1)">Successiva</button></div><p id="floorProductCount" role="status"></p><div id="floorProductCards" class="floor-product-list"></div>';panel.ontoggle=()=>F.productsOpen=panel.open;const scan=$('#scan')?.closest('.lot-work-section');if(scan)scan.after(panel);else $('#app').append(panel);$('#floorProductSearch').value=F.productQuery||'';$('#floorProductSearch').oninput=e=>{F.productQuery=e.target.value;F.productPage=1;F.queueProductSearch(e.target)};}F.drawProducts();};
+F.productList=function(){
+ if(!F.active||F.screen!=='lot'||!current)return;
+ let panel=$('#floorProducts');
+ if(!panel){
+  panel=document.createElement('details');
+  panel.id='floorProducts';
+  panel.className='floor-products';
+  panel.dataset.lotId=String(current.id);
+  panel.dataset.phase=F.phase;
+  panel.open=!!F.productsOpen;
+  panel.innerHTML='<summary>Elenco capi del lotto</summary><label>Cerca codice o utilizzatore<input id="floorProductSearch" type="search" placeholder="Codice, nome, tipo o reparto"></label><div class="floor-pagination"><label>Capi per pagina<select id="floorProductPageSize" data-native-select aria-label="Capi per pagina" onchange="floor.setProductPageSize(this.value)"><option value="10">10</option><option value="50">50</option><option value="100">100</option><option value="1000">1.000</option></select></label><button type="button" class="floor-button" id="floorProductPrevious" onclick="floor.productPageTo(floor.productPage-1)">Precedente</button><span id="floorProductPage" role="status"></span><button type="button" class="floor-button" id="floorProductNext" onclick="floor.productPageTo(floor.productPage+1)">Successiva</button></div><p id="floorProductCount" role="status"></p><div id="floorProductCards" class="floor-product-list"></div>';
+  panel.ontoggle=()=>{if(panel.isConnected)F.productsOpen=panel.open};
+  const scan=$('#scan')?.closest('.lot-work-section');
+  if(scan)scan.after(panel);else $('#app').append(panel);
+  const input=panel.querySelector('#floorProductSearch');
+  input.value=F.productQuery||'';
+  input.oninput=()=>{
+   F.productsOpen=true;
+   F.productQuery=input.value;
+   F.productPage=1;
+   F.queueProductSearch(input);
+  };
+ }
+ F.drawProducts();
+};
 F.foldListed=function(id,code,control){
  if(!F.active||F.screen!=='lot'||F.phase!=='fold'||stage!=='Lavorazione'||current?.id!==id||current.archived||!userCan('lots_work'))return;
  if(busy()||F.stopped)return notify('Attendi la conferma della registrazione in corso.');
@@ -991,7 +1024,22 @@ F.flag=async function(code,kind,value){if(!userCan('lots_work')||busy()||F.flagS
 const examples=[['ready','PRONTO','Controlla e piega il capo. Poi scansiona.','Giulia Rossi · Camice M'],['done','CONTATORE AGGIORNATO','Il numero dei capi piegati aumenta dopo il salvataggio. Passa al capo successivo.','Giulia Rossi · Camice M'],['aside','METTI DA PARTE','Riparazione ancora aperta.','Marco Bianchi · Pantalone L','RIPARAZIONI'],['stop','FERMATI','Il capo appartiene a un altro cliente. Non registrarlo in questo lotto.','Elena Verdi · Camice S']];
 F.examples=function(i){const [tone,title,message,name,bin]=examples[i];show(`<div class="floor-example"><p class="floor-example-label">ESEMPIO ${i+1} / 4 · NOMI INVENTATI · NESSUNA REGISTRAZIONE</p><section class="floor-feedback ${tone}"><h2>${title}</h2><p>${message}</p><b>${name}</b>${bin?`<div class="floor-bin">CESTO ${bin}</div>`:''}</section><div class="floor-example-nav">${button(i===3?'HO CAPITO':'Esempio successivo',i===3?"document.querySelector('#modal').close()":'floor.examples('+(i+1)+')')}${button('Chiudi esempio',"document.querySelector('#modal').close()")}</div></div>`)};
 F.guide=function(){show(`<h2>Reparto e ufficio</h2><p>Ultimo aggiornamento: 18/11/2026. Per le procedure passo passo apri Istruzioni.</p><p>Stessi dati e stessi controlli. Cambia il modo di lavorare sullo schermo.</p><div class="scroll"><table><thead><tr><th>Reparto</th><th>Ufficio</th></tr></thead><tbody><tr><td>Scansioni, carrelli, cicli e capi da consegnare</td><td>Clienti, contratti, listini e addebiti</td></tr><tr><td>Lavoro assegnato e segnalazione problemi</td><td>Ruoli, permessi, abilità, turni e pianificazione</td></tr><tr><td>Esito chiaro: FATTO, METTI DA PARTE, FERMATI</td><td>Storici, verifiche, scarti e sostituzioni</td></tr></tbody></table></div><h3>Le sei regole</h3><ol><li>Un colore stabile per ogni fase.</li><li>Un’azione principale per schermata.</li><li>Pulsanti grandi e parole brevi.</li><li>Conferma visibile per ogni scansione.</li><li>Un errore bloccante richiede HO CAPITO.</li><li>Numeri reali: mai simulazioni nel lavoro.</li></ol><h3>Quattro passi per introdurla</h3><ol><li>Il responsabile verifica permessi, abilità e turni.</li><li>Etichetta i cesti fisici: RIPARAZIONI, ETICHETTE, VERIFICHE, RILAVAGGIO, SCARTI DA VERIFICARE.</li><li>Prova un lotto completo con un operatore, controllando ogni passaggio.</li><li>Usa la vista reparto e mantieni configurazione e amministrazione in ufficio.</li></ol><p>La vista semplificata non aggiunge permessi e non limita da sola l’accesso ai dati.</p>${button('Vedi 4 esempi di piegatura','floor.examples(0)')}${button('Chiudi',"document.querySelector('#modal').close()")}`)};
-const oldDetail=detail;detail=function(...args){const result=oldDetail(...args);F.decorate();return result};
+const oldDetail=detail;detail=function(...args){
+ const list=$('#floorProducts');
+ const sameList=F.active&&F.screen==='lot'&&list?.dataset.lotId===String(current?.id)&&list.dataset.phase===F.phase;
+ const search=sameList?list.querySelector('#floorProductSearch'):null;
+ const selection=search&&document.activeElement===search?[search.selectionStart,search.selectionEnd,search.selectionDirection]:null;
+ // A redraw can replace the list before its native toggle event is delivered.
+ if(sameList)F.productsOpen=list.open;
+ const result=oldDetail(...args);
+ F.decorate();
+ if(selection&&!$('#modal')?.open){
+  const field=$('#floorProductSearch');
+  field?.focus({preventScroll:true});
+  field?.setSelectionRange(...selection);
+ }
+ return result;
+};
 const oldWashRender=washRender;washRender=function(...args){const result=oldWashRender(...args);F.decorate();return result};
 const oldRender=render;render=function(...args){$('#app')?.classList.remove('floor-lot','floor-repairs');if(F.active&&(['repairs','repair','ddt','mask','labels'].includes(F.screen)||page==='Reparto'&&!current)){F.draw();return}const result=oldRender(...args);if(cloudUser&&!$('#floorNav')){const b=document.createElement('button');b.id='floorNav';b.textContent='Vista reparto';b.onclick=F.home;$('#nav')?.prepend(b)}return result};
 const oldAccept=cloudAccept;let firstUser=null;cloudAccept=function(result,redraw=true){const first=result?.user?.email!==firstUser;if(first){firstUser=result?.user?.email;if(result?.user?.role==='operator'&&!result?.user?.permissions?.production_manage){setMode(true);F.screen='home';page='Reparto';current=null}}const out=oldAccept(result,redraw);if(first&&F.active)setTimeout(()=>void F.refresh(),0);return out};

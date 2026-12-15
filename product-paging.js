@@ -96,6 +96,9 @@ checkedProcess=async function(code){
   const lookupCode=job?.code===code&&job.lotId===lotId&&job.phase===phase?job.rawCode||code:code;
   const r=await productsLookupForScan(lookupCode);
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
+  if(phase==='Entrata'&&job?.code===code&&job.lotId===lotId&&job.phase===phase){
+   job.missingAtRevision=r.rows.length===0?r.revision:null;
+  }
   productsHydrate(r.rows);productRemote.pinned=r.rows.map(g=>g.id);
   const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
   // Entry validates the physical code again when saving. Other phases use the lot row ID.
