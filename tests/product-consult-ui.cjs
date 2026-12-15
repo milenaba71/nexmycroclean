@@ -3,6 +3,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
 (async()=>{const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{} )});try{const p=await browser.newPage({viewport:{width:1440,height:1100}});p.setDefaultTimeout(8000);const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
 await p.addInitScript(()=>{
  window.dryWrites=0;window.calls=[];window.foldWrites=0;window.testUser={email:'operator@example.invalid',name:'Giulia Rossi',role:'operator',permissions:{lots_work:true,production_execute:true,tickets_manage:true}};
+ sessionStorage.setItem('mycroclean-briefing-seen:'+testUser.email,'true');
  const garment=(id,name,client='Cliente esempio')=>({id,barcode:id,name,client,type:'Camice',size:'M',color:'Bianco',wash:2,max:80,raw:{},history:[]});
  const row=(code,more={})=>({code,state:'Entrato',washBatchId:'wash-done',washed:true,completed:false,processingId:'P1',processingName:'Acqua',washRequired:true,...more});
  window.testDb={garments:[...Array.from({length:38},(_,i)=>garment('E'+i,'Utilizzatore '+(i+1))),garment('OK','Giulia Rossi'),garment('REPAIR','Marco Bianchi'),garment('OUT','Elena Verdi'),garment('READY','Anna Neri'),garment('WRONG','Luca Blu','Altro cliente')],lots:[{id:1,client:'Cliente esempio',date:'2026-10-28',due:'2026-10-29',rows:Array.from({length:38},(_,i)=>row('E'+i,{washBatchId:'batch1',washed:false})),events:[],entryWashChoice:'water|w1',entryProcessingId:'P1'},{id:2,client:'Cliente esempio',date:'2026-10-28',rows:[row('OK',{requiresDrying:true,dryState:'done'}),row('REPAIR',{repair:true}),row('OUT',{state:'Uscito',completed:true,foldedAt:'2026-10-28'}),row('READY',{state:'In lavorazione',completed:true,foldedAt:'2026-10-28'})],events:[]}],clientRecords:[{id:'C1',name:'Cliente esempio',active:true}],processing:[{id:'P1',name:'Acqua',wash:true,active:true}],catalogs:{type:[],size:[],color:[],dept:[]},repairs:[],next:3};
@@ -17,9 +18,10 @@ await p.addInitScript(()=>{
  const p=payload.p||{};window.productReads=(window.productReads||[]);productReads.push(p);
  if(window.failProductRead){window.failProductRead=false;return {error:{message:'Connessione non disponibile'}}}
  let rows=window.remoteProducts||testDb.garments;
- if(p.mode==='meta')return {data:{revision:1,total:rows.length,clients:{},facets:{},rawKeys:[]}};
+ if(p.mode==='meta')return {data:{revision:1,total:rows.length,clients:{},facets:{client:[...new Set(rows.map(g=>g.client))]},rawKeys:[]}};
  if(p.ids)rows=rows.filter(g=>p.ids.includes(g.id));
  if(p.client)rows=rows.filter(g=>g.client===p.client);
+ if(p.filters?.client)rows=rows.filter(g=>g.client===p.filters.client);
  if(p.query)rows=rows.filter(g=>JSON.stringify(g).toLowerCase().includes(p.query.toLowerCase()));
  if(p.query==='lento')await new Promise(r=>setTimeout(r,700));
  return {data:{revision:1,rows:rows.slice(p.offset||0,(p.offset||0)+(p.limit||50)),total:rows.length}};
@@ -70,5 +72,23 @@ assert.equal(await p.evaluate(()=>calls.some(c=>['save','lot_create','fold','sta
 await p.evaluate(()=>{cloudUser.permissions.products_manage=true;showGarment('OK')});await p.locator('#productForm').waitFor();
 assert.equal(await p.locator('#productForm button[type="submit"]').first().isEnabled(),true);
 await p.evaluate(()=>document.querySelector('#modal').close());
-assert.deepEqual(errors,[]);console.log('PASS full app: operator consultation, remote pagination/search/client filter, read-only details and history, no writes, HTML escaping, stale search, refresh, retry, mobile, unchanged authorized editor');
+// An office filter may hide the same code that the operator consultation finds.
+await p.setViewportSize({width:1440,height:1100});
+await p.evaluate(()=>{cloudUser.permissions.production_manage=true;floor.office()});
+await p.locator('#nav').getByRole('button',{name:/^[^A-Za-z]*Prodotti$/}).click();
+const officeSearch=p.getByRole('textbox',{name:'Cerca prodotti',exact:true});
+await p.getByRole('combobox',{name:'Filtra Cliente',exact:true}).fill('Cliente esempio');
+await officeSearch.fill('  TAG-REMOTE79  ');
+const searchAll=p.getByRole('button',{name:'Cerca in tutti i prodotti',exact:true});
+await searchAll.waitFor();
+assert(await p.evaluate(()=>productReads.some(p=>p.query==='TAG-REMOTE79'&&p.filters?.client==='Cliente esempio')));
+await searchAll.click();
+await p.locator('#garmentTable [data-product-card="REMOTE79"]').waitFor();
+assert.equal((await officeSearch.inputValue()).trim(),'TAG-REMOTE79');
+assert.equal(await p.locator('#garmentTable tbody tr').count(),1);
+assert(await p.evaluate(()=>productReads.some(p=>p.query==='TAG-REMOTE79'&&!p.filters?.client)));
+await officeSearch.fill('CODICE-ASSENTE');
+await p.locator('#garmentTable').getByText('Nessun prodotto trovato',{exact:true}).waitFor();
+assert.equal(await searchAll.count(),0);
+assert.deepEqual(errors,[]);console.log('PASS full app: operator consultation, remote pagination/search/client filter, read-only details and history, no writes, HTML escaping, stale search, refresh, retry, mobile, authorized editor and office search without filters');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
