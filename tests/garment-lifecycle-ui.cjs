@@ -6,6 +6,7 @@ function heading(t,d,actions=''){return '<h1>'+t+'</h1><p>'+d+'</p>'+actions}fun
 window.fixture={revision:1,assets:[],policies:[],charges:[],tags:[{code:'tag-1',display_code:'TAG-1',state:'in_use',attachment:'unknown'}],assignments:[{product_id:'G1',tag_code:'tag-1',assigned_at:null,released_at:null,source:'legacy_date_unknown',actor:'migration'}]};
 const appSupabase={rpc:async(n,p)=>{window.lastCall=p;return {data:p.p_action==='quote'?{state:'incomplete'}:window.fixture,error:null}}};
 function save(){}
+function productSaveFingerprint(value){return JSON.stringify(value)}
 productCard=async id=>show('<h2>Scheda prodotto</h2><form id="productForm"><input name="id" value="'+esc(id)+'"></form>');
 window.remoteStock=[];
 async function productsLoadIds(ids){
@@ -13,6 +14,7 @@ async function productsLoadIds(ids){
  if(window.stockReadError)throw Error('Connessione non disponibile');
  return [...db.garments,...remoteStock].filter(g=>ids.includes(g.id));
 }
+async function productsRead({ids}){return {revision:fixture.revision,rows:await productsLoadIds(ids)}}
 `});for(const script of ['product-code-links.js','discard.js','garment-lifecycle.js'])await page.addScriptTag({content:fs.readFileSync(script,'utf8')});await page.evaluate(async()=>{assetData=fixture;page=assetPage;render()});assert.equal(await page.locator('h1').textContent(),'Capi, tag e sostituzioni');
 await page.getByRole('button',{name:'Fasce di ammortamento',exact:true}).click();await page.getByRole('button',{name:'Nuova tabella di ammortamento',exact:true}).click();assert.equal(await page.locator('#assetForm [name=name]').inputValue(),'');assert.equal(await page.locator('#assetForm [name=percent]').inputValue(),'');assert.equal(await page.locator('#assetForm [name=from]').inputValue(),'');await page.getByRole('button',{name:'Annulla',exact:true}).click();
 await page.evaluate(()=>assetReplace('G1'));await page.locator('#assetForm [name=reason]').selectOption('improper_damage');await page.waitForFunction(()=>document.querySelector('#assetQuote').textContent.includes('mancano'));assert.equal(await page.locator('#assetForm [name=price]').inputValue(),'');await page.locator('#assetForm [name=tagMode]').selectOption('reuse');assert.equal(await page.locator('#assetForm [name=checked]').isChecked(),false);
@@ -93,8 +95,18 @@ await page.evaluate(()=>{
  page='Prodotti';
  db.garments[0].rentalContract={clientId:'C1',contractId:'CONTRATTO1'};
  const mockedRpc=appSupabase.rpc;
+ window.stockChanges=[];
  appSupabase.rpc=async (name,request)=>{
-  if(request.p_action==='configure')window.stockChange=request.p_payload;
+  if(request.p_action==='configure'){
+   stockChanges.push(request.p_payload);
+   if(window.stockConflict){
+    const changed=stockConflict==='product';
+    window.stockConflict=null;
+    if(changed)db.garments[0].rentalContract={clientId:'C1',contractId:'CONTRATTO2'};
+    fixture.revision++;
+    return {data:null,error:{message:'REVISION_CONFLICT'}};
+   }
+  }
   return mockedRpc(name,request);
  };
  return productCard('G1');
@@ -103,11 +115,38 @@ await page.locator('#productForm > :first-child').getByRole('button',{name:'Mett
 await page.getByText('La messa in scorta rimuove l’assegnazione di questo capo al contratto di noleggio attuale.').waitFor();
 assert.equal(await page.getByRole('combobox',{name:'Stato del capo',exact:true}).inputValue(),'Scorta');
 await confirm.click();
-assert.equal(await page.evaluate(()=>window.stockChange),undefined);
+assert.equal(await page.evaluate(()=>stockChanges.length),0);
+await page.locator('[name=price]').fill('45');
+await page.getByRole('combobox',{name:'Tabella da congelare',exact:true}).fill('Ammortamento 2026 · mesi');
+await page.evaluate(()=>{window.stockConflict='elsewhere'});
 await page.locator('[name=stockChecked]').check();
 await confirm.click();
-await page.waitForFunction(()=>window.stockChange&&!document.querySelector('#modal').open);
-assert.equal(await page.evaluate(()=>stockChange.state),'stock');
-assert.equal(await page.evaluate(()=>stockChange.productId),'G1');
-assert.equal(await page.evaluate(()=>stockChange.serviceDate),null);
-assert.deepEqual(errors,[]);console.log('PASS UI: lifecycle tabs, remote compatible stock, empty stock and retry, new garment, explicit tag inspection, employee return, mobile actions, revision conflict and explicit stock confirmation from Products');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
+await page.waitForFunction(()=>stockChanges.length===2&&!document.querySelector('#modal').open);
+const [initialStock,stockRetry]=await page.evaluate(()=>stockChanges);
+assert.equal(initialStock.revision,2);
+assert.equal(stockRetry.revision,3);
+assert.equal(stockRetry.requestId,initialStock.requestId);
+assert.equal(stockRetry.state,'stock');
+assert.equal(stockRetry.productId,'G1');
+assert.equal(stockRetry.serviceDate,null);
+assert.equal(stockRetry.priceCents,4500);
+assert.equal(stockRetry.policyId,'2026');
+await page.evaluate(()=>{window.stockConflict='product';return productCard('G1')});
+await page.getByRole('button',{name:'Metti in scorta',exact:true}).click();
+await page.locator('[name=price]').fill('45');
+await page.getByRole('combobox',{name:'Tabella da congelare',exact:true}).fill('Ammortamento 2026 · mesi');
+await page.locator('[name=stockChecked]').check();
+await confirm.click();
+await refresh.waitFor();
+assert.equal(await page.evaluate(()=>stockChanges.length),3);
+await refresh.click();
+await page.getByText('Scheda aggiornata. Controlla i dati e conferma di nuovo.').waitFor();
+assert.equal(await page.locator('[name=price]').inputValue(),'45');
+assert.equal(await page.getByRole('combobox',{name:'Tabella da congelare',exact:true}).inputValue(),'Ammortamento 2026 · mesi');
+assert.equal(await page.locator('[name=stockChecked]').isChecked(),false);
+assert.equal(await page.evaluate(()=>stockChanges.length),3);
+await page.locator('[name=stockChecked]').check();
+await confirm.click();
+await page.waitForFunction(()=>stockChanges.length===4&&!document.querySelector('#modal').open);
+assert.equal(await page.evaluate(()=>stockChanges.at(-1).revision),4);
+assert.deepEqual(errors,[]);console.log('PASS UI: compatible stock, replacement recovery, stock retry after unrelated changes and reconfirmation after product changes');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
