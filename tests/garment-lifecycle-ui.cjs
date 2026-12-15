@@ -5,7 +5,8 @@ let current=null,page='',cloudUser={role:'admin'},cloudRevision=1;let db={garmen
 function heading(t,d,actions=''){return '<h1>'+t+'</h1><p>'+d+'</p>'+actions}function show(h){$('#modal').innerHTML=h;if(!$('#modal').open)$('#modal').showModal()}function notify(t){window.lastNotice=t}function go(p){page=p;render()}function userCan(){return true}function productBarcode(g){return g?.barcode||g?.id||''}function resolveBarcode(x){return x}function rentalUsable(){return true}function lotReady(){return true}function lotRowStatus(r){return r.state}function summary(){return 'Aperto'}function setRegisteredFlag(){}function renderLotRows(){}async function productCard(){}function render(){}function rentalCsv(rows,name){window.csv={rows,name}}async function cloudFlush(){}async function cloudRequest(){return {db}}function cloudAccept(){}
 window.fixture={revision:1,assets:[],policies:[],charges:[],tags:[{code:'tag-1',display_code:'TAG-1',state:'in_use',attachment:'unknown'}],assignments:[{product_id:'G1',tag_code:'tag-1',assigned_at:null,released_at:null,source:'legacy_date_unknown',actor:'migration'}]};
 const appSupabase={rpc:async(n,p)=>{window.lastCall=p;return {data:p.p_action==='quote'?{state:'incomplete'}:window.fixture,error:null}}};
-`});await page.addScriptTag({content:fs.readFileSync('garment-lifecycle.js','utf8')});await page.evaluate(async()=>{assetData=fixture;page=assetPage;render()});assert.equal(await page.locator('h1').textContent(),'Capi, tag e sostituzioni');
+function save(){}
+`});for(const script of ['product-code-links.js','discard.js','garment-lifecycle.js'])await page.addScriptTag({content:fs.readFileSync(script,'utf8')});await page.evaluate(async()=>{assetData=fixture;page=assetPage;render()});assert.equal(await page.locator('h1').textContent(),'Capi, tag e sostituzioni');
 await page.getByRole('button',{name:'Fasce di ammortamento',exact:true}).click();await page.getByRole('button',{name:'Nuova tabella di ammortamento',exact:true}).click();assert.equal(await page.locator('#assetForm [name=name]').inputValue(),'');assert.equal(await page.locator('#assetForm [name=percent]').inputValue(),'');assert.equal(await page.locator('#assetForm [name=from]').inputValue(),'');await page.getByRole('button',{name:'Annulla',exact:true}).click();
 await page.evaluate(()=>assetReplace('G1'));await page.locator('#assetForm [name=reason]').selectOption('improper_damage');await page.waitForFunction(()=>document.querySelector('#assetQuote').textContent.includes('mancano'));assert.equal(await page.locator('#assetForm [name=price]').inputValue(),'');await page.locator('#assetForm [name=tagMode]').selectOption('reuse');assert.equal(await page.locator('#assetForm [name=checked]').isChecked(),false);await page.getByRole('button',{name:'Annulla',exact:true}).click();
 await page.evaluate(()=>{db.catalogs={size:[{name:'L',active:true}]};db.garments.push({...db.garments[0],id:'S1',barcode:'SCORTA-L',size:'L'},{...db.garments[0],id:'S2',barcode:'SCORTA-ALTRO',type:'Tuta'});fixture.assets.push({product_id:'S1',state:'stock'},{product_id:'S2',state:'stock'})});
@@ -17,4 +18,43 @@ await page.evaluate(()=>{fixture.tags.push({code:'free',display_code:'FREE',stat
 await page.evaluate(()=>assetHistory('G1'));assert((await page.locator('#modal').textContent()).includes('Non documentata'));await page.getByRole('button',{name:'Chiudi',exact:true}).click();
 await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{assetTab='garments';assetDraw()});assert(await page.getByRole('button',{name:'Scarta / Sostituisci',exact:true}).first().isVisible());
 await page.addScriptTag({content:fs.readFileSync('searchable-selects.js','utf8')});await page.evaluate(()=>assetReplace('G1'));await page.getByRole('combobox',{name:'Motivo obbligatorio',exact:true}).fill('Cambio taglia');await page.getByRole('combobox',{name:'Nuova taglia',exact:true}).fill('L');await page.getByRole('combobox',{name:/Capo sostitutivo/}).fill('SCORTA-L');await page.getByRole('option',{name:/SCORTA-L/}).click();await page.locator('[name=returned]').check();await page.locator('[name=tag]').fill('SECOND-TAG');await page.getByRole('button',{name:'Conferma',exact:true}).click();await page.waitForFunction(()=>lastCall.p_action==='replace'&&lastCall.p_payload.tag==='SECOND-TAG');
-assert.deepEqual(errors,[]);console.log('PASS UI: lifecycle tabs, empty financial fields, explicit tag inspection, missing-price quote, historical unknown dates and mobile actions');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
+await page.evaluate(()=>{
+ fixture.policies.push({id:'2026',name:'Ammortamento 2026',base:'months'});
+ window.replacements=[];
+ appSupabase.rpc=async (name,request)=>{
+  if(request.p_action==='quote')return {data:{state:'not_chargeable'},error:null};
+  if(request.p_action==='replace'){
+   replacements.push(request.p_payload);
+   if(replacements.length===1){fixture.revision=2;return {data:null,error:{message:'REVISION_CONFLICT'}};}
+  }
+  return {data:fixture,error:null};
+ };
+});
+await page.evaluate(()=>assetReplace('G1'));
+await page.getByRole('combobox',{name:'Motivo obbligatorio',exact:true}).fill('Macchia permanente');
+await page.getByRole('combobox',{name:'Fasce del sostituto',exact:true}).fill('Ammortamento 2026 · mesi');
+await page.getByRole('combobox',{name:'Tag del sostituto',exact:true}).fill('Riusa lo stesso tag TAG-1');
+await page.locator('[name=checked]').check();
+const confirm=page.getByRole('button',{name:'Conferma',exact:true});
+await confirm.click();
+const refresh=page.getByRole('button',{name:'Aggiorna scheda',exact:true});
+await refresh.waitFor();
+assert(await confirm.isDisabled());
+await refresh.click();
+await page.getByText('Scheda aggiornata. Controlla le scelte e ripeti le conferme richieste.').waitFor();
+assert.equal(await page.getByRole('combobox',{name:'Motivo obbligatorio',exact:true}).inputValue(),'Macchia permanente');
+assert.equal(await page.getByRole('combobox',{name:'Fasce del sostituto',exact:true}).inputValue(),'Ammortamento 2026 · mesi');
+assert.equal(await page.getByRole('combobox',{name:'Tag del sostituto',exact:true}).inputValue(),'Riusa lo stesso tag TAG-1');
+assert.equal(await page.locator('[name=checked]').isChecked(),false);
+assert.equal(await page.evaluate(()=>replacements.length),1);
+await page.locator('[name=checked]').check();
+await confirm.click();
+await page.waitForFunction(()=>replacements.length===2&&!document.querySelector('#modal').open);
+const [previous,retry]=await page.evaluate(()=>replacements);
+assert.equal(previous.revision,1);
+assert.equal(retry.revision,2);
+assert.equal(retry.priceCents,null);
+assert.equal(retry.tagMode,'reuse');
+assert.equal(retry.checked,true);
+assert.notEqual(previous.requestId,retry.requestId);
+assert.deepEqual(errors,[]);console.log('PASS UI: lifecycle tabs, empty financial fields, explicit tag inspection, missing-price quote, historical unknown dates, mobile actions and replacement after revision conflict');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
