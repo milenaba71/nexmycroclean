@@ -3,7 +3,7 @@ const s=fs.readFileSync('lot-mismatch-alert.js','utf8');
 (async()=>{
  let calls=[],writes=0,serverRevision=7;
  const c={current:{id:1,rows:[{code:'A'}]},stage:'Uscita',db:{garments:[{id:'A'}]},cloudRevision:7,resolveBarcode:x=>x,cloudFlush:async()=>{},cloudRequest:async action=>{calls.push(action||'snapshot');return {revision:serverRevision}},cloudAccept:r=>c.cloudRevision=r.revision,lotMismatchInfo:()=>null,checkedProcess:async()=>{writes++;return null}};
- vm.createContext(c);vm.runInContext(s.slice(s.indexOf('const checkedBeforeLotMismatch'),s.indexOf('const lotMismatchStyle')),c);
+ c.activeScanJob=null;vm.createContext(c);const flow=fs.readFileSync('lot-workflow.js','utf8');vm.runInContext(flow.slice(flow.indexOf('function newEntryLookupIsCurrent('),flow.indexOf('function enqueueBarcode(')),c);vm.runInContext(s.slice(s.indexOf('const checkedBeforeLotMismatch'),s.indexOf('const lotMismatchStyle')),c);
  await c.checkedProcess('A');assert.deepEqual(calls,['version']);assert.equal(writes,1);
  calls=[];serverRevision=8;await c.checkedProcess('A');assert.deepEqual(calls,['version','snapshot']);assert.equal(c.cloudRevision,8);
  calls=[];c.stage='Entrata';await c.checkedProcess('A');assert.deepEqual(calls,['version']);

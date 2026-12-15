@@ -67,6 +67,10 @@ function bindAutoScanner(input){
   const code=input.value;input.value='';enqueueBarcode(code);
  });
 }
+function newEntryLookupIsCurrent(code){
+ return stage==='Entrata'&&activeScanJob?.phase===stage&&activeScanJob.lotId===current?.id
+  &&activeScanJob.rawCode===code&&activeScanJob.missingAtRevision===cloudRevision;
+}
 function enqueueBarcode(value){if(window.floor?.noWashFoldSaving)return notify('Attendi la conferma della piegatura, poi scansiona per l’uscita.');if(!current)return;if(!lotWritable())return notify('Utente in sola lettura.');let code=resolveBarcode(value);if(!code)return;scanQueue.push({code,rawCode:String(value).trim(),lotId:current.id,phase:stage,processingId:chosenProcessing});if(typeof cloudPersistPending==='function')cloudPersistPending();renderScanFeedback();return drainBarcodeQueue()}
 // Restore keyboard-scanner focus after the final DOM layout of a registered entry.
 function restoreEntryScanFocus(lotId){
@@ -110,7 +114,60 @@ function savePendingLotTypes(){sessionStorage.setItem('mycro-pending-lot-types',
 function pendingTypeFor(lotId,code){return pendingLotTypes.find(p=>p.email===cloudUser?.email&&p.lotId===lotId&&resolveBarcode(p.code)===resolveBarcode(code))}
 function rememberLotType(lotId,code,typeId,rental){let old=pendingTypeFor(lotId,code);if(old)Object.assign(old,{typeId,rental});else pendingLotTypes.push({lotId,code,typeId,rental,email:cloudUser.email});savePendingLotTypes()}
 function forgetLotType(lotId,code){let pending=pendingTypeFor(lotId,code);pendingLotTypes=pendingLotTypes.filter(p=>p!==pending);savePendingLotTypes()}
-async function acquireLotProductWithType(lotId,code,processing){let pending=pendingTypeFor(lotId,code),typeId=pending?.typeId||'',rental=pending?.rental;if(pending){cloudAccept(await cloudRequest(),false);if(!catalogRows('type').some(t=>t.id===typeId&&t.active))typeId=''}let known=db.garments.some(g=>g.id===resolveBarcode(code));if(!known||pending&&(!typeId||typeof rental!=='boolean')){const choice=await chooseNewLotProductType(code);if(!choice)throw Error('Acquisizione annullata: nessun nuovo prodotto registrato.');typeId=choice.typeId;rental=choice.rental}if(typeId)rememberLotType(lotId,code,typeId,rental);if(current?.id!==lotId||stage!=='Entrata')throw Error('Schermata cambiata: scansione non registrata.');let canonical=resolveBarcode(code),alreadyPending=!!pending&&current.rows.some(r=>r.code===canonical);if(!alreadyPending){try{let result=await lotAtomicRequest('lot_acquire',{lot_id:lotId,code,processing_id:processing.id});cloudAccept(result,false)}catch(error){if(!typeId)throw error;cloudAccept(await cloudRequest(),false);canonical=resolveBarcode(code);if(!current.rows.some(r=>r.code===canonical))throw error}}if(typeId){canonical=resolveBarcode(code);let selected=catalogRows('type').find(t=>t.id===typeId),product=db.garments.find(g=>g.id===canonical);if(!selected||!product)throw Error('Tipo prodotto da completare: ripeti la lettura del codice.');if(product.type!==selected.name||product.rental!==rental){try{let result=await lotAtomicRequest('lot_set_type',{lot_id:lotId,type_id:typeId,codes:[canonical],rental});cloudAccept(result,false)}catch(error){throw Error('Prodotto già registrato nel lotto; tipo o proprietà ancora da completare. Premi Completa tipo prodotto o ripeti la lettura. '+error.message)}}forgetLotType(lotId,code)}}
+async function acquireLotProductWithType(lotId,code,processing){
+ const pending=pendingTypeFor(lotId,code);
+ let typeId=pending?.typeId||'',rental=pending?.rental;
+ if(pending){
+  cloudAccept(await cloudRequest(),false);
+  if(!catalogRows('type').some(t=>t.id===typeId&&t.active))typeId='';
+ }
+ const known=db.garments.some(g=>g.id===resolveBarcode(code));
+ if(!known||pending&&(!typeId||typeof rental!=='boolean')){
+  const choice=await chooseNewLotProductType(code);
+  if(!choice)throw Error('Acquisizione annullata: nessun nuovo prodotto registrato.');
+  typeId=choice.typeId;
+  rental=choice.rental;
+ }
+ if(current?.id!==lotId||stage!=='Entrata')throw Error('Schermata cambiata: scansione non registrata.');
+ if(!pending&&typeId){
+  try{
+   const result=await lotAtomicRequest('lot_acquire_new',{
+    lot_id:lotId,code,processing_id:processing.id,type_id:typeId,rental
+   });
+   cloudAccept(result,false);
+   return;
+  }catch(error){
+   // During rollout the previous path is available until Supabase exposes the RPC.
+   if(error.code!=='PGRST202')throw error;
+  }
+ }
+ if(typeId)rememberLotType(lotId,code,typeId,rental);
+ let canonical=resolveBarcode(code);
+ const alreadyPending=!!pending&&current.rows.some(r=>r.code===canonical);
+ if(!alreadyPending){
+  try{
+   const result=await lotAtomicRequest('lot_acquire',{lot_id:lotId,code,processing_id:processing.id});
+   cloudAccept(result,false);
+  }catch(error){
+   if(!typeId)throw error;
+   cloudAccept(await cloudRequest(),false);
+   canonical=resolveBarcode(code);
+   if(!current.rows.some(r=>r.code===canonical))throw error;
+  }
+ }
+ if(typeId){
+  canonical=resolveBarcode(code);
+  const selected=catalogRows('type').find(t=>t.id===typeId),product=db.garments.find(g=>g.id===canonical);
+  if(!selected||!product)throw Error('Tipo prodotto da completare: ripeti la lettura del codice.');
+  if(product.type!==selected.name||product.rental!==rental){
+   try{
+    const result=await lotAtomicRequest('lot_set_type',{lot_id:lotId,type_id:typeId,codes:[canonical],rental});
+    cloudAccept(result,false);
+   }catch(error){throw Error('Prodotto già registrato nel lotto; tipo o proprietà ancora da completare. Premi Completa tipo prodotto o ripeti la lettura. '+error.message)}
+  }
+  forgetLotType(lotId,code);
+ }
+}
 async function retryPendingLotType(code){if(!lotMutationAllowed())return;enqueueBarcode(code)}
 const renderFeedbackBeforePendingTypes=renderScanFeedback;renderScanFeedback=function(){renderFeedbackBeforePendingTypes();let pending=pendingLotTypes.filter(p=>p.email===cloudUser?.email&&p.lotId===current?.id);if(pending.length)$('#scanFeedback')?.insertAdjacentHTML('beforeend',`<div class="notice" style="margin-top:12px">${pending.map(p=>`<div>Tipo prodotto da completare · ${esc(p.code)} <button class="link" onclick="retryPendingLotType(decodeURIComponent('${encodeURIComponent(p.code)}'))">Completa tipo prodotto</button></div>`).join('')}</div>`)};
 
