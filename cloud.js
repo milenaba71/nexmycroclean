@@ -257,8 +257,21 @@ async function cloudCheckView(){
  cloudCheckingVersion=true;
  try{
   const version=await cloudRequest('version',{});
-  if(!sameView()||(version.revision===revision&&version.user.role===cloudUser.role))return;
-  cloudUpdatesAvailable();
+  if(!sameView())return;
+  const remoteUser=version.user;
+  const previousPermissions=cloudUser.permissions;
+  const remotePermissions=remoteUser.permissions??previousPermissions;
+  const keys=new Set([...Object.keys(previousPermissions||{}),...Object.keys(remotePermissions||{})]);
+  const accessChanged=remoteUser.role!==cloudUser.role
+   ||(remoteUser.profile??cloudUser.profile)!==cloudUser.profile
+   ||(remoteUser.isSuperAdmin??cloudUser.isSuperAdmin)!==cloudUser.isSuperAdmin
+   ||[...keys].some(key=>remotePermissions?.[key]!==previousPermissions?.[key]);
+  if(accessChanged){
+   cloudUser={...cloudUser,...remoteUser};
+   if(cloudUpdateNoticeAllowed())render();
+   cloudDecorate();
+  }
+  if(accessChanged||version.revision!==revision)cloudUpdatesAvailable();
  }catch{if(cloudUser)cloudStatus('Connessione o accesso da verificare',true)}
  finally{cloudCheckingVersion=false}
 }
