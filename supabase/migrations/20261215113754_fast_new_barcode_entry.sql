@@ -22,8 +22,6 @@ end $migration$;
 create or replace function laundry_private.scan_new_entry(p jsonb)
 returns jsonb language plpgsql security definer
 set search_path=''
-set laundry.compact_snapshot='on'
-set laundry.entry_revision_only='off'
 as $function$
 declare
  lid bigint := (p->>'lot_id')::bigint;
@@ -84,6 +82,7 @@ begin
     jsonb_build_object('code',code,'kind','relabel'))));
  end if;
  perform set_config('laundry.entry_revision_only','off',true);
+ perform set_config('laundry.compact_snapshot','on',true);
 
  return laundry_private.laundry_authenticated('snapshot','{}');
 end $function$;
