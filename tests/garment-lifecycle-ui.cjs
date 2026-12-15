@@ -6,6 +6,7 @@ function heading(t,d,actions=''){return '<h1>'+t+'</h1><p>'+d+'</p>'+actions}fun
 window.fixture={revision:1,assets:[],policies:[],charges:[],tags:[{code:'tag-1',display_code:'TAG-1',state:'in_use',attachment:'unknown'}],assignments:[{product_id:'G1',tag_code:'tag-1',assigned_at:null,released_at:null,source:'legacy_date_unknown',actor:'migration'}]};
 const appSupabase={rpc:async(n,p)=>{window.lastCall=p;return {data:p.p_action==='quote'?{state:'incomplete'}:window.fixture,error:null}}};
 function save(){}
+productCard=async id=>show('<h2>Scheda prodotto</h2><form id="productForm"><input name="id" value="'+esc(id)+'"></form>');
 window.remoteStock=[];
 async function productsLoadIds(ids){
  window.stockRequest=ids;
@@ -88,4 +89,25 @@ assert.equal(retry.replacementId,null);
 assert.equal(retry.tagMode,'reuse');
 assert.equal(retry.checked,true);
 assert.notEqual(previous.requestId,retry.requestId);
-assert.deepEqual(errors,[]);console.log('PASS UI: lifecycle tabs, remote compatible stock, empty stock and retry, new garment, explicit tag inspection, employee return, mobile actions and replacement after revision conflict');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});
+await page.evaluate(()=>{
+ page='Prodotti';
+ db.garments[0].rentalContract={clientId:'C1',contractId:'CONTRATTO1'};
+ const mockedRpc=appSupabase.rpc;
+ appSupabase.rpc=async (name,request)=>{
+  if(request.p_action==='configure')window.stockChange=request.p_payload;
+  return mockedRpc(name,request);
+ };
+ return productCard('G1');
+});
+await page.getByRole('button',{name:'Gestisci scorta',exact:true}).click();
+await page.getByText('La messa in scorta rimuove l’assegnazione di questo capo al contratto di noleggio attuale.').waitFor();
+assert.equal(await page.getByRole('combobox',{name:'Stato del capo',exact:true}).inputValue(),'Scorta');
+await confirm.click();
+assert.equal(await page.evaluate(()=>window.stockChange),undefined);
+await page.locator('[name=stockChecked]').check();
+await confirm.click();
+await page.waitForFunction(()=>window.stockChange&&!document.querySelector('#modal').open);
+assert.equal(await page.evaluate(()=>stockChange.state),'stock');
+assert.equal(await page.evaluate(()=>stockChange.productId),'G1');
+assert.equal(await page.evaluate(()=>stockChange.serviceDate),null);
+assert.deepEqual(errors,[]);console.log('PASS UI: lifecycle tabs, remote compatible stock, empty stock and retry, new garment, explicit tag inspection, employee return, mobile actions, revision conflict and explicit stock confirmation from Products');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});

@@ -70,8 +70,48 @@ async function assetSubmit(e,action,payload){
   error.scrollIntoView({block:'nearest'});
  }
 }
-async function assetConfigure(id){if(!assetData)await assetLoad();let a=assetRecord(id),g=db.garments.find(g=>g.id===id);if(a?.service_date&&a.state==='in_service')return assetHistory(id);assetForm('Dati del capo · '+esc(productBarcode(g)),`<p class="wide">Prezzo e fasce sono liberi. Alla messa in servizio vengono congelati. Per i capi preesistenti inserisci solo date e dati documentati.</p><input type="hidden" name="productId" value="${esc(id)}"><label>Stato<select name="state"><option value="stock" ${a?.state==='stock'?'selected':''}>Scorta</option><option value="in_service" ${a?.state!=='stock'?'selected':''}>In servizio</option></select></label>${assetField('Prezzo di listino €','price',a?.price_cents==null?'':(a.price_cents/100).toFixed(2),'text','inputmode="decimal"')}${assetField('Data effettiva messa in servizio','serviceDate',a?.service_date||'','date')}${assetField('Lavaggi già presenti alla messa in servizio','washBaseline',a?.wash_baseline??0,'number',`min="0" max="${Number(g.wash)}" step="1" required`)}<label>Tabella da congelare<select name="policyId">${assetPolicyOptions(a?.policy?.id)}</select></label>`,`assetConfigureSubmit(event)`)}
-function assetConfigureSubmit(e){e.preventDefault();try{let f=new FormData(e.target),state=f.get('state');return assetSubmit(e,'configure',{productId:f.get('productId'),state,priceCents:assetCents(f.get('price')),serviceDate:state==='stock'?null:f.get('serviceDate')||null,washBaseline:Number(f.get('washBaseline')),policyId:f.get('policyId')||null})}catch(err){$('#assetFormError').textContent=err.message}}
+async function assetConfigure(id,openStock=false){
+ const sourceForm=openStock&&$('#productForm');
+ if((openStock||!assetData)&&!await assetLoad())return;
+ const isOpen=()=>sourceForm?.isConnected&&sourceForm.closest('dialog')?.open;
+ if(openStock&&!isOpen())return;
+ let garments=db.garments;
+ if(openStock){
+  try{garments=await productsLoadIds([id]);}
+  catch(error){if(isOpen())notify(error.message);return;}
+  if(!isOpen())return;
+ }
+ const a=assetRecord(id),g=garments.find(g=>g.id===id);
+ if(!g)return notify('Capo non disponibile. Riapri la scheda prodotto.');
+ if(['retired','bought_out'].includes(a?.state)||(a?.service_date&&a.state==='in_service'))return assetHistory(id);
+ if(openStock&&a?.state==='reconditioning')return assetEndDialog(id,'recondition');
+ const stock=openStock||a?.state==='stock';
+ assetForm('Dati del capo · '+esc(productBarcode(g)),`
+ <p class="wide">Imposta <strong>Scorta</strong> per un capo a magazzino destinato alle sostituzioni. Per la messa in servizio inserisci solo dati documentati.</p>
+ <input type="hidden" name="productId" value="${esc(id)}">
+ <label>Stato del capo<select name="state"><option value="stock" ${stock?'selected':''}>Scorta</option><option value="in_service" ${stock?'':'selected'}>In servizio</option></select></label>
+ ${assetField('Prezzo di listino €','price',a?.price_cents==null?'':(a.price_cents/100).toFixed(2),'text','inputmode="decimal"')}
+ ${assetField('Data effettiva messa in servizio','serviceDate',a?.service_date||'','date')}
+ ${assetField('Lavaggi già presenti alla messa in servizio','washBaseline',a?.wash_baseline??0,'number',`min="0" max="${Number(g.wash)}" step="1" required`)}
+ <label>Tabella da congelare<select name="policyId">${assetPolicyOptions(a?.policy?.id)}</select></label>
+ <div class="wide notice" id="assetStockConfirmation">
+ ${g.rentalContract?'<p>La messa in scorta rimuove l’assegnazione di questo capo al contratto di noleggio attuale.</p>':''}
+ <label><input type="checkbox" name="stockChecked"> Confermo che il capo è a magazzino e posso destinarlo alle sostituzioni.</label>
+ </div>`,`assetConfigureSubmit(event)`);
+ const form=$('#assetForm'),state=form.elements.state,stockChecked=form.elements.stockChecked;
+ const update=()=>{
+  const isStock=state.value==='stock';
+  const needsConfirmation=isStock&&(a?.state!=='stock'||!!g.rentalContract);
+  form.elements.serviceDate.closest('label').hidden=isStock;
+  $('#assetStockConfirmation').hidden=!needsConfirmation;
+  stockChecked.required=needsConfirmation;
+  stockChecked.disabled=!needsConfirmation;
+  if(!needsConfirmation)stockChecked.checked=false;
+ };
+ state.addEventListener('change',update);
+ update();
+}
+function assetConfigureSubmit(e){e.preventDefault();try{const f=new FormData(e.target),state=f.get('state'),check=e.target.elements.stockChecked;if(check.required&&!check.checked)throw Error('Conferma che il capo è a magazzino.');return assetSubmit(e,'configure',{productId:f.get('productId'),state,priceCents:assetCents(f.get('price')),serviceDate:state==='stock'?null:f.get('serviceDate')||null,washBaseline:Number(f.get('washBaseline')),policyId:f.get('policyId')||null})}catch(err){$('#assetFormError').textContent=err.message}}
 async function assetReplace(id,draft=null){
  if(!draft)show(`<h2>Sostituzione e rientro capo</h2><p id="assetReplacementLoading" role="status">Caricamento del capo e delle scorte…</p><div class="tools"><button type="button" class="btn secondary" id="assetReplacementRetry" hidden onclick="assetReplace(${assetArg(id)})">Riprova</button><button type="button" class="btn secondary" onclick="$('#modal').close()">Annulla</button></div>`);
  const pending=draft?$('#assetForm'):$('#assetReplacementLoading');
@@ -193,7 +233,14 @@ const lotRowStatusBeforeAssets=lotRowStatus;lotRowStatus=function(r){if(r.discar
 const summaryBeforeAssets=summary;summary=function(l){let closed=l.rows.filter(r=>['Uscito','Dismesso'].includes(r.state)).length;return l.rows.length&&closed===l.rows.length?'Chiuso':closed?'Uscita / dismissione parziale':summaryBeforeAssets(l)};
 const flagsBeforeAssets=setRegisteredFlag;setRegisteredFlag=function(code,kind,value){let r=current?.rows.find(r=>r.code===code);if(r?.state==='Dismesso')return notify('Capo dismesso: consulta lo storico.');if(kind==='discard'&&value){if(!userCan('products_manage')){notify('Scarto e sostituzione richiedono il permesso Gestione prodotti.');renderLotRows();return}return assetReplace(code)}return flagsBeforeAssets(code,kind,value)};
 const rowsBeforeAssets=renderLotRows;renderLotRows=function(){rowsBeforeAssets();document.querySelectorAll('#lotRows tbody tr').forEach(tr=>{let pick=tr.querySelector('input.pick'),r=current?.rows.find(r=>r.code===pick?.value);if(!r)return;if(r.state==='Dismesso'){tr.querySelectorAll('input,button').forEach(el=>el.disabled=true);let b=document.createElement('button');b.className='link';b.textContent='Storico dismissione';b.onclick=()=>assetHistory(r.code);tr.lastElementChild.append(b)}else if(r.state!=='Uscito'&&userCan('products_manage')){let b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Valuta scarto / sostituzione';b.onclick=()=>assetReplace(r.code);const signals=tr.querySelector('input[aria-label^="Scarto da verificare"]')?.closest('td');(signals||tr.lastElementChild).append(b)}})};
-const productCardBeforeAssets=productCard;productCard=async function(id){await productCardBeforeAssets(id);let form=$('#productForm');if(!form||!id)return;let g=db.garments.find(g=>g.id===id);if(g?.lifecycleState){form.querySelectorAll('[name=id]').forEach(x=>{x.readOnly=true;x.value=g.barcode||g.id});form.querySelectorAll('[name=barcodeMode]').forEach(x=>{x.value='manual';x.disabled=true});if(['retired','bought_out'].includes(g.lifecycleState))form.querySelectorAll('input,select,textarea,button[type=submit]').forEach(x=>x.disabled=true)}let box=document.createElement('div');box.className='wide tools';let b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Ciclo vita e storico tag';b.onclick=()=>assetHistory(id);box.append(b);if(userCan('products_manage')&&!['retired','bought_out'].includes(g?.lifecycleState)){let replace=document.createElement('button');replace.type='button';replace.className='btn';replace.textContent=productAtWashLimit(g)?'Sostituisci capo / ciclo vita':'Scarta / Sostituisci capo';replace.onclick=()=>assetReplace(id);box.append(replace)}form.append(box)};
+const productCardBeforeAssets=productCard;productCard=async function(id){await productCardBeforeAssets(id);let form=$('#productForm');if(!form||!id)return;let g=db.garments.find(g=>g.id===id);if(g?.lifecycleState){form.querySelectorAll('[name=id]').forEach(x=>{x.readOnly=true;x.value=g.barcode||g.id});form.querySelectorAll('[name=barcodeMode]').forEach(x=>{x.value='manual';x.disabled=true});if(['retired','bought_out'].includes(g.lifecycleState))form.querySelectorAll('input,select,textarea,button[type=submit]').forEach(x=>x.disabled=true)}let box=document.createElement('div');box.className='wide tools';let b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Ciclo vita e storico tag';b.onclick=()=>assetHistory(id);box.append(b);if(userCan('products_manage')&&!['retired','bought_out'].includes(g?.lifecycleState)){
+ if(page==='Prodotti'&&!current){
+  const stock=document.createElement('button');
+  stock.type='button';stock.className='btn secondary';stock.textContent='Gestisci scorta';
+  stock.onclick=()=>assetConfigure(id,true);
+  box.append(stock);
+ }
+ let replace=document.createElement('button');replace.type='button';replace.className='btn';replace.textContent=productAtWashLimit(g)?'Sostituisci capo / ciclo vita':'Scarta / Sostituisci capo';replace.onclick=()=>assetReplace(id);box.append(replace)}form.append(box)};
 const renderBeforeAssets=render;render=function(){renderBeforeAssets();if(!cloudUser)return;let nav=$('#nav');if(nav&&!$('#assetsNav')){let b=document.createElement('button');b.id='assetsNav';b.textContent='Capi e tag';b.className=page===assetPage?'active':'';b.onclick=assetOpen;let products=[...nav.children].find(x=>x.textContent.replace(/^[^A-Za-zÀ-ÿ]+/,'').trim()==='Prodotti');if(products)products.after(b);else nav.append(b)}if(page===assetPage&&!current)assetDraw()};
 
 const assetStyle=document.createElement('style');assetStyle.textContent='.asset-content>p,.asset-content>label{display:block;margin:16px 20px}.asset-content>.btn{margin:16px 20px}.asset-content>.panel{margin:16px 20px}#assetForm label:has(input[type=checkbox]){display:flex;flex-direction:row;align-items:flex-start;gap:10px;line-height:1.5}#assetForm input[type=checkbox]{width:18px;min-width:18px;height:18px;margin:2px 0;flex:none}#assetForm .notice{line-height:1.6}.asset-band{border-bottom:1px solid #e2e8f0;padding:12px 0}.asset-band label{flex:1;min-width:120px}@media(max-width:620px){#assetForm{grid-template-columns:1fr}#assetForm .wide{grid-column:1}.asset-content .scroll{max-width:100%}}';document.head.appendChild(assetStyle);
