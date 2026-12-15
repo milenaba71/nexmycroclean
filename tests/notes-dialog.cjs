@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const row={code:`0001'"<&`,state:'Entrato',notes:'Nota esistente'};
 let html='';
-const c={current:{rows:[row]},db:{garments:[{id:row.code,rental:false}]},userCan:()=>true,show:s=>html=s,garmentLine:()=>'',flagLabels:{repair:'Riparazione',relabel:'Etichetta',discardReview:'Scarto da verificare'},pendingFlags:()=>[],productIsDiscard:()=>false,button:(label,action,style,disabled='')=>`<button onclick="${action}" ${disabled}>${label}</button>`,esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),lotMutationAllowed:()=>true};
+const c={repairWorkActions:()=>'',lotRequiresFolding:()=>true,foldWithoutWash:()=>false,current:{rows:[row]},db:{garments:[{id:row.code,rental:false}]},userCan:()=>true,show:s=>html=s,garmentLine:()=>'',flagLabels:{repair:'Riparazione',relabel:'Etichetta',discardReview:'Scarto da verificare'},pendingFlags:()=>[],productIsDiscard:()=>false,button:(label,action,style,disabled='')=>`<button onclick="${action}" ${disabled}>${label}</button>`,esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),lotMutationAllowed:()=>true};
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('garment-lifecycle.js','utf8').match(/^function assetArg\(x\).*$/m)[0],c);
 const discard=fs.readFileSync('discard.js','utf8');vm.runInContext(discard.slice(discard.indexOf('const customerDiscardNote=')),c);
