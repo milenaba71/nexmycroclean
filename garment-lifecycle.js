@@ -1,6 +1,7 @@
 /* Garments and physical tags: no implicit prices, depreciation bands or invoices. */
 let assetData=null,assetTab='garments',assetSearch='',assetLoading=false,assetLoadPromise=null,assetLoadError='';
 const assetPage='Capi, tag e sostituzioni';
+const assetNewReplacement='__new_replacement__';
 const assetReasons={employee_left:'Personale dimesso',size_change:'Cambio taglia',wear:'Usura normale',wash_limit:'Fine vita per lavaggi',breakage:'Rottura',permanent_stain:'Macchia permanente',improper_damage:'Danno improprio',lost:'Smarrimento',not_returned:'Mancato reso a fine contratto'};
 const assetStates={stock:'Scorta',in_service:'In servizio',retired:'Dismesso',reconditioning:'Da ricondizionare',bought_out:'Riscattato'};
 const tagStates={in_use:'In uso',check:'Da verificare',free:'Libero',destroyed:'Distrutto'};
@@ -72,23 +73,43 @@ async function assetSubmit(e,action,payload){
 async function assetConfigure(id){if(!assetData)await assetLoad();let a=assetRecord(id),g=db.garments.find(g=>g.id===id);if(a?.service_date&&a.state==='in_service')return assetHistory(id);assetForm('Dati del capo · '+esc(productBarcode(g)),`<p class="wide">Prezzo e fasce sono liberi. Alla messa in servizio vengono congelati. Per i capi preesistenti inserisci solo date e dati documentati.</p><input type="hidden" name="productId" value="${esc(id)}"><label>Stato<select name="state"><option value="stock" ${a?.state==='stock'?'selected':''}>Scorta</option><option value="in_service" ${a?.state!=='stock'?'selected':''}>In servizio</option></select></label>${assetField('Prezzo di listino €','price',a?.price_cents==null?'':(a.price_cents/100).toFixed(2),'text','inputmode="decimal"')}${assetField('Data effettiva messa in servizio','serviceDate',a?.service_date||'','date')}${assetField('Lavaggi già presenti alla messa in servizio','washBaseline',a?.wash_baseline??0,'number',`min="0" max="${Number(g.wash)}" step="1" required`)}<label>Tabella da congelare<select name="policyId">${assetPolicyOptions(a?.policy?.id)}</select></label>`,`assetConfigureSubmit(event)`)}
 function assetConfigureSubmit(e){e.preventDefault();try{let f=new FormData(e.target),state=f.get('state');return assetSubmit(e,'configure',{productId:f.get('productId'),state,priceCents:assetCents(f.get('price')),serviceDate:state==='stock'?null:f.get('serviceDate')||null,washBaseline:Number(f.get('washBaseline')),policyId:f.get('policyId')||null})}catch(err){$('#assetFormError').textContent=err.message}}
 async function assetReplace(id,draft=null){
- const previousForm=draft&&$('#assetForm');
- await assetLoad();if(!assetData)return;
- if(draft&&(!previousForm?.isConnected||!previousForm.closest('dialog')?.open))return;
- const g=db.garments.find(x=>x.id===id),a=assetRecord(id),tag=assetCurrentTag(id)||assetData.tags.find(t=>assetData.assignments.some(x=>x.product_id===id&&x.tag_code===t.code&&x.released_at)&&['check','free'].includes(t.state));
- if(!g)return notify('Capo non disponibile. Riapri la scheda prodotto.');
+ if(!draft)show(`<h2>Sostituzione e rientro capo</h2><p id="assetReplacementLoading" role="status">Caricamento del capo e delle scorte…</p><div class="tools"><button type="button" class="btn secondary" id="assetReplacementRetry" hidden onclick="assetReplace(${assetArg(id)})">Riprova</button><button type="button" class="btn secondary" onclick="$('#modal').close()">Annulla</button></div>`);
+ const pending=draft?$('#assetForm'):$('#assetReplacementLoading');
+ const isOpen=()=>pending?.isConnected&&pending.closest('dialog')?.open;
+ let g,stocks;
+ try{
+  const data=await assetLoad();
+  if(!isOpen())return;
+  if(!data)throw Error(assetLoadError);
+  const stockIds=data.assets.filter(a=>a.product_id!==id&&a.state==='stock').map(a=>a.product_id);
+  const products=await productsLoadIds([id,...stockIds]);
+  if(!isOpen())return;
+  g=products.find(x=>x.id===id);
+  if(!g)throw Error('Capo non disponibile. Riapri la scheda prodotto.');
+  const inLot=new Set(db.lots.flatMap(l=>l.rows.filter(r=>!['Uscito','Dismesso'].includes(r.state)).map(r=>r.code)));
+  stocks=products.filter(x=>x.id!==id&&!x.rentalContract&&rentalUsable(x)&&!inLot.has(x.id));
+ }catch(error){
+  if(!isOpen())return;
+  if(draft)return notify(error.message);
+  pending.textContent='Caricamento della sostituzione non riuscito. '+error.message;
+  $('#assetReplacementRetry').hidden=false;
+  return;
+ }
+ const a=assetRecord(id),tag=assetCurrentTag(id)||assetData.tags.find(t=>assetData.assignments.some(x=>x.product_id===id&&x.tag_code===t.code&&x.released_at)&&['check','free'].includes(t.state));
  if(a?.state==='bought_out'||a?.replaced_by)return assetHistory(id);
- const stocks=db.garments.filter(x=>x.id!==id&&assetRecord(x.id)?.state==='stock'&&!x.rentalContract&&rentalUsable(x)&&!db.lots.some(l=>l.rows.some(r=>r.code===x.id&&!['Uscito','Dismesso'].includes(r.state))));
  assetForm('Sostituzione e rientro capo · '+esc(productBarcode(g)),`
- <p class="wide">Capo attuale: ${esc(g.type)} · taglia ${esc(g.size)} · ${esc(g.name)}. Lo storico viene sempre conservato.</p>
+ <p class="wide"><strong>Capo attuale</strong> · ${esc([g.client,g.type,g.size&&'taglia '+g.size,g.color,g.name].filter(Boolean).join(' · '))}</p>
  <input type="hidden" name="productId" value="${esc(id)}">
+ <h3 class="wide">Motivo e operazione</h3>
  <label>${productAtWashLimit(g)?'Motivo già riconosciuto dal limite lavaggi':'Motivo obbligatorio'}<select name="reason" required><option value="">Scegli motivo</option>${Object.entries(assetReasons).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
  <label>Operazione<select name="action"><option value="replace">Sostituisci capo</option><option value="retire">Solo scarto e dismissione</option><option value="employee_return">Rientro per personale dimesso</option></select></label>
+ <h3 class="wide" id="assetReplacementHeading">Scelta del sostituto</h3>
  <label>Nuova taglia<select name="newSize"><option value="">Scegli la nuova taglia</option>${(db.catalogs?.size||[]).filter(s=>s.active&&s.name!==g.size).map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}</select></label>
- <label>Capo sostitutivo · tutti gli indumenti disponibili (${stocks.length})<select name="replacementId"><option value="">Registra un capo nuovo</option>${stocks.map(x=>`<option value="${esc(x.id)}">${esc(productBarcode(x))} · ${esc(x.type)} · ${esc(x.size)} · ${esc(x.color)} · ${x.wash} lavaggi</option>`).join('')}</select></label>
- <p class="wide" id="assetStockInfo"></p>
- ${assetField('Listino del capo sostitutivo €','price','','text','inputmode="decimal"')}
+ <label>Capo sostitutivo<select name="replacementId" aria-describedby="assetStockInfo"></select></label>
+ <p class="wide notice" id="assetStockInfo" role="status"></p>
+ ${assetField('Listino del capo sostitutivo € (facoltativo)','price','','text','inputmode="decimal"')}
  <label>Fasce del sostituto<select name="policyId">${assetPolicyOptions()}</select></label>
+ <h3 class="wide" id="assetReplacementTagHeading">Tag da applicare al sostituto</h3>
  <label>Tag del sostituto<select name="tagMode"><option value="new">Leggi nuovo tag / barcode automatico se vuoto</option><option value="reuse" ${tag?'':'disabled'}>Riusa lo stesso tag ${esc(tag?.display_code||'')}</option><option value="free">Tag libero verificato</option></select></label>
  ${assetField('Codice tag · vuoto = barcode automatico (solo nuovo)','tag')}
  <label class="wide"><input name="checked" type="checkbox"> Confermo: il tag da riutilizzare è termosaldato e cucito, recuperato, controllato e idoneo.</label>
@@ -97,39 +118,60 @@ async function assetReplace(id,draft=null){
  const form=$('#assetForm'),el=form.elements;let quoteRequest=0;el.tag.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();el.tag.blur()}});
  if(productAtWashLimit(g))el.reason.value='wash_limit';
  if(a?.state==='retired'){el.reason.value=a.reason;el.reason.disabled=true;el.action.value='replace';el.action.disabled=true;form.dataset.retiredReason=a.reason}
+ let previousSize,previousNeedsSize;
+ const stockInfo=$('#assetStockInfo');
+ const updateStock=(size,needsSize)=>{
+  if(previousSize===size&&previousNeedsSize===needsSize)return;
+  previousSize=size;
+  previousNeedsSize=needsSize;
+  const previous=el.replacementId.value;
+  const compatible=needsSize?[]:stocks.filter(x=>x.type===g.type&&x.color===g.color&&(x.size??null)===size);
+  const placeholder=new Option('Scegli il sostituto','');
+  placeholder.disabled=true;
+  el.replacementId.replaceChildren(placeholder,new Option('Registra un capo nuovo',assetNewReplacement),...compatible.map(x=>new Option([productBarcode(x),x.type,x.size,x.color,x.wash+' lavaggi'].filter(Boolean).join(' · '),x.id)));
+  el.replacementId.value=[...el.replacementId.options].some(option=>option.value===previous)?previous:'';
+  if(needsSize)stockInfo.textContent='Scegli la nuova taglia per vedere i capi compatibili.';
+  else if(compatible.length)stockInfo.textContent=compatible.length+' '+(compatible.length===1?'capo compatibile in scorta':'capi compatibili in scorta')+' per '+[g.type,size,g.color].filter(Boolean).join(' · ')+'. Se hai un esemplare nuovo da inserire, scegli “Registra un capo nuovo”.';
+  else stockInfo.textContent='Nessun capo compatibile in scorta per '+[g.type,size,g.color].filter(Boolean).join(' · ')+'. Se hai un esemplare nuovo, scegli “Registra un capo nuovo”. Per un capo già censito e libero da assegnazioni, apri Capi e tag → Dati del capo e imposta Scorta.';
+ };
  const update=()=>{
   const left=el.reason.value==='employee_left',resize=el.reason.value==='size_change';
   if(left)el.action.value='employee_return';else if(resize||el.action.value==='employee_return')el.action.value='replace';
   el.action.disabled=left||resize||!!form.dataset.retiredReason;
   const replacing=!left&&el.action.value==='replace',reuse=replacing&&el.tagMode.value==='reuse';
+  const size=resize?el.newSize.value:g.size??null;
+  updateStock(size,resize&&!size);
+  $('#assetReplacementHeading').hidden=!replacing;
+  $('#assetReplacementTagHeading').hidden=!replacing;
+  stockInfo.hidden=!replacing;
   for(const name of ['replacementId','price','policyId','tagMode','newSize','tag','checked','returned']){
-   const visible=name==='newSize'?resize:name==='tag'?replacing&&!reuse:name==='checked'?reuse:name==='returned'?left||resize:replacing;
+   const visible=name==='newSize'?resize:name==='replacementId'?replacing&&(!resize||!!size):name==='tag'?replacing&&!reuse:name==='checked'?reuse:name==='returned'?left||resize:replacing;
    el[name].disabled=!visible;el[name].closest('label').style.display=visible?'':'none';
   }
   el.newSize.required=false;el.returned.required=left||resize;el.checked.required=reuse;el.tag.required=replacing&&el.tagMode.value==='free';
-  const selected=stocks.find(x=>x.id===el.replacementId.value),size=resize?el.newSize.value:g.size;
-  const mismatch=replacing&&selected&&(selected.type!==g.type||selected.color!==g.color||selected.size!==size);
-  el.replacementId.setCustomValidity(mismatch?'Questo capo non è compatibile. Scegli tipo, taglia e colore richiesti.':'');
-  $('#assetStockInfo').textContent=left?'':mismatch?'Capo non compatibile: occorre '+g.type+' · '+(size||'scegli la nuova taglia')+' · '+g.color+'.':selected?'Capo disponibile e compatibile.':'Puoi cercare per codice, tipo, taglia o colore tra tutti i capi in scorta. “Registra un capo nuovo” crea un nuovo esemplare del tipo attuale.';
-  $('#assetOutcome').textContent=left?'Il capo passa a Da ricondizionare, senza sostituto né addebito. L’assegnazione personale viene chiusa; il contratto del cliente rimane attivo.':resize?'Il sostituto mantiene utilizzatore, reparto e contratto, con la nuova taglia. Il capo restituito passa a Da ricondizionare, senza addebito.':'Il capo scartato viene dismesso e conservato nello storico.';
-  form.querySelector('button[type=submit]').disabled=!!mismatch||(resize&&!el.newSize.value)||!!form.dataset.submitting||!!form.dataset.refreshRequired;
+  $('#assetOutcome').textContent=left?'Il capo passa a Da ricondizionare, senza sostituto né addebito. L’assegnazione personale viene chiusa e il contratto del cliente rimane attivo.':resize?'Il sostituto mantiene utilizzatore, reparto e contratto con la nuova taglia. Il capo restituito passa a Da ricondizionare, senza addebito.':replacing?'Il sostituto prende cliente, utilizzatore, reparto e contratto del capo attuale. Il capo scartato resta nello storico.':'Il capo scartato viene dismesso e conservato nello storico.';
+  form.querySelector('button[type=submit]').disabled=(replacing&&!el.replacementId.value)||(resize&&!el.newSize.value)||!!form.dataset.submitting||!!form.dataset.refreshRequired;
  };
  el.reason.onchange=async()=>{update();const request=++quoteRequest;if(!el.reason.value)return;try{const q=await assetRpc('quote',{productId:id,reason:el.reason.value});if(request!==quoteRequest||!form.isConnected)return;$('#assetQuote').textContent=q.state==='not_chargeable'?'Nessun addebito previsto per questo motivo.':q.state!=='pending'?'Addebito da completare: mancano prezzo, data o fasce del capo vecchio.':'Proposta da approvare: '+assetMoney(q.amountCents)+' · '+q.percent+'%'}catch(err){if(request===quoteRequest&&form.isConnected&&!form.dataset.refreshRequired)$('#assetFormError').textContent=err.message}};
  el.action.onchange=()=>{if(el.action.value==='employee_return'){el.reason.value='employee_left';el.reason.dispatchEvent(new Event('change',{bubbles:true}))}update()};
  for(const name of ['newSize','replacementId','tagMode'])el[name].addEventListener('change',update);
  if(draft){
-  for(const name of ['reason','action','newSize','replacementId','policyId','tagMode']){
+  for(const name of ['reason','action','newSize','policyId','tagMode']){
    const field=el[name],value=draft.get(name);
    if(!field.disabled&&[...field.options].some(option=>option.value===value&&!option.disabled))field.value=value;
   }
   el.price.value=draft.get('price')||'';
   el.tag.value=draft.get('tag')||'';
+  update();
+  const replacement=draft.get('replacementId');
+  if([...el.replacementId.options].some(option=>!option.disabled&&option.value===replacement))el.replacementId.value=replacement;
   void el.reason.onchange();
   $('#assetFormError').textContent='Scheda aggiornata. Controlla le scelte e ripeti le conferme richieste.';
  }
  update();
+ if(!draft&&el.reason.value)void el.reason.onchange();
 }
-function assetReplaceSubmit(e){e.preventDefault();try{const f=new FormData(e.target),reason=e.target.dataset.retiredReason||f.get('reason'),action=reason==='employee_left'?'employee_return':reason==='size_change'||e.target.dataset.retiredReason?'replace':f.get('action');return assetSubmit(e,action,{productId:f.get('productId'),reason,newSize:f.get('newSize')||null,replacementId:f.get('replacementId')||null,priceCents:assetCents(f.get('price')||''),policyId:f.get('policyId')||null,tagMode:f.get('tagMode'),tag:String(f.get('tag')||'').trim(),checked:action==='employee_return'?f.has('returned'):f.has('checked'),returned:f.has('returned'),attachment:f.has('checked')?'heatsealed_sewn':null})}catch(err){$('#assetFormError').textContent=err.message}}
+function assetReplaceSubmit(e){e.preventDefault();try{const f=new FormData(e.target),reason=e.target.dataset.retiredReason||f.get('reason'),action=reason==='employee_left'?'employee_return':reason==='size_change'||e.target.dataset.retiredReason?'replace':f.get('action'),replacement=f.get('replacementId');if(action==='replace'&&!replacement)throw Error('Scegli il capo sostitutivo.');return assetSubmit(e,action,{productId:f.get('productId'),reason,newSize:f.get('newSize')||null,replacementId:replacement===assetNewReplacement?null:replacement,priceCents:assetCents(f.get('price')||''),policyId:f.get('policyId')||null,tagMode:f.get('tagMode'),tag:String(f.get('tag')||'').trim(),checked:action==='employee_return'?f.has('returned'):f.has('checked'),returned:f.has('returned'),attachment:f.has('checked')?'heatsealed_sewn':null})}catch(err){$('#assetFormError').textContent=err.message}}
 function assetPolicyDialog(id){let p=assetData.policies.find(p=>p.id===id);assetForm(p?'Nuova versione delle fasce':'Nuova tabella di ammortamento',`${assetField('Nome tabella / versione','name',p?.name||'','text','required')}<label>Base<select name="base"><option value="months" ${p?.base!=='washes'?'selected':''}>Mesi interi in servizio</option><option value="washes" ${p?.base==='washes'?'selected':''}>Numero lavaggi dalla messa in servizio</option></select></label><p class="wide">Compila da zero tutte le fasce e le percentuali. Nessun valore di ammortamento è preimpostato.</p><div class="wide" id="assetBands"></div><button type="button" class="btn secondary" onclick="assetAddBand()">Aggiungi fascia</button>`,`assetPolicySubmit(event)`);for(const b of p?.bands||[{}])assetAddBand(b)}
 function assetAddBand(b={}){let row=document.createElement('div');row.className='asset-band tools';row.innerHTML=assetField('Da incluso','from',b.from??'','number','min="0" step="1" required')+assetField('A escluso (vuoto = infinito)','to',b.to??'','number','min="1" step="1"')+assetField('Percentuale %','percent',b.percent??'','number','min="0" max="100" step="0.01" required')+'<button type="button" class="link" onclick="this.parentNode.remove()">Rimuovi fascia</button>';$('#assetBands').append(row)}
 function assetPolicySubmit(e){e.preventDefault();const f=new FormData(e.target),bands=[...e.target.querySelectorAll('.asset-band')].map(r=>({from:Number(r.querySelector('[name=from]').value),to:r.querySelector('[name=to]').value===''?null:Number(r.querySelector('[name=to]').value),percent:Number(r.querySelector('[name=percent]').value)}));return assetSubmit(e,'policy',{name:f.get('name'),base:f.get('base'),bands})}
