@@ -12,7 +12,7 @@ function assetMoney(c){return c==null?'Da completare':new Intl.NumberFormat('it-
 function assetDate(d){return d?new Date(d.length===10?d+'T12:00:00Z':d).toLocaleDateString('it-IT',{timeZone:'Europe/Rome'}):'Non documentata'}
 function assetRecord(id){return assetData?.assets.find(a=>a.product_id===id)}
 function assetCurrentTag(id){let link=assetData?.assignments.find(a=>a.product_id===id&&!a.released_at);return assetData?.tags.find(t=>t.code===link?.tag_code)}
-function assetPolicyOptions(id=''){return '<option value="">Da definire</option>'+(assetData?.policies||[]).map(p=>`<option value="${esc(p.id)}" ${id===p.id?'selected':''}>${esc(p.name)} · ${p.base==='months'?'mesi':'lavaggi'}</option>`).join('')}
+function assetPolicyOptions(id='',policies=assetData?.policies||[]){return '<option value="">Da definire</option>'+policies.map(p=>`<option value="${esc(p.id)}" ${id===p.id?'selected':''}>${esc(p.name)} · ${p.base==='months'?'mesi':'lavaggi'}</option>`).join('')}
 async function assetRpc(action,payload={}){const {data,error}=await appSupabase.rpc('laundry_assets',{p_action:action,p_payload:payload});if(error){let key=Object.keys(assetErrors).find(k=>String(error.message).includes(k));throw Object.assign(Error(key?assetErrors[key]:error.message),{code:key||error.code})}return data}
 function assetLoad(){if(assetLoadPromise)return assetLoadPromise;assetLoading=true;assetLoadError='';
  assetLoadPromise=(async()=>{let timer;try{assetData=await Promise.race([assetRpc('read'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Caricamento troppo lungo. Premi Riprova.')),20000)})]);return assetData}catch(e){assetLoadError=e.message;if(page!==assetPage)notify(e.message);return null}finally{clearTimeout(timer);assetLoading=false;assetLoadPromise=null;if(page===assetPage)assetDraw()}})();return assetLoadPromise}
@@ -24,7 +24,7 @@ function assetDraw(){if(!assetData){$('#app').innerHTML=heading(assetPage,'')+'<
  }else{content=`<p>Proposte di addebito, mai fatture. Usura, limite lavaggi, rottura e macchia permanente non generano addebiti con queste regole. Le righe incomplete non sono approvabili.</p><button class="btn secondary" onclick="assetExportCharges()">Esporta approvati CSV</button><div class="scroll"><table><thead><tr><th>Capo</th><th>Motivo</th><th>Calcolo</th><th>Importo</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>${assetData.charges.map(c=>`<tr><td>${esc(c.product_id)}</td><td>${assetReasons[c.reason]||(c.reason==='buyout'?'Riscatto concordato':esc(c.reason))}</td><td>${c.calculation.percent==null?'Dati mancanti':esc(c.calculation.age)+' '+(c.calculation.policy?.base==='months'?'mesi':'lavaggi')+' · '+c.calculation.percent+'%'}</td><td>${assetMoney(c.amount_cents)}</td><td>${chargeStates[c.state]}</td><td>${manage&&c.state==='incomplete'?`<button class="link" onclick="assetCompleteCharge(${assetArg(c.id)})">Completa dati</button>`:manage&&c.state==='pending'?`<button class="link" onclick="assetDecide(${assetArg(c.id)},'approved')">Approva</button><button class="link" onclick="assetDecide(${assetArg(c.id)},'rejected')">Respingi</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">Nessuna proposta.</td></tr>'}</tbody></table></div>`}
  $('#app').innerHTML=heading(assetPage,'Capo, tag fisico e contratto conservano storie distinte.',`<button class="btn secondary" onclick="assetLoad()">Aggiorna</button>`)+`<div class="tools">${[['garments','Capi'],['tags','Tag liberi / da verificare'],['policies','Fasce di ammortamento'],['charges','Addebiti da approvare']].map(([id,label])=>`<button class="btn ${assetTab===id?'':'secondary'}" onclick="assetTab='${id}';assetDraw()">${label}</button>`).join('')}</div><section class="panel asset-content">${content}</section>`;
 }
-function assetForm(title,body,handler){show(`<h2>${title}</h2><form id="assetForm" onsubmit="${handler}">${body}<p class="wide" id="assetFormError" role="alert" tabindex="-1"></p><div class="wide tools"><button class="btn" type="submit">Conferma</button><button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div></form>`);$('#assetForm').dataset.revision=assetData.revision;$('#assetForm').dataset.requestId=crypto.randomUUID()}
+function assetForm(title,body,handler,revision=assetData.revision){show(`<h2>${title}</h2><form id="assetForm" onsubmit="${handler}">${body}<p class="wide" id="assetFormError" role="alert" tabindex="-1"></p><div class="wide tools"><button class="btn" type="submit">Conferma</button><button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div></form>`);$('#assetForm').dataset.revision=revision;$('#assetForm').dataset.requestId=crypto.randomUUID()}
 function assetField(label,name,value='',type='text',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value??'')}" ${extra}></label>`}
 function assetCents(value){if(value==='')return null;if(!/^\d+(?:[.,]\d{1,2})?$/.test(String(value)))throw Error('Inserisci un prezzo positivo con al massimo due decimali.');return Math.round(Number(String(value).replace(',','.'))*100)}
 async function assetSubmit(e,action,payload){
@@ -36,16 +36,19 @@ async function assetSubmit(e,action,payload){
  error.textContent='';
  try{
   await cloudFlush();
-  assetData=await assetRpc(action,{...payload,revision:Number(form.dataset.revision),requestId:form.dataset.requestId});
+  const request={...payload,revision:Number(form.dataset.revision),requestId:form.dataset.requestId};
+  assetData=await (action==='configure'?assetSaveConfiguration(form,request):assetRpc(action,request));
   cloudAccept(await cloudRequest(),false);
   $('#modal').close();render();notify('Operazione registrata.');
  }catch(err){
-  if(!form.isConnected)return;
+  if(!form.isConnected||!form.closest('dialog')?.open)return;
   delete form.dataset.submitting;
   error.textContent=err.message;
-  if(action==='replace'&&err.code==='REVISION_CONFLICT'){
+  if(((action==='replace'||action==='configure')&&err.code==='REVISION_CONFLICT')||err.code==='ASSET_CONFIGURATION_CHANGED'){
    form.dataset.refreshRequired='true';
-   error.textContent='I dati sono cambiati durante la sostituzione. Aggiorna la scheda, verifica le scelte e conferma di nuovo.';
+   error.textContent=action==='configure'
+    ?'I dati sono cambiati durante il salvataggio. Aggiorna la scheda, verifica i dati e conferma di nuovo.'
+    :'I dati sono cambiati durante la sostituzione. Aggiorna la scheda, verifica le scelte e conferma di nuovo.';
    const reload=document.createElement('button');
    reload.type='button';
    reload.className='btn secondary';
@@ -55,6 +58,8 @@ async function assetSubmit(e,action,payload){
     const draft=new FormData(form);
     try{
      await cloudFlush();
+     if(!form.isConnected||!form.closest('dialog')?.open)return;
+     if(action==='configure')return await assetConfigure(payload.productId,form.dataset.fromStock==='true',draft);
      const snapshot=await cloudRequest();
      if(!form.isConnected||!form.closest('dialog')?.open)return;
      cloudAccept(snapshot,false);
@@ -70,18 +75,40 @@ async function assetSubmit(e,action,payload){
   error.scrollIntoView({block:'nearest'});
  }
 }
-async function assetConfigure(id,openStock=false){
- const sourceForm=openStock&&$('#productForm');
- if((openStock||!assetData)&&!await assetLoad())return;
+async function assetSaveConfiguration(form,request){
+ try{return await assetRpc('configure',request);}
+ catch(conflict){
+  if(conflict.code!=='REVISION_CONFLICT')throw conflict;
+  const baseline=form.assetConfiguration;
+  form.querySelector('#assetFormError').textContent='Controllo dei dati aggiornati…';
+  for(let attempt=0;attempt<2;attempt++){
+   const [latest,products]=await Promise.all([assetLoad(),productsRead({ids:[request.productId],limit:1})]);
+   if(!latest||!form.isConnected||!form.closest('dialog')?.open)throw conflict;
+   if(latest.revision!==products.revision)continue;
+   const g=products.rows.find(row=>row.id===request.productId),a=latest.assets.find(row=>row.product_id===request.productId);
+   const policy=latest.policies.find(row=>row.id===request.policyId);
+   if(productSaveFingerprint([g,a])!==baseline.subject||productSaveFingerprint(policy)!==baseline.policies.get(request.policyId||'')){
+    throw Object.assign(Error('La scheda del capo o la fascia selezionata è cambiata.'),{code:'ASSET_CONFIGURATION_CHANGED'});
+   }
+   try{return await assetRpc('configure',{...request,revision:latest.revision});}
+   catch(error){if(error.code!=='REVISION_CONFLICT')throw error;}
+  }
+  throw conflict;
+ }
+}
+async function assetConfigure(id,openStock=false,draft=null){
+ const sourceForm=draft?$('#assetForm'):openStock&&$('#productForm');
+ const data=openStock||draft||!assetData?await assetLoad():assetData;
+ if(!data)return;
  const isOpen=()=>sourceForm?.isConnected&&sourceForm.closest('dialog')?.open;
- if(openStock&&!isOpen())return;
+ if(sourceForm&&!isOpen())return;
  let garments=db.garments;
- if(openStock){
+ if(openStock||draft){
   try{garments=await productsLoadIds([id]);}
   catch(error){if(isOpen())notify(error.message);return;}
   if(!isOpen())return;
  }
- const a=assetRecord(id),g=garments.find(g=>g.id===id);
+ const a=data.assets.find(row=>row.product_id===id),g=garments.find(g=>g.id===id);
  if(!g)return notify('Capo non disponibile. Riapri la scheda prodotto.');
  if(['retired','bought_out'].includes(a?.state))return assetHistory(id);
  if(a?.service_date&&a.state==='in_service'){
@@ -89,7 +116,7 @@ async function assetConfigure(id,openStock=false){
   return show(`<h2>Capo in servizio · ${esc(productBarcode(g))}</h2><p>Per rimetterlo in scorta, registra prima il rientro e il ricondizionamento.</p><div class="tools"><button type="button" class="btn secondary" onclick="assetHistory(${assetArg(id)})">Apri storico</button><button type="button" class="btn secondary" onclick="$('#modal').close()">Chiudi</button></div>`);
  }
  if(openStock&&a?.state==='reconditioning')return assetEndDialog(id,'recondition');
- const stock=openStock||a?.state==='stock';
+ const stock=draft?draft.get('state')==='stock':openStock||a?.state==='stock';
  assetForm((openStock?'Scorta per sostituzioni':'Dati del capo')+' · '+esc(productBarcode(g)),`
  <p class="wide">Imposta <strong>Scorta</strong> per un capo a magazzino destinato alle sostituzioni. Per la messa in servizio inserisci solo dati documentati.</p>
  <input type="hidden" name="productId" value="${esc(id)}">
@@ -97,12 +124,14 @@ async function assetConfigure(id,openStock=false){
  ${assetField('Prezzo di listino €','price',a?.price_cents==null?'':(a.price_cents/100).toFixed(2),'text','inputmode="decimal"')}
  ${assetField('Data effettiva messa in servizio','serviceDate',a?.service_date||'','date')}
  ${assetField('Lavaggi già presenti alla messa in servizio','washBaseline',a?.wash_baseline??0,'number',`min="0" max="${Number(g.wash)}" step="1" required`)}
- <label>Tabella da congelare<select name="policyId">${assetPolicyOptions(a?.policy?.id)}</select></label>
+ <label>Tabella da congelare<select name="policyId">${assetPolicyOptions(a?.policy?.id,data.policies)}</select></label>
  <div class="wide notice" id="assetStockConfirmation">
  ${g.rentalContract?'<p>La messa in scorta rimuove l’assegnazione di questo capo al contratto di noleggio attuale.</p>':''}
  <label><input type="checkbox" name="stockChecked"> Confermo che il capo è a magazzino e posso destinarlo alle sostituzioni.</label>
- </div>`,`assetConfigureSubmit(event)`);
+ </div>`,`assetConfigureSubmit(event)`,data.revision);
  const form=$('#assetForm'),state=form.elements.state,stockChecked=form.elements.stockChecked;
+ form.dataset.fromStock=String(openStock);
+ form.assetConfiguration={subject:productSaveFingerprint([g,a]),policies:new Map(data.policies.map(policy=>[policy.id,productSaveFingerprint(policy)]))};
  const update=()=>{
   const isStock=state.value==='stock';
   const needsConfirmation=isStock&&(a?.state!=='stock'||!!g.rentalContract);
@@ -113,6 +142,12 @@ async function assetConfigure(id,openStock=false){
   if(!needsConfirmation)stockChecked.checked=false;
  };
  state.addEventListener('change',update);
+ if(draft){
+  for(const name of ['price','serviceDate','washBaseline'])form.elements[name].value=draft.get(name)??form.elements[name].value;
+  const policy=draft.get('policyId');
+  if([...form.elements.policyId.options].some(option=>option.value===policy))form.elements.policyId.value=policy;
+  $('#assetFormError').textContent='Scheda aggiornata. Controlla i dati e conferma di nuovo.';
+ }
  update();
  if(openStock)form.closest('dialog').scrollTop=0;
 }
