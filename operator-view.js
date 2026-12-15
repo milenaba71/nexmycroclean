@@ -78,13 +78,27 @@ F.arrivals=async function(){
   body.innerHTML=`<div class="tools" style="align-items:center;flex-wrap:wrap">
    <label style="display:flex;align-items:center;gap:8px;flex:1 1 200px;min-width:0"><strong>Cerca</strong><input id="floorArrivalsSearch" type="search" placeholder="Cliente o reparto" style="width:100%;min-width:0"></label>
    ${button('Settimana precedente','', 'secondary','data-week="-7"')}${button('Questa settimana','','secondary','data-week="0"')}${button('Settimana successiva','','secondary','data-week="7"')}</div>
-   <details style="margin:12px 0"><summary><strong>Giorni fissi · Programmi ricorrenti</strong></summary><div data-arrivals-fixed></div></details><p data-warehouse-status role="status"></p><div data-arrivals-results></div>`;
+   <details style="margin:12px 0"><summary><strong>Giorni fissi · Programmi ricorrenti</strong></summary><div data-arrivals-fixed></div></details><p data-warehouse-status role="status"></p><div data-floor-pick-deliveries></div><div data-arrivals-results></div>`;
   const search=body.querySelector('#floorArrivalsSearch');
   const results=body.querySelector('[data-arrivals-results]');
   const warehouseStatus=body.querySelector('[data-warehouse-status]');
+  const picks=body.querySelector('[data-floor-pick-deliveries]');
+  let pickSnapshot,pickLoading=false;
+  function paintPicks(){
+   window.PickDeliveries?.renderCalendar(picks,pickSnapshot,{start,end:PC.dateAdd(start,6),
+    query:search.value,currentWeek:start===monday(today)});
+  }
+  async function refreshPicks(){
+   if(!window.PickDeliveries||pickLoading||!isOpen())return;
+   pickLoading=true;
+   try{pickSnapshot=await window.PickDeliveries.read();}
+   catch{pickSnapshot=pickSnapshot??null;}
+   finally{pickLoading=false;if(isOpen())paintPicks();}
+  }
   const render=(focusKey=document.activeElement?.dataset.warehouseArrival)=>{
    const {appointments,schedules}=calendar;
    warehouseStatus.textContent=warehouseMessage||arrivalEntryMessage;
+   paintPicks();
    const terms=normalizeArrivalSearch(search.value).split(/\s+/).filter(Boolean);
    const matches=item=>{
     const label=normalizeArrivalSearch(nameFor(item)+' '+calendarDepartmentName(item));
@@ -220,6 +234,7 @@ F.arrivals=async function(){
    if(!isOpen()||document.hidden||pending.size)return;
    refreshQueued=false;
    refreshRunning=true;
+   void refreshPicks();
    const request=weekRequest,writes=warehouseWrites;
    try{
     const [next,receipts]=await Promise.all([readCalendar(),readWarehouse(start)]);
@@ -242,6 +257,7 @@ F.arrivals=async function(){
    }
   }
 
+  void refreshPicks();
   await loadWarehouse();
   if(!isOpen())return;
   let liveConnected=false,lastRefreshCheck=Date.now();

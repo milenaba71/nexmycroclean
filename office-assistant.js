@@ -114,6 +114,7 @@
     dialog.showModal();const id=++generation,active=()=>(dialog.open||!!lotReturn)&&id===generation&&allowed();
     target.textContent='Apertura assistente…';quotaLabel.textContent='';void loadBriefing(active);
     void window.OrdinaryMaintenance?.showUpcoming(dialog.querySelector('[data-maintenance-due]'),active);
+    void window.PickDeliveries?.showPopup(()=>dialog.open&&active());
     try{
       await import('./assistant-memory.js?v=20261211-chat-flow');
       if(active())await window.openCompanyAssistant(target,{active,showQuota,previewEdit,support:true});

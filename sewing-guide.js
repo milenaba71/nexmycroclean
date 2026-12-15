@@ -37,6 +37,7 @@
   if(lot&&!lot.archived&&/^\d{4}-\d{2}-\d{2}$/.test(due)&&due<today&&lot.rows.some(r=>!['Uscito','Dismesso'].includes(r.state)&&!r.lifecycleClosed&&!r.replacedBy)){const warning=document.createElement('p');warning.className='support-overdue';warning.textContent='Consegna scaduta il '+due.split('-').reverse().join('/')+': il lotto è in ritardo e ha priorità.';dialog.querySelector('.support-intro').after(warning)}
   dialog.showModal();
   void window.OrdinaryMaintenance?.showUpcoming(dialog.querySelector('[data-maintenance-due]'),()=>valid()&&id===generation);
+  void window.PickDeliveries?.showPopup(()=>valid()&&id===generation);
   try{
    await import('./assistant-memory.js?v=20261211-chat-flow');
    if(!valid()||id!==generation)return;
