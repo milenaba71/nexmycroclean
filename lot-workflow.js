@@ -241,8 +241,11 @@ async function acquireLotProductWithType(lotId,code,processing){
   if(!catalogRows('type').some(t=>t.id===typeId&&t.active))typeId='';
  }
  const known=db.garments.some(g=>g.id===resolveBarcode(code));
+ const prepared=activeScanJob?.newEntryChoice;
+ const confirmedChoice=prepared?.code===code&&prepared.owner===cloudUser?.email&&activeScanJob.lotId===lotId&&activeScanJob.phase==='Entrata'?prepared:null;
+ if(known&&confirmedChoice)throw Error('Il codice è stato registrato nel frattempo. Ripeti la scansione del capo esistente.');
  if(!known||pending&&(!typeId||typeof rental!=='boolean')){
-  const choice=await chooseNewLotProductType(code,relabel);
+  const choice=confirmedChoice||await chooseNewLotProductType(code,relabel);
   if(!choice)throw Error('Acquisizione annullata: nessun nuovo prodotto registrato.');
   typeId=choice.typeId;
   rental=choice.rental;

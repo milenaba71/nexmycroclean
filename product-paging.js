@@ -83,29 +83,44 @@ async function productsLookupForScan(code){
 }
 const checkedBeforePaging=checkedProcess;
 checkedProcess=async function(code){
- const lotId=current?.id,phase=stage;
- const sameScreen=()=>current?.id===lotId&&stage===phase;
+ const lotId=current?.id,phase=stage,owner=cloudUser?.email;
+ const sameScreen=()=>!!owner&&cloudUser?.email===owner&&current?.id===lotId&&stage===phase;
  const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,code,message)};
+ const job=typeof activeScanJob!=='undefined'?activeScanJob:null;
+ const matchesJob=job?.code===code&&job.lotId===lotId&&job.phase===phase;
+ const lookupCode=matchesJob?job.rawCode||code:code;
+ let r=null,earlyChoice=null;
  status('pending');
  try{
+  // A read-only lookup can run before pending snapshot saves. Only a genuinely
+  // new barcode opens the form here; all existing validation runs before writing.
+  if(phase==='Entrata'&&matchesJob&&sameScreen()&&!cloudStopped&&lotWritable()&&selectedProcessing()&&
+     !db.garments.some(g=>g.id===resolveBarcode(lookupCode))&&!pendingTypeFor(lotId,lookupCode)&&!$('#modal')?.open){
+   r=await productsLookupForScan(lookupCode);
+   if(!sameScreen()||activeScanJob!==job)return 'Schermata cambiata: scansione non registrata.';
+   if(r.rows.length===0){
+    earlyChoice=await chooseNewLotProductType(lookupCode,false);
+    if(!sameScreen()||activeScanJob!==job)return 'Schermata cambiata: scansione non registrata.';
+    if(!earlyChoice)return 'Acquisizione annullata: nessun nuovo prodotto registrato.';
+    job.newEntryChoice={...earlyChoice,code:lookupCode,owner};
+   }
+  }
   await cloudFlush();
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
-  // The internal product ID may itself be an old, released tag. Validate
-  // the actual scanned tag, then carry its resolved ID through the workflow.
-  const job=typeof activeScanJob!=='undefined'?activeScanJob:null;
-  const lookupCode=job?.code===code&&job.lotId===lotId&&job.phase===phase?job.rawCode||code:code;
-  const r=await productsLookupForScan(lookupCode);
+  // Recheck after pending writes or a concurrent revision change; keep the server
+  // lookup authoritative and do not apply a new-product choice to an existing code.
+  if(!r||r.revision!==cloudRevision)r=await productsLookupForScan(lookupCode);
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
-  if(phase==='Entrata'&&job?.code===code&&job.lotId===lotId&&job.phase===phase){
-   job.missingAtRevision=r.rows.length===0?r.revision:null;
-  }
-  productsHydrate(r.rows);productRemote.pinned=r.rows.map(g=>g.id);
+  if(earlyChoice&&r.rows.length!==0)return 'Il codice è stato registrato nel frattempo. Ripeti la scansione del capo esistente.';
+  if(phase==='Entrata'&&matchesJob)job.missingAtRevision=r.rows.length===0?r.revision:null;
+  if(r.rows.length)productsHydrate(r.rows);
+  productRemote.pinned=r.rows.map(g=>g.id);
   const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
-  // Entry validates the physical code again when saving. Other phases use the lot row ID.
   const error=await checkedBeforePaging(phase==='Entrata'?lookupCode:canonical);
   status(error?'error':'refresh',error);
   return error;
  }catch(e){const message=e.message||'Registrazione non completata.';status('error',message);return message}
+ finally{if(matchesJob)delete job.newEntryChoice}
 };
 // Legacy aggregate screens are loaded only when requested, with their own scope.
 // They must never calculate totals from an accidentally partial page cache.
