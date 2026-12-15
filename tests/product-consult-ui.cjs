@@ -13,7 +13,7 @@ await p.addInitScript(()=>{
  window.testProd={stations,types,machines,operators:[{email:'operator@example.invalid',station:'water',skills:['entry','water','fold'],active:true,days:[1,2,3,4,5],start:'08:00',end:'17:00',breaks:[]}],tasks:[{id:'task-dry',typeId:'dry',status:'pending',quantity:38,items:[{lotId:1,code:'E0'}],dependsOn:[],sessions:[],events:[],due:'2026-10-29T17:00:00'}],tickets:[{machineId:'d2',status:'open',blocking:true}],overrides:[],calendars:[],plan:{allocations:[{taskId:'task-dry',email:'operator@example.invalid',segments:[],labor:5}],issues:[]}};
  window.testWash={types,stations,machines,links:[{program_id:'water',processing_id:'P1'}],batches:[{id:'batch1',lot_id:1,program_id:'water',program_name:'Lavaggio ad acqua',machine_id:'w1',machine_name:'Lavatrice 1',machine_kind:'water',quantity:38,capacity:50,state:'gathering'},{id:'busy',lot_id:3,program_id:'water',program_name:'Lavaggio ad acqua',machine_id:'w2',machine_name:'Lavatrice 2',machine_kind:'water',quantity:40,capacity:50,state:'running',expected_end:new Date(Date.now()+600000).toISOString()}]};
  window.testDry={types:[{id:'missing-duration',name:'Asciugatura senza durata',station:'water',mode:'machine',machineKind:'dryer',value:null,active:true},...types.filter(t=>t.machineKind==='dryer')],stations,machines:machines.filter(m=>m.kind==='dryer'),myStations:['water'],admin:false,carts:[{batchId:'dry-pending',lotId:1,washProgram:'Lavaggio ad acqua',washMachine:'Lavatrice 1',quantity:38,codes:['E0'],cycle:null}]};
- window.snapshot=()=>({db:JSON.parse(JSON.stringify(testDb)),user:testUser,revision:1});
+ window.snapshot=()=>({db:JSON.parse(JSON.stringify(testDb)),user:testUser,revision:1+(window.savedProducts?.length||0)});
  window.mockRpc=async(name,payload={})=>{if(name==='laundry_screen'){
  const result=await window.mockRpc(payload.p_rpc,payload.p_args);
  const garments=result.data?.db?.garments;
@@ -26,13 +26,13 @@ await p.addInitScript(()=>{
  const p=payload.p||{};window.productReads=(window.productReads||[]);productReads.push(p);
  if(window.failProductRead){window.failProductRead=false;return {error:{message:'Connessione non disponibile'}}}
  let rows=window.remoteProducts||testDb.garments;
- if(p.mode==='meta')return {data:{revision:1,total:rows.length,clients:{},facets:{client:[...new Set(rows.map(g=>g.client))]},rawKeys:[]}};
+ if(p.mode==='meta')return {data:{revision:1+(window.savedProducts?.length||0),total:rows.length,clients:{},facets:{client:[...new Set(rows.map(g=>g.client))]},rawKeys:[]}};
  if(p.ids)rows=rows.filter(g=>p.ids.includes(g.id));
  if(p.client)rows=rows.filter(g=>g.client===p.client);
  if(p.filters?.client)rows=rows.filter(g=>g.client===p.filters.client);
  if(p.query)rows=rows.filter(g=>JSON.stringify(g).toLowerCase().includes(p.query.toLowerCase()));
  if(p.query==='lento')await new Promise(r=>setTimeout(r,700));
- return {data:{revision:1,rows:rows.slice(p.offset||0,(p.offset||0)+(p.limit||50)),total:rows.length}};
+ return {data:{revision:1+(window.savedProducts?.length||0),rows:rows.slice(p.offset||0,(p.offset||0)+(p.limit||50)),total:rows.length}};
  };calls.push({name,action:payload.p_action});if(name==='laundry_app'){if(payload.p_action==='lot_create'){if(window.failCreate)return {error:{message:'TEST_CREATE_FAILED'}};const lot={id:testDb.next++,client:payload.p_payload.client,colli:payload.p_payload.colli,due:payload.p_payload.due,date:'2026-10-28',rows:[],events:[]};testDb.lots.push(lot);return {data:{lot,revision:1}}}if(payload.p_action==='save'){for(const [key,rows] of Object.entries(payload.p_payload.changes)){for(const row of rows){const i=testDb[key].findIndex(r=>r.id===row.id);if(i>=0)testDb[key][i]=JSON.parse(JSON.stringify(row));else testDb[key].push(JSON.parse(JSON.stringify(row)))}}}return {data:snapshot()}}if(name==='laundry_production'){if(payload.p_action==='task')testProd.tasks[0].status=({start:'running',pause:'paused',complete:'completed'})[payload.p_payload.command];return {data:{data:testProd,revision:1,members:[testUser]}}}if(name==='laundry_assets')return {data:{assets:[],policies:[],charges:[],tags:[],assignments:[],revision:1}};if(name==='laundry_dry_cycles'){const c=testDry.carts[0];if(payload.p_action==='start'){if(window.failDry)return {error:{message:'MACHINE_BUSY'}};dryWrites++;c.cycle={id:'cycle-test',state:'running',machine_id:payload.p_payload.machineId,machine_name:'Essiccatoio 1',program_id:payload.p_payload.programId,expected_end:new Date(Date.now()+1800000).toISOString()}}if(payload.p_action==='interrupt')c.cycle.state='blocked';if(payload.p_action==='reset')c.cycle=null;return {data:JSON.parse(JSON.stringify(testDry))}};if(name==='laundry_wash_batches'){if(payload.p_action==='fold'){foldWrites++;let r=testDb.lots.find(l=>l.id===payload.p_payload.lotId).rows.find(r=>r.code===payload.p_payload.code);r.completed=true;r.foldedAt='2026-10-28';r.state='In lavorazione';return {data:snapshot()}}if(payload.p_action==='finish')testWash.batches[0].state='ready';return {data:testWash}}return {data:[]}};
 });
 await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.pathname==='/vendor/supabase-2.57.4.js')return route.fulfill({contentType:'application/javascript',body:`window.supabase={createClient:()=>({auth:{onAuthStateChange:()=>{},getSession:async()=>({data:{session:null}})},storage:{from:()=>({list:async()=>({data:[]})})},rpc:(...args)=>window.mockRpc(...args)})}`});if(u.hostname==='mycroclean.test'){const name=u.pathname==='/'?'index.html':u.pathname.slice(1),file=path.resolve(name);if(!file.startsWith(process.cwd()+path.sep)||!fs.existsSync(file))return route.fulfill({status:404,body:''});return route.fulfill({contentType:name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':name.endsWith('.jpeg')?'image/jpeg':name.endsWith('.png')?'image/png':'text/html',body:fs.readFileSync(file)})}return route.fulfill({body:''})});
@@ -45,6 +45,7 @@ await p.evaluate(()=>{
 await p.waitForFunction(()=>!!prod&&!floor.loading);
 await p.getByRole('button',{name:'Consulta prodotti',exact:true}).click();
 await p.waitForFunction(()=>document.querySelector('[data-consult-status]')?.textContent.includes('123 prodotti'));
+assert.equal(await p.locator("[data-consult-new],[data-consult-edit]").count(),0);
 assert.equal(await p.locator('[data-consult-results] tbody tr').count(),50);
 assert.equal(await p.locator('[data-consult-previous]').isDisabled(),true);
 await p.locator('[data-consult-next]').click();await p.waitForFunction(()=>document.querySelector('[data-consult-page]')?.textContent==='Pagina 2 di 3');
@@ -81,6 +82,80 @@ await p.evaluate(()=>{cloudUser.permissions.products_manage=true;showGarment('OK
 assert.equal(await p.locator('#productForm button[type="submit"]').first().isEnabled(),true);
 await p.locator('#productForm > :first-child').getByRole('button',{name:'Metti in scorta',exact:true}).waitFor();
 await p.evaluate(()=>document.querySelector('#modal').close());
+await p.evaluate(()=>{testUser.permissions.products_manage=true;cloudUser.permissions.products_manage=true;floor.home()});
+await p.waitForFunction(()=>!floor.loading);
+await p.getByRole('button',{name:'Consulta prodotti',exact:true}).click();
+await p.evaluate(()=>{
+ const rpc=window.mockRpc;
+ window.savedProducts=[];
+ window.mockRpc=async(name,args)=>{
+  if(name!=='laundry_product_save')return rpc(name,args);
+  const {original_id,product}=args.p_payload;
+  savedProducts.push({original_id,product});
+  remoteProducts=remoteProducts.filter(g=>g.id!==original_id);
+  remoteProducts.push({...product,id:original_id||product.id,barcode:product.id});
+  return {data:{...snapshot(),revision:1+savedProducts.length,saved_code:product.id,saved_id:original_id||product.id}};
+ };
+});
+await p.locator('[data-consult-new]').click();
+await p.locator('#productForm').waitFor();
+assert.equal(await p.locator('#productForm [name=id]').inputValue(),'');
+assert(await p.locator('#productForm [type=submit]').first().isEnabled());
+await p.evaluate(()=>{
+ const form=document.querySelector('#productForm');
+ form.elements.id.value='NUOVO001';
+ form.elements.name.value='Test nuovo';
+ form.elements.client.value='Cliente esempio';
+ return saveProduct({preventDefault(){},target:form},null);
+});
+assert.equal(await p.evaluate(()=>savedProducts[0]?.product.id),'NUOVO001');
+await p.locator('[data-consult-search]').fill('TAG-REMOTE79');
+await p.locator('[data-consult-edit="REMOTE79"]').click();
+await p.locator('#productForm').waitFor();
+assert.equal(await p.locator('#productForm [name=id]').inputValue(),'TAG-REMOTE79');
+await p.evaluate(()=>{
+ const form=document.querySelector('#productForm');
+ form.elements.name.value='Test modifica';
+ return saveProduct({preventDefault(){},target:form},'REMOTE79');
+});
+assert.equal(await p.evaluate(()=>savedProducts[1]?.original_id),'REMOTE79');
+await p.getByText('Test modifica',{exact:true}).waitFor();
+await p.locator('[data-consult-open="REMOTE79"]').first().click();
+await p.locator('[data-consult-modify]').click();
+await p.locator('#productForm').waitFor();
+await p.evaluate(()=>document.querySelector('#modal').close());
+await p.evaluate(async()=>{
+ const rpc=window.mockRpc;
+ window.holds=[];
+ window.mockRpc=async(name,args)=>{
+  if(name!=='laundry_set_held')return rpc(name,args);
+  holds.push(args);
+  const r=testDb.lots.find(l=>l.id===args.p_lot).rows.find(r=>r.code===args.p_code);
+  r.held=args.p_held;
+  return {data:2};
+ };
+ testUser.permissions.lots_work=true;cloudUser.permissions.lots_work=true;
+ await floor.openLot(2,'entry');
+ floor.flags('READY');
+});
+const hold=p.locator('[data-hold-item]');
+await hold.click();
+await p.waitForFunction(()=>document.querySelector('#floorFlagStatus')?.innerText.includes('bloccata'));
+assert(await hold.isChecked());
+assert.equal(await p.evaluate(()=>lotReady(current.rows.find(r=>r.code==='READY'))),false);
+p.once('dialog',d=>d.dismiss());
+await hold.click();
+assert(await hold.isChecked());
+assert.equal(await p.evaluate(()=>holds.length),1);
+p.once('dialog',d=>d.accept());
+await hold.click();
+await p.waitForFunction(()=>document.querySelector('#floorFlagStatus')?.innerText.includes('rimosso'));
+assert.equal(await hold.isChecked(),false);
+assert.deepEqual(await p.evaluate(()=>holds.map(h=>[h.p_lot,h.p_code,h.p_held])),[[2,'READY',true],[2,'READY',false]]);
+await p.evaluate(()=>{floor.flags('OUT')});
+assert(await hold.isDisabled());
+await p.evaluate(()=>{document.querySelector('#modal').close();floor.home()});
+await p.waitForFunction(()=>!floor.loading);
 // An office filter may hide the same code that the operator consultation finds.
 await p.setViewportSize({width:1440,height:1100});
 await p.evaluate(()=>{cloudUser.permissions.production_manage=true;floor.office()});
@@ -104,5 +179,5 @@ await p.getByRole('button',{name:'Annulla',exact:true}).click();
 await officeSearch.fill('CODICE-ASSENTE');
 await p.locator('#garmentTable').getByText('Nessun prodotto trovato',{exact:true}).waitFor();
 assert.equal(await searchAll.count(),0);
-assert.deepEqual(errors,[]);console.log('PASS full app: operator consultation, remote pagination/search/client filter, read-only details and history, no writes, HTML escaping, stale search, refresh, retry, mobile, authorized editor and office search without filters');
+assert.deepEqual(errors,[]);console.log('PASS full app: operator consultation, remote pagination/search/client filter, read-only details and history, no writes, HTML escaping, stale search, refresh, retry, mobile, authorized creation and editing, reversible lot hold, office search without filters');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
