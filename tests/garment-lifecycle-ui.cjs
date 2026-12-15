@@ -99,7 +99,7 @@ await page.evaluate(()=>{
  };
  return productCard('G1');
 });
-await page.getByRole('button',{name:'Gestisci scorta',exact:true}).click();
+await page.locator('#productForm > :first-child').getByRole('button',{name:'Metti in scorta',exact:true}).click();
 await page.getByText('La messa in scorta rimuove l’assegnazione di questo capo al contratto di noleggio attuale.').waitFor();
 assert.equal(await page.getByRole('combobox',{name:'Stato del capo',exact:true}).inputValue(),'Scorta');
 await confirm.click();
