@@ -43,6 +43,9 @@ begin
  if jsonb_typeof(p->'rental') is distinct from 'boolean' then
   raise exception 'INVALID_OWNERSHIP';
  end if;
+ if p ? 'relabel' and jsonb_typeof(p->'relabel') is distinct from 'boolean' then
+  raise exception 'INVALID_SEWING';
+ end if;
 
  select revision into rev from public.laundry_meta where id for update;
  if (p->>'revision')::bigint is distinct from rev then
@@ -75,6 +78,11 @@ begin
  entry:=jsonb_build_object('lot_id',lid,'codes',jsonb_build_array(code),'type_id',p->>'type_id',
                            'rental',p->'rental','revision',acquired->'revision');
  perform laundry_private.laundry_authenticated('lot_set_type',entry);
+ if p->'relabel'='true'::jsonb then
+  perform laundry_private.sewing_work('request',jsonb_build_object(
+   'lotId',lid,'requestId',gen_random_uuid(),'items',jsonb_build_array(
+    jsonb_build_object('code',code,'kind','relabel'))));
+ end if;
  perform set_config('laundry.entry_revision_only','off',true);
 
  return laundry_private.laundry_authenticated('snapshot','{}');

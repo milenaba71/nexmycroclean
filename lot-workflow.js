@@ -107,32 +107,75 @@ function redrawLotKeepingScan(){
 async function lotAtomicRequest(action,payload){try{return await cloudRequest(action,{...payload,revision:cloudRevision})}catch(error){if(error.status!==409)throw error;cloudAccept(await cloudRequest(),false);return await cloudRequest(action,{...payload,revision:cloudRevision})}}
 async function assignLotProductType(){if(!lotMutationAllowed())return;let codes=selected(),typeId=$('#lotProductType').value;if(!codes.length)return notify('Seleziona almeno un prodotto.');if(!typeId)return notify('Seleziona il tipo prodotto.');let id=current.id;lotActionBusy=true;try{await cloudFlush();let result=await lotAtomicRequest('lot_set_type',{lot_id:id,type_id:typeId,codes});cloudAccept(result,false);redrawLotKeepingScan();notify('Tipo aggiornato nelle schede di '+codes.length+' prodotti.')}catch(error){notify(error.message)}finally{lotActionBusy=false;if(scanQueue.length)void drainBarcodeQueue()}}
 
-function chooseNewLotProductType(code){let types=catalogRows('type').filter(t=>t.active);if(!types.length){notify('Nessun tipo prodotto attivo. Un amministratore deve aggiungerlo nelle anagrafiche.');return Promise.resolve(null)}return new Promise(resolve=>{let dialog=$('#modal'),done=false;const finish=value=>{if(done)return;done=true;dialog.removeEventListener('close',closed);dialog.removeEventListener('cancel',cancelled);dialog.close();resolve(value)},closed=()=>finish(null),cancelled=e=>{e.preventDefault();finish(null)};dialog.style.maxWidth='560px';show(`<h2>Nuovo prodotto · ${esc(code)}</h2><p>Scegli il tipo e la proprietà del prodotto da abbinare a questo codice.</p><label style="display:grid;gap:8px;margin-top:22px">Tipo prodotto<select id="newLotProductType" aria-label="Tipo prodotto da abbinare al codice"><option value="">Scegli il tipo di prodotto…</option>${types.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label><label style="display:grid;gap:8px;margin-top:18px">Proprietà<select id="newLotProductOwnership" aria-label="Proprietà del nuovo prodotto" data-native-select required><option value="">Scegli la proprietà…</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio</option></select></label><p style="margin-top:14px;font-size:12px">Conferma tipo e proprietà per registrare il prodotto e l’entrata nel lotto.</p><button type="button" class="btn" id="confirmNewLotProduct" disabled>Registra prodotto</button><button type="button" class="btn secondary" id="cancelNewLotProduct" style="margin-top:18px">Annulla</button>`);dialog.addEventListener('close',closed);dialog.addEventListener('cancel',cancelled);$('#cancelNewLotProduct').onclick=()=>finish(null);const typeInput=$('#newLotProductType'),ownerInput=$('#newLotProductOwnership'),confirm=$('#confirmNewLotProduct');const valid=()=>types.some(t=>t.id===typeInput.value)&&['client','rental'].includes(ownerInput.value);typeInput.onchange=ownerInput.onchange=()=>{confirm.disabled=!valid()};confirm.onclick=()=>{if(valid())finish({typeId:typeInput.value,rental:ownerInput.value==='rental'})}})}
+function chooseNewLotProductType(code,relabel=false){
+ const types=catalogRows('type').filter(t=>t.active);
+ if(!types.length){
+  notify('Nessun tipo prodotto attivo. Un amministratore deve aggiungerlo nelle anagrafiche.');
+  return Promise.resolve(null);
+ }
+ return new Promise(resolve=>{
+  const dialog=$('#modal');
+  let done=false;
+  const finish=value=>{
+   if(done)return;
+   done=true;
+   dialog.removeEventListener('close',closed);
+   dialog.removeEventListener('cancel',cancelled);
+   dialog.close();
+   resolve(value);
+  };
+  const closed=()=>finish(null),cancelled=e=>{e.preventDefault();finish(null)};
+  dialog.style.maxWidth='560px';
+  show(`<h2>Nuovo prodotto · ${esc(code)}</h2>
+   <p>Scegli il tipo e la proprietà del prodotto da abbinare a questo codice.</p>
+   <label style="display:grid;gap:8px;margin-top:22px">Tipo prodotto
+    <select id="newLotProductType" aria-label="Tipo prodotto da abbinare al codice"><option value="">Scegli il tipo di prodotto…</option>${types.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
+   </label>
+   <label style="display:grid;gap:8px;margin-top:18px">Proprietà
+    <select id="newLotProductOwnership" aria-label="Proprietà del nuovo prodotto" data-native-select required><option value="">Scegli la proprietà…</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio</option></select>
+   </label>
+   <label style="display:flex;align-items:center;gap:10px;margin-top:18px">
+    <input type="checkbox" id="newLotProductRelabel" aria-describedby="newLotProductRelabelHelp" style="width:20px;min-height:20px;appearance:auto" ${relabel?'checked':''}>
+    Da etichettare
+   </label>
+   <p id="newLotProductRelabelHelp" style="font-size:13px">Se selezioni la casella, il capo compare nel Reparto cucito.</p>
+   <button type="button" class="btn" id="confirmNewLotProduct" disabled>Registra prodotto</button>
+   <button type="button" class="btn secondary" id="cancelNewLotProduct">Annulla</button>`);
+  dialog.addEventListener('close',closed);
+  dialog.addEventListener('cancel',cancelled);
+  $('#cancelNewLotProduct').onclick=()=>finish(null);
+  const typeInput=$('#newLotProductType'),ownerInput=$('#newLotProductOwnership'),relabelInput=$('#newLotProductRelabel'),confirm=$('#confirmNewLotProduct');
+  const valid=()=>types.some(t=>t.id===typeInput.value)&&['client','rental'].includes(ownerInput.value);
+  typeInput.onchange=ownerInput.onchange=()=>{confirm.disabled=!valid()};
+  confirm.onclick=()=>{if(valid())finish({typeId:typeInput.value,rental:ownerInput.value==='rental',relabel:relabelInput.checked})};
+ });
+}
 
 let pendingLotTypes=[];try{pendingLotTypes=JSON.parse(sessionStorage.getItem('mycro-pending-lot-types')||'[]');if(!Array.isArray(pendingLotTypes))pendingLotTypes=[]}catch{pendingLotTypes=[]}
 function savePendingLotTypes(){sessionStorage.setItem('mycro-pending-lot-types',JSON.stringify(pendingLotTypes))}
 function pendingTypeFor(lotId,code){return pendingLotTypes.find(p=>p.email===cloudUser?.email&&p.lotId===lotId&&resolveBarcode(p.code)===resolveBarcode(code))}
-function rememberLotType(lotId,code,typeId,rental){let old=pendingTypeFor(lotId,code);if(old)Object.assign(old,{typeId,rental});else pendingLotTypes.push({lotId,code,typeId,rental,email:cloudUser.email});savePendingLotTypes()}
+function rememberLotType(lotId,code,typeId,rental,relabel){let old=pendingTypeFor(lotId,code);if(old)Object.assign(old,{typeId,rental,relabel});else pendingLotTypes.push({lotId,code,typeId,rental,relabel,email:cloudUser.email});savePendingLotTypes()}
 function forgetLotType(lotId,code){let pending=pendingTypeFor(lotId,code);pendingLotTypes=pendingLotTypes.filter(p=>p!==pending);savePendingLotTypes()}
 async function acquireLotProductWithType(lotId,code,processing){
  const pending=pendingTypeFor(lotId,code);
- let typeId=pending?.typeId||'',rental=pending?.rental;
+ let typeId=pending?.typeId||'',rental=pending?.rental,relabel=pending?.relabel===true;
  if(pending){
   cloudAccept(await cloudRequest(),false);
   if(!catalogRows('type').some(t=>t.id===typeId&&t.active))typeId='';
  }
  const known=db.garments.some(g=>g.id===resolveBarcode(code));
  if(!known||pending&&(!typeId||typeof rental!=='boolean')){
-  const choice=await chooseNewLotProductType(code);
+  const choice=await chooseNewLotProductType(code,relabel);
   if(!choice)throw Error('Acquisizione annullata: nessun nuovo prodotto registrato.');
   typeId=choice.typeId;
   rental=choice.rental;
+  relabel=choice.relabel===true;
  }
  if(current?.id!==lotId||stage!=='Entrata')throw Error('Schermata cambiata: scansione non registrata.');
  if(!pending&&typeId){
   try{
    const result=await lotAtomicRequest('lot_acquire_new',{
-    lot_id:lotId,code,processing_id:processing.id,type_id:typeId,rental
+    lot_id:lotId,code,processing_id:processing.id,type_id:typeId,rental,relabel
    });
    cloudAccept(result,false);
    return;
@@ -141,7 +184,7 @@ async function acquireLotProductWithType(lotId,code,processing){
    if(error.code!=='PGRST202')throw error;
   }
  }
- if(typeId)rememberLotType(lotId,code,typeId,rental);
+ if(typeId)rememberLotType(lotId,code,typeId,rental,relabel);
  let canonical=resolveBarcode(code);
  const alreadyPending=!!pending&&current.rows.some(r=>r.code===canonical);
  if(!alreadyPending){
@@ -163,13 +206,25 @@ async function acquireLotProductWithType(lotId,code,processing){
    try{
     const result=await lotAtomicRequest('lot_set_type',{lot_id:lotId,type_id:typeId,codes:[canonical],rental});
     cloudAccept(result,false);
-   }catch(error){throw Error('Prodotto già registrato nel lotto; tipo o proprietà ancora da completare. Premi Completa tipo prodotto o ripeti la lettura. '+error.message)}
+   }catch(error){throw Error('Prodotto già registrato nel lotto; tipo o proprietà ancora da completare. Premi Completa scheda o ripeti la lettura. '+error.message)}
+  }
+  if(relabel){
+   try{
+    if(current?.id!==lotId||stage!=='Entrata')throw Error('Riapri il lotto in Entrata.');
+    if(!current.rows.find(r=>r.code===canonical)?.relabel){
+     const {data,error}=await appSupabase.rpc('laundry_sewing_work',{p_action:'request',p_payload:{
+      lotId,requestId:crypto.randomUUID(),items:[{code:canonical,kind:'relabel'}]
+     }});
+     if(error)throw error;
+     sewingApplyResult(data);
+    }
+   }catch(error){throw Error('Capo registrato. Segnalazione da etichettare da completare. Premi Completa scheda o rileggi il codice. '+sewingError(error))}
   }
   forgetLotType(lotId,code);
  }
 }
 async function retryPendingLotType(code){if(!lotMutationAllowed())return;enqueueBarcode(code)}
-const renderFeedbackBeforePendingTypes=renderScanFeedback;renderScanFeedback=function(){renderFeedbackBeforePendingTypes();let pending=pendingLotTypes.filter(p=>p.email===cloudUser?.email&&p.lotId===current?.id);if(pending.length)$('#scanFeedback')?.insertAdjacentHTML('beforeend',`<div class="notice" style="margin-top:12px">${pending.map(p=>`<div>Tipo prodotto da completare · ${esc(p.code)} <button class="link" onclick="retryPendingLotType(decodeURIComponent('${encodeURIComponent(p.code)}'))">Completa tipo prodotto</button></div>`).join('')}</div>`)};
+const renderFeedbackBeforePendingTypes=renderScanFeedback;renderScanFeedback=function(){renderFeedbackBeforePendingTypes();let pending=pendingLotTypes.filter(p=>p.email===cloudUser?.email&&p.lotId===current?.id);if(pending.length)$('#scanFeedback')?.insertAdjacentHTML('beforeend',`<div class="notice" style="margin-top:12px">${pending.map(p=>`<div>Scheda prodotto da completare · ${esc(p.code)} <button class="link" onclick="retryPendingLotType(decodeURIComponent('${encodeURIComponent(p.code)}'))">Completa scheda</button></div>`).join('')}</div>`)};
 
 function lotTypeFilter(){return `<details id="lotTypesFilter" style="border:1px solid #dce2ef;border-radius:8px;padding:10px;background:white"><summary style="cursor:pointer">Tipi prodotto: <span id="lotTypesCount">${lotFilters.types.length?lotFilters.types.length+' selezionati':'tutti'}</span></summary><div style="max-height:220px;overflow:auto;padding-top:10px"><button type="button" class="link" onclick="lotFilters.types=[];document.querySelectorAll('#lotTypesFilter input').forEach(i=>i.checked=false);updateLotTypes()">Tutti i tipi</button>${lotFilterOptions('type').map(v=>`<label style="display:flex;align-items:center;gap:8px;padding:7px"><input type="checkbox" style="width:auto;min-height:20px;appearance:auto" value="${esc(v)}" ${lotFilters.types.includes(v)?'checked':''} onchange="lotFilters.types=Array.from(document.querySelectorAll('#lotTypesFilter input:checked'),i=>i.value);updateLotTypes()">${esc(v)}</label>`).join('')}</div></details>`}
 function updateLotTypes(){$('#lotTypesCount').textContent=lotFilters.types.length?lotFilters.types.length+' selezionati':'tutti';renderLotRows()}

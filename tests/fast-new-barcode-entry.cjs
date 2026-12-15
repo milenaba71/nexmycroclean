@@ -9,6 +9,8 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
    create role anon;
    create role authenticated;
    create schema laundry_private;
+   create schema auth;
+   create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
    create table laundry_members(email text primary key,name text,role text,active boolean,site_user_id text);
    insert into laundry_members values('test@example.invalid','Operator','operator',true,null);
    create table laundry_private.laundry_super_admin(email text);
@@ -27,7 +29,9 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
    create table laundry_sizes(id text,name text);
    create table laundry_colors(id text,name text);
    create table laundry_departments(id text,name text,client_id text);
-   create table laundry_repairs(id bigint,created_at timestamptz);
+   create table laundry_repairs(lot_id bigint,product_code text,kind text,status text,created_at timestamptz default now(),completed_at timestamptz,
+    primary key(lot_id,product_code,kind));
+   create table laundry_wash_batches(id uuid primary key,state text);
    create table laundry_audit(actor_email text,actor_id text,action text,details jsonb);
    create table test_wash_items(code text primary key,program text,machine text);
    create sequence test_snapshots;
@@ -44,6 +48,10 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
   await pg.exec(fixture.slice(start,end).replace(
    "coalesce((select jsonb_agg(data order by id) from public.laundry_products),'[]'::jsonb)",
    'laundry_private.snapshot_products()'));
+  const syncStart=fixture.indexOf('CREATE OR REPLACE FUNCTION laundry_private.sync_repairs()');
+  const syncEnd=fixture.indexOf('CREATE OR REPLACE FUNCTION laundry_private.validate_lot_flow()',syncStart);
+  await pg.exec(fixture.slice(syncStart,syncEnd));
+  await pg.exec('create trigger sync_repairs after update on laundry_lots for each row execute function laundry_private.sync_repairs()');
   await pg.exec(fs.readFileSync('db/entry_product_ownership_choice.sql','utf8'));
   await pg.exec(`
    create function laundry_private.laundry_authenticated(a text,p jsonb) returns jsonb language sql as
@@ -56,6 +64,8 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
     return laundry_private.laundry_authenticated('snapshot','{}');
    end$$;
   `);
+  await pg.exec(fs.readFileSync('supabase/migrations/20261127104143_sewing_atomic_interventions.sql','utf8'));
+  await pg.exec(fs.readFileSync('supabase/migrations/20261201103000_sewing_late_requests.sql','utf8'));
   const migration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_fast_new_barcode_entry.sql'));
   const sql=fs.readFileSync('supabase/migrations/'+migration,'utf8');
   await pg.exec(sql);
@@ -65,26 +75,36 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
    lot_id:1,code,type_id:'T',processing_id:'P',rental:false,revision:await revision(),...params
   }])).rows[0].data;
 
-  const plain=await scan('PRINTED');
+  const plain=await scan('PRINTED',{relabel:false});
   assert.equal(plain.db.lots[0].rows[0].code,'PRINTED');
+  assert.equal(plain.db.lots[0].rows[0].relabel,false);
   assert.equal(plain.db.garments.find(g=>g.id==='PRINTED').rental,false);
   assert.equal(plain.db.garments.find(g=>g.id==='PRINTED').type,'Pantalone');
   assert.equal((await pg.query('select last_value as count from test_snapshots')).rows[0].count,1);
 
   const wash={program_id:'ACQUA',machine_id:'LAV1',rental:true};
-  const machine=await scan('WASH',wash);
+  const machine=await scan('WASH',{...wash,relabel:true});
   assert.equal(machine.db.lots[0].rows.length,2);
   assert.equal(machine.db.garments.find(g=>g.id==='WASH').rental,true);
+  const flagged=machine.db.lots[0].rows[1];
+  assert.equal(flagged.relabel,true);
+  assert.equal(flagged.relabelRequested,true);
+  assert.equal(flagged.state,'Entrato');
+  assert.deepEqual(flagged.repairWork,[]);
+  assert.deepEqual((await pg.query("select product_code,kind,status from laundry_repairs order by product_code")).rows,
+   [{product_code:'WASH',kind:'relabel',status:'open'}]);
+  assert.equal(machine.db.lots[0].events.filter(e=>e.action==='Segnalato: Etichettatura'&&e.code==='WASH').length,1);
   assert.deepEqual((await pg.query("select * from test_wash_items where code='WASH'")).rows,[{code:'WASH',program:'ACQUA',machine:'LAV1'}]);
   assert.equal((await pg.query('select last_value as count from test_snapshots')).rows[0].count,2);
 
   const before=await revision();
-  await assert.rejects(()=>scan('ROLLBACK',{...wash,type_id:'missing'}),/INVALID_PRODUCT_TYPE/);
+  await assert.rejects(()=>scan('ROLLBACK',{...wash,type_id:'missing',relabel:true}),/INVALID_PRODUCT_TYPE/);
   assert.equal(await revision(),before);
   assert.equal((await pg.query("select count(*)::int as count from test_wash_items where code='ROLLBACK'")).rows[0].count,0);
   assert.equal((await pg.query("select count(*)::int as count from laundry_products where id='ROLLBACK'")).rows[0].count,0);
   await assert.rejects(()=>scan('WASH',wash),/DUPLICATE_SCAN/);
-  await assert.rejects(()=>scan('EXISTING',wash),/ENTRY_PRODUCT_EXISTS/);
+  await assert.rejects(()=>scan('EXISTING',{...wash,relabel:true}),/ENTRY_PRODUCT_EXISTS/);
+  await assert.rejects(()=>scan('INVALID-FLAG',{relabel:'true'}),/INVALID_SEWING/);
   await assert.rejects(()=>scan('STALE',{revision:1}),/REVISION_CONFLICT/);
   await assert.rejects(()=>scan('ARCHIVED',{lot_id:2}),/LOT_NOT_WRITABLE/);
   await pg.exec("select set_config('test.denied','yes',false)");
@@ -92,6 +112,6 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
   assert.equal((await pg.query("select has_function_privilege('anon','public.laundry_scan_new_entry(jsonb)','execute') as allowed")).rows[0].allowed,false);
   const ordinary=(await pg.query("select laundry_private.laundry_authenticated('snapshot','{}') data")).rows[0].data;
   assert.equal(ordinary.db.lots[0].rows.length,2);
-  console.log('PASS new barcode entry, one snapshot, wash routing, rollback, duplicate and permission checks');
+  console.log('PASS new barcode entry, optional sewing request, one snapshot, wash routing, rollback, duplicate and permission checks');
  }finally{await pg.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
