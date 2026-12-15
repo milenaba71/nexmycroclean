@@ -12,7 +12,7 @@ function assetDate(d){return d?new Date(d.length===10?d+'T12:00:00Z':d).toLocale
 function assetRecord(id){return assetData?.assets.find(a=>a.product_id===id)}
 function assetCurrentTag(id){let link=assetData?.assignments.find(a=>a.product_id===id&&!a.released_at);return assetData?.tags.find(t=>t.code===link?.tag_code)}
 function assetPolicyOptions(id=''){return '<option value="">Da definire</option>'+(assetData?.policies||[]).map(p=>`<option value="${esc(p.id)}" ${id===p.id?'selected':''}>${esc(p.name)} · ${p.base==='months'?'mesi':'lavaggi'}</option>`).join('')}
-async function assetRpc(action,payload={}){const {data,error}=await appSupabase.rpc('laundry_assets',{p_action:action,p_payload:payload});if(error){let key=Object.keys(assetErrors).find(k=>String(error.message).includes(k));throw Error(key?assetErrors[key]:error.message)}return data}
+async function assetRpc(action,payload={}){const {data,error}=await appSupabase.rpc('laundry_assets',{p_action:action,p_payload:payload});if(error){let key=Object.keys(assetErrors).find(k=>String(error.message).includes(k));throw Object.assign(Error(key?assetErrors[key]:error.message),{code:key||error.code})}return data}
 function assetLoad(){if(assetLoadPromise)return assetLoadPromise;assetLoading=true;assetLoadError='';
  assetLoadPromise=(async()=>{let timer;try{assetData=await Promise.race([assetRpc('read'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Caricamento troppo lungo. Premi Riprova.')),20000)})]);return assetData}catch(e){assetLoadError=e.message;if(page!==assetPage)notify(e.message);return null}finally{clearTimeout(timer);assetLoading=false;assetLoadPromise=null;if(page===assetPage)assetDraw()}})();return assetLoadPromise}
 async function assetOpen(){current=null;go(assetPage);try{await cloudFlush();await assetLoad()}catch(e){assetLoadError=e.message;assetDraw()}}
@@ -23,15 +23,60 @@ function assetDraw(){if(!assetData){$('#app').innerHTML=heading(assetPage,'')+'<
  }else{content=`<p>Proposte di addebito, mai fatture. Usura, limite lavaggi, rottura e macchia permanente non generano addebiti con queste regole. Le righe incomplete non sono approvabili.</p><button class="btn secondary" onclick="assetExportCharges()">Esporta approvati CSV</button><div class="scroll"><table><thead><tr><th>Capo</th><th>Motivo</th><th>Calcolo</th><th>Importo</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>${assetData.charges.map(c=>`<tr><td>${esc(c.product_id)}</td><td>${assetReasons[c.reason]||(c.reason==='buyout'?'Riscatto concordato':esc(c.reason))}</td><td>${c.calculation.percent==null?'Dati mancanti':esc(c.calculation.age)+' '+(c.calculation.policy?.base==='months'?'mesi':'lavaggi')+' · '+c.calculation.percent+'%'}</td><td>${assetMoney(c.amount_cents)}</td><td>${chargeStates[c.state]}</td><td>${manage&&c.state==='incomplete'?`<button class="link" onclick="assetCompleteCharge(${assetArg(c.id)})">Completa dati</button>`:manage&&c.state==='pending'?`<button class="link" onclick="assetDecide(${assetArg(c.id)},'approved')">Approva</button><button class="link" onclick="assetDecide(${assetArg(c.id)},'rejected')">Respingi</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">Nessuna proposta.</td></tr>'}</tbody></table></div>`}
  $('#app').innerHTML=heading(assetPage,'Capo, tag fisico e contratto conservano storie distinte.',`<button class="btn secondary" onclick="assetLoad()">Aggiorna</button>`)+`<div class="tools">${[['garments','Capi'],['tags','Tag liberi / da verificare'],['policies','Fasce di ammortamento'],['charges','Addebiti da approvare']].map(([id,label])=>`<button class="btn ${assetTab===id?'':'secondary'}" onclick="assetTab='${id}';assetDraw()">${label}</button>`).join('')}</div><section class="panel asset-content">${content}</section>`;
 }
-function assetForm(title,body,handler){show(`<h2>${title}</h2><form id="assetForm" onsubmit="${handler}">${body}<div class="wide tools"><button class="btn" type="submit">Conferma</button><button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div><p class="wide" id="assetFormError" role="alert"></p></form>`);$('#assetForm').dataset.revision=assetData.revision;$('#assetForm').dataset.requestId=crypto.randomUUID()}
+function assetForm(title,body,handler){show(`<h2>${title}</h2><form id="assetForm" onsubmit="${handler}">${body}<p class="wide" id="assetFormError" role="alert" tabindex="-1"></p><div class="wide tools"><button class="btn" type="submit">Conferma</button><button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div></form>`);$('#assetForm').dataset.revision=assetData.revision;$('#assetForm').dataset.requestId=crypto.randomUUID()}
 function assetField(label,name,value='',type='text',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value??'')}" ${extra}></label>`}
 function assetCents(value){if(value==='')return null;if(!/^\d+(?:[.,]\d{1,2})?$/.test(String(value)))throw Error('Inserisci un prezzo positivo con al massimo due decimali.');return Math.round(Number(String(value).replace(',','.'))*100)}
-async function assetSubmit(e,action,payload){e.preventDefault();const form=e.target,button=e.submitter;button.disabled=true;try{await cloudFlush();assetData=await assetRpc(action,{...payload,revision:Number(form.dataset.revision),requestId:form.dataset.requestId});cloudAccept(await cloudRequest(),false);$('#modal').close();render();notify('Operazione registrata.')}catch(err){$('#assetFormError').textContent=err.message;button.disabled=false}}
+async function assetSubmit(e,action,payload){
+ e.preventDefault();
+ const form=e.target,button=e.submitter,error=form.querySelector('#assetFormError');
+ if(button.disabled||form.dataset.submitting||form.dataset.refreshRequired)return;
+ form.dataset.submitting='true';
+ button.disabled=true;
+ error.textContent='';
+ try{
+  await cloudFlush();
+  assetData=await assetRpc(action,{...payload,revision:Number(form.dataset.revision),requestId:form.dataset.requestId});
+  cloudAccept(await cloudRequest(),false);
+  $('#modal').close();render();notify('Operazione registrata.');
+ }catch(err){
+  if(!form.isConnected)return;
+  delete form.dataset.submitting;
+  error.textContent=err.message;
+  if(action==='replace'&&err.code==='REVISION_CONFLICT'){
+   form.dataset.refreshRequired='true';
+   error.textContent='I dati sono cambiati durante la sostituzione. Aggiorna la scheda, verifica le scelte e conferma di nuovo.';
+   const reload=document.createElement('button');
+   reload.type='button';
+   reload.className='btn secondary';
+   reload.textContent='Aggiorna scheda';
+   reload.onclick=async()=>{
+    reload.disabled=true;
+    const draft=new FormData(form);
+    try{
+     await cloudFlush();
+     const snapshot=await cloudRequest();
+     if(!form.isConnected||!form.closest('dialog')?.open)return;
+     cloudAccept(snapshot,false);
+     await assetReplace(payload.productId,draft);
+    }catch(error){notify(error.message)}
+    finally{if(reload.isConnected)reload.disabled=false}
+   };
+   error.append(' ',reload);
+  }else{
+   button.disabled=false;
+  }
+  error.focus({preventScroll:true});
+  error.scrollIntoView({block:'nearest'});
+ }
+}
 async function assetConfigure(id){if(!assetData)await assetLoad();let a=assetRecord(id),g=db.garments.find(g=>g.id===id);if(a?.service_date&&a.state==='in_service')return assetHistory(id);assetForm('Dati del capo · '+esc(productBarcode(g)),`<p class="wide">Prezzo e fasce sono liberi. Alla messa in servizio vengono congelati. Per i capi preesistenti inserisci solo date e dati documentati.</p><input type="hidden" name="productId" value="${esc(id)}"><label>Stato<select name="state"><option value="stock" ${a?.state==='stock'?'selected':''}>Scorta</option><option value="in_service" ${a?.state!=='stock'?'selected':''}>In servizio</option></select></label>${assetField('Prezzo di listino €','price',a?.price_cents==null?'':(a.price_cents/100).toFixed(2),'text','inputmode="decimal"')}${assetField('Data effettiva messa in servizio','serviceDate',a?.service_date||'','date')}${assetField('Lavaggi già presenti alla messa in servizio','washBaseline',a?.wash_baseline??0,'number',`min="0" max="${Number(g.wash)}" step="1" required`)}<label>Tabella da congelare<select name="policyId">${assetPolicyOptions(a?.policy?.id)}</select></label>`,`assetConfigureSubmit(event)`)}
 function assetConfigureSubmit(e){e.preventDefault();try{let f=new FormData(e.target),state=f.get('state');return assetSubmit(e,'configure',{productId:f.get('productId'),state,priceCents:assetCents(f.get('price')),serviceDate:state==='stock'?null:f.get('serviceDate')||null,washBaseline:Number(f.get('washBaseline')),policyId:f.get('policyId')||null})}catch(err){$('#assetFormError').textContent=err.message}}
-async function assetReplace(id){
+async function assetReplace(id,draft=null){
+ const previousForm=draft&&$('#assetForm');
  await assetLoad();if(!assetData)return;
+ if(draft&&(!previousForm?.isConnected||!previousForm.closest('dialog')?.open))return;
  const g=db.garments.find(x=>x.id===id),a=assetRecord(id),tag=assetCurrentTag(id)||assetData.tags.find(t=>assetData.assignments.some(x=>x.product_id===id&&x.tag_code===t.code&&x.released_at)&&['check','free'].includes(t.state));
+ if(!g)return notify('Capo non disponibile. Riapri la scheda prodotto.');
  if(a?.state==='bought_out'||a?.replaced_by)return assetHistory(id);
  const stocks=db.garments.filter(x=>x.id!==id&&assetRecord(x.id)?.state==='stock'&&!x.rentalContract&&rentalUsable(x)&&!db.lots.some(l=>l.rows.some(r=>r.code===x.id&&!['Uscito','Dismesso'].includes(r.state))));
  assetForm('Sostituzione e rientro capo · '+esc(productBarcode(g)),`
@@ -67,11 +112,21 @@ async function assetReplace(id){
   el.replacementId.setCustomValidity(mismatch?'Questo capo non è compatibile. Scegli tipo, taglia e colore richiesti.':'');
   $('#assetStockInfo').textContent=left?'':mismatch?'Capo non compatibile: occorre '+g.type+' · '+(size||'scegli la nuova taglia')+' · '+g.color+'.':selected?'Capo disponibile e compatibile.':'Puoi cercare per codice, tipo, taglia o colore tra tutti i capi in scorta. “Registra un capo nuovo” crea un nuovo esemplare del tipo attuale.';
   $('#assetOutcome').textContent=left?'Il capo passa a Da ricondizionare, senza sostituto né addebito. L’assegnazione personale viene chiusa; il contratto del cliente rimane attivo.':resize?'Il sostituto mantiene utilizzatore, reparto e contratto, con la nuova taglia. Il capo restituito passa a Da ricondizionare, senza addebito.':'Il capo scartato viene dismesso e conservato nello storico.';
-  form.querySelector('button[type=submit]').disabled=!!mismatch||(resize&&!el.newSize.value);
+  form.querySelector('button[type=submit]').disabled=!!mismatch||(resize&&!el.newSize.value)||!!form.dataset.submitting||!!form.dataset.refreshRequired;
  };
- el.reason.onchange=async()=>{update();const request=++quoteRequest;if(!el.reason.value)return;try{const q=await assetRpc('quote',{productId:id,reason:el.reason.value});if(request!==quoteRequest||!form.isConnected)return;$('#assetQuote').textContent=q.state==='not_chargeable'?'Nessun addebito previsto per questo motivo.':q.state!=='pending'?'Addebito da completare: mancano prezzo, data o fasce del capo vecchio.':'Proposta da approvare: '+assetMoney(q.amountCents)+' · '+q.percent+'%'}catch(err){if(form.isConnected)$('#assetFormError').textContent=err.message}};
+ el.reason.onchange=async()=>{update();const request=++quoteRequest;if(!el.reason.value)return;try{const q=await assetRpc('quote',{productId:id,reason:el.reason.value});if(request!==quoteRequest||!form.isConnected)return;$('#assetQuote').textContent=q.state==='not_chargeable'?'Nessun addebito previsto per questo motivo.':q.state!=='pending'?'Addebito da completare: mancano prezzo, data o fasce del capo vecchio.':'Proposta da approvare: '+assetMoney(q.amountCents)+' · '+q.percent+'%'}catch(err){if(request===quoteRequest&&form.isConnected&&!form.dataset.refreshRequired)$('#assetFormError').textContent=err.message}};
  el.action.onchange=()=>{if(el.action.value==='employee_return'){el.reason.value='employee_left';el.reason.dispatchEvent(new Event('change',{bubbles:true}))}update()};
  for(const name of ['newSize','replacementId','tagMode'])el[name].addEventListener('change',update);
+ if(draft){
+  for(const name of ['reason','action','newSize','replacementId','policyId','tagMode']){
+   const field=el[name],value=draft.get(name);
+   if(!field.disabled&&[...field.options].some(option=>option.value===value&&!option.disabled))field.value=value;
+  }
+  el.price.value=draft.get('price')||'';
+  el.tag.value=draft.get('tag')||'';
+  void el.reason.onchange();
+  $('#assetFormError').textContent='Scheda aggiornata. Controlla le scelte e ripeti le conferme richieste.';
+ }
  update();
 }
 function assetReplaceSubmit(e){e.preventDefault();try{const f=new FormData(e.target),reason=e.target.dataset.retiredReason||f.get('reason'),action=reason==='employee_left'?'employee_return':reason==='size_change'||e.target.dataset.retiredReason?'replace':f.get('action');return assetSubmit(e,action,{productId:f.get('productId'),reason,newSize:f.get('newSize')||null,replacementId:f.get('replacementId')||null,priceCents:assetCents(f.get('price')||''),policyId:f.get('policyId')||null,tagMode:f.get('tagMode'),tag:String(f.get('tag')||'').trim(),checked:action==='employee_return'?f.has('returned'):f.has('checked'),returned:f.has('returned'),attachment:f.has('checked')?'heatsealed_sewn':null})}catch(err){$('#assetFormError').textContent=err.message}}
