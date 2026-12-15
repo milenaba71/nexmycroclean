@@ -71,7 +71,7 @@ function newEntryLookupIsCurrent(code){
  return stage==='Entrata'&&activeScanJob?.phase===stage&&activeScanJob.lotId===current?.id
   &&activeScanJob.rawCode===code&&activeScanJob.missingAtRevision===cloudRevision;
 }
-function enqueueBarcode(value){if(window.floor?.noWashFoldSaving)return notify('Attendi la conferma della piegatura, poi scansiona per l’uscita.');if(!current)return;if(!lotWritable())return notify('Utente in sola lettura.');let code=resolveBarcode(value);if(!code)return;scanQueue.push({code,rawCode:String(value).trim(),lotId:current.id,phase:stage,processingId:chosenProcessing});if(typeof cloudPersistPending==='function')cloudPersistPending();renderScanFeedback();return drainBarcodeQueue()}
+function enqueueBarcode(value){if(window.floor?.noWashFoldSaving)return notify('Attendi la conferma della piegatura, poi scansiona per l’uscita.');if(!current)return;if(!lotWritable())return notify('Utente in sola lettura.');let code=resolveBarcode(value);if(!code)return;scanQueue.push({code,rawCode:String(value).trim(),lotId:current.id,phase:stage,processingId:chosenProcessing,washChoice:stage==='Entrata'&&typeof washChoice!=='undefined'?washChoice:undefined});if(typeof cloudPersistPending==='function')cloudPersistPending();renderScanFeedback();return drainBarcodeQueue()}
 // Restore keyboard-scanner focus after the final DOM layout of a registered entry.
 function restoreEntryScanFocus(lotId){
  const focus=()=>{
@@ -83,11 +83,74 @@ function restoreEntryScanFocus(lotId){
  requestAnimationFrame(focus);
 }
 scanCode=function(){clearTimeout(scanTimer);let input=$('#scan');if(!input?.value.trim())return;let code=input.value;input.value='';enqueueBarcode(code);if(stage==='Entrata')restoreEntryScanFocus(current?.id)};
-async function drainBarcodeQueue(){if(scanningBatch||lotActionBusy||cloudStopped)return;scanningBatch=true;try{while(scanQueue.length){if(current?.id!==scanQueue[0].lotId||stage!==scanQueue[0].phase){notify('Scansioni conservate: torna al lotto '+scanQueue[0].lotId+' · '+scanQueue[0].phase+' per riprenderle.');break}let job=scanQueue.shift(),error;activeScanJob=job;if(typeof cloudPersistPending==='function')cloudPersistPending();if(current?.id!==job.lotId||stage!==job.phase)error='Schermata cambiata: scansione non registrata.';else error=await checkedProcess(job.code);if(error){scanErrors.unshift({code:job.code,error})}scanResults.unshift({code:job.code,error,phase:job.phase});scanResults=scanResults.slice(0,12);lotPicks.delete(job.code);if(current?.id===job.lotId)redrawLotKeepingScan();renderScanFeedback();if(!error&&job.phase==='Entrata')restoreEntryScanFocus(job.lotId);activeScanJob=null;if(typeof cloudPersistPending==='function')cloudPersistPending();if(cloudStopped)break}}finally{activeScanJob=null;scanningBatch=false;renderScanFeedback();if(current){if(stage==='Entrata')restoreEntryScanFocus(current.id);else if(!$('#modal')?.open)$('#scan')?.focus({preventScroll:true})}}}
+// Keep each dispatched scan separately until the server confirms the operation.
+function scanReviewPrefix(){return 'mycro-scan-review-v1:'+encodeURIComponent(String(cloudUser?.email||'').toLowerCase())+':'}
+function scanReviewKey(job){return scanReviewPrefix()+job.reviewId}
+function scanReviewRecords(lotId){
+ if(!cloudUser?.email)return [];
+ const items=[];
+ try{for(let n=0;n<localStorage.length;n++){const key=localStorage.key(n);if(!key?.startsWith(scanReviewPrefix()))continue;
+  const item=JSON.parse(localStorage.getItem(key));if(item?.job?.lotId===lotId)items.push(item);
+ }}catch{}
+ return items.sort((a,b)=>a.at.localeCompare(b.at));
+}
+function scanReviewBegin(job){
+ if(!cloudUser?.email)throw Error('Sessione non disponibile.');
+ job.reviewId ||= crypto.randomUUID();
+ const key=scanReviewKey(job),previous=localStorage.getItem(key);
+ if(previous)return false;
+ localStorage.setItem(key,JSON.stringify({job,at:new Date().toISOString(),state:'sent'}));return true;
+}
+function scanReviewMark(job,error){localStorage.setItem(scanReviewKey(job),JSON.stringify({job,at:new Date().toISOString(),state:'review',error:String(error)}))}
+function scanReviewClear(job){localStorage.removeItem(scanReviewKey(job))}
+function scanReviewAcknowledge(id){
+ if(scanningBatch||!cloudUser?.email)return;
+ const item=scanReviewRecords(current?.id).find(x=>x.job.reviewId===id);
+ if(!item||!window.confirm('Hai verificato sul gestionale il codice '+item.job.code+' nella fase '+item.job.phase+'? Confermare chiude solo la segnalazione locale, non registra il capo.'))return;
+ try{scanReviewClear(item.job);renderScanFeedback()}catch{notify('Impossibile chiudere la segnalazione locale.')}
+}
+function scanReviewRender(){
+ const el=$('#scanFeedback');if(!el||!current)return;
+ const items=scanReviewRecords(current.id);if(!items.length)return;
+ el.insertAdjacentHTML('beforeend','<details class="notice" style="margin-top:10px"><summary>'+items.length+' scansioni da verificare · conservate su questo dispositivo</summary><p>Controlla lo stato del capo nel lotto prima di ripetere una registrazione. Chiudere la segnalazione non modifica il database.</p>'+items.map(x=>'<div>'+esc(x.job.code)+' · '+esc(x.job.phase)+' · '+esc(x.error||'Esito non confermato')+' <button class="link" data-scan-review="'+esc(x.job.reviewId)+'">Verificata</button></div>').join('')+'</details>');
+ for(const button of el.querySelectorAll('[data-scan-review]'))button.onclick=()=>scanReviewAcknowledge(button.dataset.scanReview);
+}
+async function drainBarcodeQueue(){
+ if(scanningBatch||lotActionBusy||cloudStopped)return;
+ scanningBatch=true;
+ try{
+  while(scanQueue.length){
+   if(current?.id!==scanQueue[0].lotId||stage!==scanQueue[0].phase){notify('Scansioni conservate: torna al lotto '+scanQueue[0].lotId+' · '+scanQueue[0].phase+' per riprenderle.');break}
+   const job=scanQueue.shift(),owner=cloudUser?.email;let error=null,started=false;
+   activeScanJob=job;
+   try{started=scanReviewBegin(job)}catch{
+    scanQueue.unshift(job);activeScanJob=null;cloudStopped=true;cloudPersistPending();
+    cloudPendingNotice(Error('Memoria locale non disponibile. Scansione non inviata, conservata in coda finché la pagina rimane aperta.'));break;
+   }
+   cloudPersistPending();
+   try{
+    if(!started)error='Esito precedente non confermato: verifica il capo prima di ripetere.';
+    else if(current?.id!==job.lotId||stage!==job.phase)error='Schermata cambiata: scansione non registrata.';
+    else error=await checkedProcess(job.code);
+   }catch(e){error=e?.message||'Esito della scansione non confermato.'}
+   if(cloudUser?.email!==owner){activeScanJob=null;break}
+   if(error){
+    try{scanReviewMark(job,error)}catch{/* The original sent record remains for review. */}
+    scanErrors.unshift({code:job.code,error});
+   }
+   scanResults.unshift({code:job.code,error,phase:job.phase});scanResults=scanResults.slice(0,12);lotPicks.delete(job.code);
+   activeScanJob=null;cloudPersistPending();
+   if(!error)try{scanReviewClear(job)}catch{/* A stale review is safer than silently losing it. */}
+   if(current?.id===job.lotId)redrawLotKeepingScan();renderScanFeedback();
+   if(!error&&job.phase==='Entrata')restoreEntryScanFocus(job.lotId);
+   if(cloudStopped)break;
+  }
+ }finally{activeScanJob=null;scanningBatch=false;renderScanFeedback();if(current){if(stage==='Entrata')restoreEntryScanFocus(current.id);else if(!$('#modal')?.open)$('#scan')?.focus({preventScroll:true})}}
+}
 function renderScanFeedback(){let el=$('#scanFeedback');if(el)el.innerHTML=`<b>${cloudStopped?'Salvataggio in attesa · scansioni in coda conservate':scanQueue.length?scanQueue.length+' scansioni in coda':scanningBatch?'Registrazione in corso…':'Lettura automatica attiva'}</b>${scanErrors.length?`<details style="color:#b52255;margin:7px 0"><summary>${scanErrors.length} scansioni da controllare</summary>${scanErrors.map(e=>`<div>${esc(e.code)} · ${esc(e.error)}</div>`).join('')}<button class="link" onclick="download(JSON.stringify(scanErrors,null,2),'scansioni-da-controllare.json','application/json')">Scarica scansioni da controllare</button></details>`:''}${scanResults.slice(0,4).map(s=>`<div style="margin-top:5px;color:${s.error?'#b52255':'#345b9d'}">${s.error?'⚠':'✓'} ${esc(s.code)} · ${esc(s.error||s.phase+' salvata su Supabase')}</div>`).join('')}`}
 const timedAlertBeforeQueue=timedProductAlert;
 timedProductAlert=function(...args){let result=timedAlertBeforeQueue(...args),queueInput=null;if(scanningBatch&&current){let box=document.createElement('label');box.style='display:block;margin-top:20px';box.textContent='Puoi continuare a scansionare: i codici saranno messi in coda.';let input=document.createElement('input');input.setAttribute('aria-label','Barcode in coda durante avviso');input.placeholder='Scansiona il prossimo prodotto';input.autocomplete='off';input.style='display:block;width:100%;margin-top:8px';box.appendChild(input);$('#modal').appendChild(box);bindAutoScanner(input);queueInput=input;input.focus()}return result.then(accepted=>{if(queueInput?.value&&current){let partial=queueInput.value;queueInput.value='';clearTimeout(scanTimer);let main=$('#scan');if(main){main.value=partial;main.focus();main.dispatchEvent(new Event('input',{bubbles:true}))}}return accepted})};
-bulk=async function(){if(!lotMutationAllowed())return;if(stage==='Entrata')return pickVisibleLotRows(true);let ids=selected();if(!ids.length)return notify('Seleziona almeno un prodotto.');for(let id of ids)scanQueue.push({code:id,rawCode:productBarcode(db.garments.find(g=>g.id===id))||id,lotId:current.id,phase:stage});renderScanFeedback();await drainBarcodeQueue()};
+bulk=async function(){if(!lotMutationAllowed())return;if(stage==='Entrata')return pickVisibleLotRows(true);let ids=selected();if(!ids.length)return notify('Seleziona almeno un prodotto.');for(let id of ids)scanQueue.push({code:id,rawCode:productBarcode(db.garments.find(g=>g.id===id))||id,lotId:current.id,phase:stage});cloudPersistPending();renderScanFeedback();await drainBarcodeQueue()};
 completeWash=async function(){if(stage!=='Lavorazione')return notify('Apri la fase Lavorazione.');await bulk()};
 simulate=function(){if(!current||!lotWritable())return;let code=stage==='Entrata'?db.garments.find(g=>g.client===current.client&&!current.rows.some(r=>r.code===g.id)&&!db.lots.some(l=>l.rows.some(r=>r.code===g.id&&r.state!=='Uscito')))?.id:current.rows.find(r=>stage==='Uscita'?lotReady(r):r.state!=='Uscito'&&(r.washBatchId?r.washed&&!r.completed:!r.completed&&!r.washed||r.rewashPending))?.code;if(code)enqueueBarcode(code);else notify('Nessun prodotto disponibile per questo passaggio.')};
 function exportLotDetails(){let fields=['Lotto','Cliente','Codice','Utilizzatore','Tipo','Reparto','Taglia','Colore','Stato','Note lotto','Etichetta','Sostituzione','Rilavaggio','Cicli rilavaggio','Scarto'],q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',rows=filteredLotRows().map(r=>{let g=db.garments.find(g=>g.id===r.code)||{};return [lotno(current),current.client,g.barcode||r.code,g.name,g.type,g.dept,g.size,g.color,lotRowStatus(r),r.notes,r.relabel||r.relabelRequested?'SI':'NO',r.replacement?'SI':'NO',r.rewash||r.rewashCycles?'SI':'NO',r.rewashCycles||0,r.discardForReturn||r.discard||productIsDiscard(g)?'SI':'NO']});download('\ufeff'+[fields,...rows].map(row=>row.map(q).join(';')).join('\r\n'),'prodotti-'+lotno(current)+'.csv','text/csv;charset=utf-8')}
@@ -104,7 +167,21 @@ function redrawLotKeepingScan(){
  const restore=()=>{if(current?.id===lotId&&stage===phase&&!$('#modal')?.open)window.scrollTo({left:x,top:y,behavior:'instant'})};
  restore();requestAnimationFrame(restore);
 }
-async function lotAtomicRequest(action,payload){try{return await cloudRequest(action,{...payload,revision:cloudRevision})}catch(error){if(error.status!==409)throw error;cloudAccept(await cloudRequest(),false);return await cloudRequest(action,{...payload,revision:cloudRevision})}}
+async function lotAtomicRequest(action,payload){
+ const owner=cloudUser?.email,lotId=current?.id,phase=stage;
+ const additive=action==='lot_acquire'||action==='lot_acquire_new';
+ for(let attempt=0;;attempt++){
+  if(cloudUser?.email!==owner||current?.id!==lotId||stage!==phase)throw Error('Sessione o lotto cambiati. Verifica prima di ripetere.');
+  try{return await cloudRequest(action,{...payload,revision:cloudRevision})}
+  catch(error){
+   if(error.status!==409||attempt>=(additive?3:1))throw error;
+   if(additive)await new Promise(resolve=>setTimeout(resolve,80*(attempt+1)+Math.floor(Math.random()*80)));
+   const fresh=await cloudRequest();
+   if(cloudUser?.email!==owner||current?.id!==lotId||stage!==phase||fresh.user?.email!==owner)throw Error('Sessione o lotto cambiati. Verifica prima di ripetere.');
+   cloudAccept(fresh,false);
+  }
+ }
+}
 async function assignLotProductType(){if(!lotMutationAllowed())return;let codes=selected(),typeId=$('#lotProductType').value;if(!codes.length)return notify('Seleziona almeno un prodotto.');if(!typeId)return notify('Seleziona il tipo prodotto.');let id=current.id;lotActionBusy=true;try{await cloudFlush();let result=await lotAtomicRequest('lot_set_type',{lot_id:id,type_id:typeId,codes});cloudAccept(result,false);redrawLotKeepingScan();notify('Tipo aggiornato nelle schede di '+codes.length+' prodotti.')}catch(error){notify(error.message)}finally{lotActionBusy=false;if(scanQueue.length)void drainBarcodeQueue()}}
 
 function chooseNewLotProductType(code,relabel=false){
@@ -230,3 +307,6 @@ function lotTypeFilter(){return `<details id="lotTypesFilter" style="border:1px 
 function updateLotTypes(){$('#lotTypesCount').textContent=lotFilters.types.length?lotFilters.types.length+' selezionati':'tutti';renderLotRows()}
 
 
+
+const renderFeedbackBeforeScanReview=renderScanFeedback;
+renderScanFeedback=function(){renderFeedbackBeforeScanReview();scanReviewRender()};
