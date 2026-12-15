@@ -14,7 +14,15 @@ await p.addInitScript(()=>{
  window.testWash={types,stations,machines,links:[{program_id:'water',processing_id:'P1'}],batches:[{id:'batch1',lot_id:1,program_id:'water',program_name:'Lavaggio ad acqua',machine_id:'w1',machine_name:'Lavatrice 1',machine_kind:'water',quantity:38,capacity:50,state:'gathering'},{id:'busy',lot_id:3,program_id:'water',program_name:'Lavaggio ad acqua',machine_id:'w2',machine_name:'Lavatrice 2',machine_kind:'water',quantity:40,capacity:50,state:'running',expected_end:new Date(Date.now()+600000).toISOString()}]};
  window.testDry={types:[{id:'missing-duration',name:'Asciugatura senza durata',station:'water',mode:'machine',machineKind:'dryer',value:null,active:true},...types.filter(t=>t.machineKind==='dryer')],stations,machines:machines.filter(m=>m.kind==='dryer'),myStations:['water'],admin:false,carts:[{batchId:'dry-pending',lotId:1,washProgram:'Lavaggio ad acqua',washMachine:'Lavatrice 1',quantity:38,codes:['E0'],cycle:null}]};
  window.snapshot=()=>({db:JSON.parse(JSON.stringify(testDb)),user:testUser,revision:1});
- window.mockRpc=async(name,payload={})=>{if(name==='laundry_screen')return window.mockRpc(payload.p_rpc,payload.p_args);if(name==='laundry_products_query'){
+ window.mockRpc=async(name,payload={})=>{if(name==='laundry_screen'){
+ const result=await window.mockRpc(payload.p_rpc,payload.p_args);
+ const garments=result.data?.db?.garments;
+ if(garments){
+  const saved=new Set(garments.map(g=>g.id));
+  garments.push(...(window.remoteProducts||[]).filter(g=>payload.p_ids?.includes(g.id)&&!saved.has(g.id)));
+ }
+ return result;
+ }if(name==='laundry_products_query'){
  const p=payload.p||{};window.productReads=(window.productReads||[]);productReads.push(p);
  if(window.failProductRead){window.failProductRead=false;return {error:{message:'Connessione non disponibile'}}}
  let rows=window.remoteProducts||testDb.garments;
@@ -71,6 +79,7 @@ assert.equal(await p.evaluate(()=>JSON.stringify(testDb)===beforeConsult),true);
 assert.equal(await p.evaluate(()=>calls.some(c=>['save','lot_create','fold','start'].includes(c.action))),false);
 await p.evaluate(()=>{cloudUser.permissions.products_manage=true;showGarment('OK')});await p.locator('#productForm').waitFor();
 assert.equal(await p.locator('#productForm button[type="submit"]').first().isEnabled(),true);
+await p.locator('#productForm > :first-child').getByRole('button',{name:'Metti in scorta',exact:true}).waitFor();
 await p.evaluate(()=>document.querySelector('#modal').close());
 // An office filter may hide the same code that the operator consultation finds.
 await p.setViewportSize({width:1440,height:1100});
@@ -87,6 +96,11 @@ await p.locator('#garmentTable [data-product-card="REMOTE79"]').waitFor();
 assert.equal((await officeSearch.inputValue()).trim(),'TAG-REMOTE79');
 assert.equal(await p.locator('#garmentTable tbody tr').count(),1);
 assert(await p.evaluate(()=>productReads.some(p=>p.query==='TAG-REMOTE79'&&!p.filters?.client)));
+await p.locator('#garmentTable [data-product-card="REMOTE79"]').click();
+await p.locator('#productForm > :first-child').getByRole('button',{name:'Metti in scorta',exact:true}).click();
+await p.getByRole('heading',{name:'Scorta per sostituzioni · TAG-REMOTE79',exact:true}).waitFor();
+assert.equal(await p.getByRole('combobox',{name:'Stato del capo',exact:true}).inputValue(),'Scorta');
+await p.getByRole('button',{name:'Annulla',exact:true}).click();
 await officeSearch.fill('CODICE-ASSENTE');
 await p.locator('#garmentTable').getByText('Nessun prodotto trovato',{exact:true}).waitFor();
 assert.equal(await searchAll.count(),0);
