@@ -155,16 +155,20 @@ checkedProcess=async function(code){
   if(batchChoice){
    if(batchChoice.owner!==owner||!sameScreen()||activeScanJob!==job)return failure('Sessione o lotto cambiati.');
    if(pendingTypeFor(lotId,lookupCode))return failure('Scheda già in attesa di completamento: usa Completa scheda per questo codice.');
+   if(r.rows.length===1&&r.rows[0].client!==current.client&&!batchChoice.transfer&&job.entryBatchId){
+    window.EntryBarcodeBatch.confirmMismatchTransfer(job,r.rows[0]);
+   }
    if(batchChoice.transfer&&r.rows.length){
     const transferred=await entryBatchTransfer(job,lookupCode,r,sameScreen);
-    r=transferred.lookup;transferCompleted=transferred.transferred;
+    r=transferred.lookup;transferCompleted=transferred.transferred;if(transferCompleted)job.transferredFrom=batchChoice.transfer.from;
    }
    if(r.rows.length===0){
+    if(batchChoice.existingOnly)return failure('Codice nuovo: lista riservata ai capi già in anagrafica.');
     if(!catalogRows('type').some(t=>t.active&&t.id===batchChoice.typeId)||typeof batchChoice.rental!=='boolean')return failure('Tipologia o proprietà dei nuovi capi non valida.');
     job.newEntryChoice={typeId:batchChoice.typeId,rental:batchChoice.rental,relabel:batchChoice.relabel===true,code:lookupCode,owner};
    }
   }
-  if(phase==='Entrata'&&matchesJob)job.missingAtRevision=r.rows.length===0?r.revision:null;
+  if(phase==='Entrata'&&matchesJob){job.missingAtRevision=r.rows.length===0?r.revision:null;if(batchChoice&&r.rows.length===1)job.entryLookupRevision=r.revision;}
   if(r.rows.length)productsHydrate(r.rows);
   productRemote.pinned=r.rows.map(g=>g.id);
   const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
