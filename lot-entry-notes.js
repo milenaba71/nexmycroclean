@@ -43,7 +43,11 @@
   if(grid.nextElementSibling!==counts)grid.after(counts);
   if(counts.nextElementSibling!==line)counts.after(line);
   const list=document.body.classList.contains('floor-mode')?$id('floorProducts'):panel.querySelector('.lot-products-section');
-  if(list&&line.nextElementSibling!==list)line.after(list);
+  if(list&&line.nextElementSibling!==list){
+   const focused=list.contains(document.activeElement)?document.activeElement:null;
+   line.after(list);
+   focused?.focus({preventScroll:true});
+  }
   const carts=$id('washCarts'),anchor=list||line;
   if(carts&&anchor.nextElementSibling!==carts)anchor.after(carts);
   const products=new Map(db.garments.map(g=>[String(g.id),g])),seen=new Set(),types=new Map();

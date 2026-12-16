@@ -170,9 +170,25 @@ function lotOpenProduct(code){if(lotBusy())return notify('Attendi le scansioni i
 function pickAllLotRows(){for(let r of current.rows)lotPicks.add(r.code);renderLotRows()}
 function redrawLotKeepingScan(){
  const partial=$('#scan')?.value||'',x=window.scrollX,y=window.scrollY,lotId=current?.id,phase=stage;
+ const focused=document.activeElement;
+ const searchId=focused?.matches('#floorProductSearch,#lotQuery')?focused.id:null;
+ const selection=searchId?[focused.selectionStart,focused.selectionEnd,focused.selectionDirection]:null;
  clearTimeout(scanTimer);detail();
  const input=$('#scan');
- if(input){input.value=partial;input.focus({preventScroll:true});if(partial)input.dispatchEvent(new Event('input',{bubbles:true}))}
+ if(input){
+  input.value=partial;
+  if(!searchId)input.focus({preventScroll:true});
+  if(partial)input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+ if(searchId&&current?.id===lotId&&stage===phase&&!$('#modal')?.open){
+  const search=document.getElementById(searchId);
+  if(search){
+   const list=search.closest('#floorProducts');
+   if(list)list.open=true;
+   search.focus({preventScroll:true});
+   search.setSelectionRange(...selection);
+  }
+ }
  const restore=()=>{if(current?.id===lotId&&stage===phase&&!$('#modal')?.open)window.scrollTo({left:x,top:y,behavior:'instant'})};
  restore();requestAnimationFrame(restore);
 }

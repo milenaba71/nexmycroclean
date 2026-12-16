@@ -21,7 +21,16 @@ async function observers(){
  assert(calls-before<6,'Unrelated list changes must not cause a mutation loop');assert.equal(w.document.activeElement,area);assert.equal(area.value,'Nota non ancora salvata');
  w.current.client='Cliente aggiornato';w.current.events.push({action:'Uscita',code:'A',actor:'Secondo operatore'});w.LotEntryNotes.mount();w.LotActors.mount();await pause(40);
  assert.match(w.document.querySelector('.entry-identity').textContent,/Cliente aggiornato/);assert.match(w.document.querySelector('.lot-actor-content').textContent,/Secondo operatore/);assert.match(w.$('.office-row-actors').textContent,/Secondo operatore/);
- assert.equal(area.value,'Nota non ancora salvata');assert(calls<20);dom.window.close();
+ assert.equal(area.value,'Nota non ancora salvata');assert(calls<20);
+ const list=w.document.createElement('details');
+ list.id='floorProducts';list.open=true;list.innerHTML='<summary>Capi</summary><input type="search" value="BAR-A">';
+ w.$('.lot-workspace').append(list);
+ const search=list.querySelector('input');search.focus();search.setSelectionRange(2,4);
+ w.LotEntryNotes.mount();
+ assert.equal(list.nextElementSibling?.id,'washCarts');
+ assert.equal(w.document.activeElement,search,'Moving the list below the scan section must preserve the search focus');
+ assert.equal(search.selectionStart,2);assert.equal(search.selectionEnd,4);
+ dom.window.close();
  console.log('PASS observer settlement, encoded data, live history updates, unsaved notes and focus');
 }
 async function search(){
@@ -62,6 +71,21 @@ async function search(){
  assert.equal(w.document.activeElement,restored,'A redraw must keep focus in the search field');
  assert.equal(restored.selectionStart,3);assert.equal(restored.selectionEnd,5);
  assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,1);
+ const workflow=fs.readFileSync('lot-workflow.js','utf8');
+ Object.assign(w,{scanTimer:null,scrollTo:()=>{},requestAnimationFrame:()=>{}});
+ w.eval(workflow.slice(workflow.indexOf('function redrawLotKeepingScan'),workflow.indexOf('async function lotAtomicRequest')));
+ const scanner=w.$('#scan');
+ scanner.value='NEXT-PARTIAL';
+ w.redrawLotKeepingScan();
+ const afterScan=w.$('#floorProductSearch');
+ assert.equal(w.$('#floorProducts').open,true);
+ assert.equal(w.document.activeElement,afterScan,'A scan finishing in the background must keep focus on the lot search');
+ assert.equal(afterScan.value,'TAG19999');
+ assert.equal(afterScan.selectionStart,3);assert.equal(afterScan.selectionEnd,5);
+ assert.equal(scanner.value,'NEXT-PARTIAL');
+ scanner.focus();
+ w.redrawLotKeepingScan();
+ assert.equal(w.document.activeElement,scanner,'Sequential scans must keep scanner focus');
  w.$('#floorProducts').open=false;
  w.detail();
  assert.equal(w.$('#floorProducts').open,false,'An intentional close must also survive redraw');
