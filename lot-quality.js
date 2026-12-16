@@ -89,6 +89,13 @@ checkedProcess=async function(code){
   try{await cloudFlush();const q=await Q.rpc('read',{lot_id:id,scan_code:code});
    if(current?.id!==id||stage!=='Uscita')return 'Schermata cambiata: scansione non registrata.';
    if(q.enabled&&!q.eligible.includes(code)){
+    // The operator may have opened the lot before this garment exited on another station.
+    const shared=await cloudRequest(),savedLot=shared.db?.lots.find(l=>l.id===id);
+    if(current?.id!==id||stage!=='Uscita'||(savedLot&&shared.user?.email!==cloudUser?.email))return 'Schermata cambiata: scansione non registrata.';
+    if(savedLot?.rows.some(r=>r.code===code&&r.state==='Uscito')){
+     cloudAccept(shared,false);
+     return exitAlreadyRecordedMessage;
+    }
     const row=current.rows.find(r=>r.code===code);
     const foldingOnly=row&&lotRequiresFolding(row)&&row.washRequired===false&&!row.washBatchId&&row.processingId&&!row.completed&&!['repair','relabel','verify','rewashPending','discardReview','replacement'].some(k=>row[k]);
     return await qualityScanBlocked(code,!lotRequiresFolding(row)?'Materasso senza piegatura: completa lavaggio, eventuale asciugatura e interventi aperti. La conformità già registrata resta salvata.':foldingOnly?'Percorso senza lavaggio: manca la conferma di piegatura. Apri Piegatura, conferma il capo e poi torna in Uscita. La conformità già registrata resta salvata.':'Il capo non è pronto per l’uscita: completa lavorazione, piegatura e interventi aperti. La conformità già registrata resta salvata.');

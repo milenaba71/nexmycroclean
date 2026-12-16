@@ -321,19 +321,24 @@ F.back=function(){if(busy())return notify('Attendi la registrazione in corso.');
 F.office=function(){if(busy())return notify('Attendi la registrazione in corso.');setMode(false);current=null;go('Dashboard')};
 F.refresh=async function(background=false){
  if(background){await cloudCheckView();return;}
- if(F.loading||busy()||(background&&(document.hidden||cloudCheckingVersion||!cloudViewCanRefresh())))return;
+ if(F.loading||busy())return;
  const request=++F.request,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+ const screen=F.screen,phase=F.phase,lotId=current?.id,owner=cloudUser?.email;
+ const sameView=()=>F.active&&request===F.request&&F.screen===screen&&F.phase===phase&&current?.id===lotId&&cloudUser?.email===owner;
+ const scannerInUse=()=>screen==='lot'&&!!$('#scan')?.value.trim();
  F.loading=true;F.error='';
  try{
   await cloudFlush();
-  let needsSnapshot=true;
-  if(background){
-   const version=await cloudBootDeadline(cloudRequest('version',{}),controller.signal);
-   needsSnapshot=version.revision!==cloudRevision||version.user.role!==cloudUser?.role;
-  }
-  if(needsSnapshot){const snap=await cloudBootDeadline(cloudRequest(),controller.signal);cloudAccept(snap,false)}
+  if(!sameView()||busy()||scannerInUse())return;
+  const revision=cloudRevision;
+  const snap=await cloudBootDeadline(cloudRequest(),controller.signal);
+  if(!sameView()||busy()||cloudStopped||cloudQueue.length||cloudRevision!==revision||snap.revision<revision||scannerInUse())return;
+  cloudAccept(snap,false);
   await cloudBootDeadline(Promise.all([pRpc('read'),washRpc('read'),dryRpc('read')]),controller.signal);
- }catch(e){F.error=pError(e)}finally{clearTimeout(timer);F.loading=false;if(F.active&&request===F.request){if(F.screen==='lot')F.decorate();else F.draw()}}
+ }catch(e){if(sameView())F.error=pError(e)}finally{
+  clearTimeout(timer);F.loading=false;
+  if(sameView()&&!busy()&&!scannerInUse()){if(screen==='lot')F.decorate();else F.draw()}
+ }
 };
 F.draw=function(){if(!F.active||!cloudUser)return;if(F.screen==='products')return F.drawProductsConsult();if(F.screen==='labels')return F.drawLabels();if(F.screen==='ddt')return window.DdtReturns?.view();if(F.screen==='mask')return window.MaskStock?.view();if(F.screen==='lot')return F.decorate();if(F.screen==='maintenance')return drawMaintenance();if(F.screen==='chat')return F.drawChat();if(F.screen==='machines')return drawMachines();if(F.screen==='water')return drawWater();if(F.screen==='lots')return drawLots();if(F.screen==='work')return drawWork();if(F.screen==='instructions')return;if(F.screen==='repairs')return drawRepairOverview();if(F.screen==='repair')return repairProductCode?drawRepairProduct(repairLotId,repairProductCode):drawRepairLot(repairLotId);
  const lots=db.lots.filter(l=>!l.archived&&(!l.rows.length||openRows(l).length));const batches=washState?.batches||[],dry=dryState?.carts||[];
@@ -567,19 +572,26 @@ function phaseProgressMarkup(lot,phase,garments,lastCode){
 function updatePhaseProgress(){
  const counter=document.getElementById('floorScanOutcome');
  if(counter&&F.phase==='fold')counter.innerHTML=foldCounterMarkup();
+ const exitTotals=document.getElementById('floorExitTotals');
+ if(exitTotals&&F.phase==='out'&&current){
+  const markup=exitSummary();
+  if(exitTotals._progressMarkup!==markup){exitTotals.innerHTML=markup;exitTotals._progressMarkup=markup;}
+ }
  const host=document.getElementById('floorPhaseProgress');
  if(!host||!current||!['fold','out'].includes(F.phase))return;
- const markup=phaseProgressMarkup(current,F.phase,db.garments,F.lastPhaseScan?.lot===current.id&&F.lastPhaseScan.phase===F.phase?F.lastPhaseScan.code:null);
+ const lot=F.phase==='out'?{...current,rows:exitDisplayRows()}:current;
+ const markup=phaseProgressMarkup(lot,F.phase,db.garments,F.lastPhaseScan?.lot===current.id&&F.lastPhaseScan.phase===F.phase?F.lastPhaseScan.code:null);
  if(host._progressMarkup!==markup){host.innerHTML=markup;host._progressMarkup=markup;}
 }
-function exitSummary(){const rows=current.rows.filter(r=>r.state!=='Dismesso'),loaded=rows.filter(r=>r.state==='Uscito').length,missing=rows.filter(r=>r.state!=='Uscito'),working=missing.filter(r=>!lotReady(r)).length;return `<div class="floor-exit-numbers"><div><strong>${loaded}</strong><span>CARICATI</span></div><div><strong>${working}</strong><span>IN LAVORAZIONE</span></div><div><strong>${missing.length}</strong><span>MANCANTI</span></div></div><p class="floor-explain">Mancanti alla spedizione: capi del lotto non ancora usciti, compresi quelli in lavorazione. Non indica uno smarrimento.</p><button type="button" class="floor-button secondary" onclick="floor.showMissingProducts()">Mostra i mancanti (${missing.length})</button>`}
+function exitDisplayRows(){return cloudBase?.lots?.find(l=>l.id===current.id)?.rows||current.rows;}
+function exitSummary(){const rows=exitDisplayRows().filter(r=>r.state!=='Dismesso'),loaded=rows.filter(r=>r.state==='Uscito').length,missing=rows.filter(r=>r.state!=='Uscito'),working=missing.filter(r=>!lotReady(r)).length;return `<div class="floor-exit-numbers"><div><strong>${loaded}</strong><span>CARICATI</span></div><div><strong>${working}</strong><span>IN LAVORAZIONE</span></div><div><strong>${missing.length}</strong><span>MANCANTI</span></div></div><p class="floor-explain">Mancanti alla spedizione: capi del lotto non ancora usciti, compresi quelli in lavorazione. Non indica uno smarrimento.</p><button type="button" class="floor-button secondary" onclick="floor.showMissingProducts()">Mostra i mancanti (${missing.length})</button>`}
 function foldingLotContext(lot){
  const notes=String(lot.notes||'');
  return '<section class="floor-fold-lot-context" aria-label="Dati e note del lotto"><div class="floor-fold-lot-identity"><span>Cliente</span><strong>'+esc(lot.client||'Cliente non indicato')+'</strong><span>Reparto</span><strong>'+esc(lot.departmentName||'Reparto non indicato')+'</strong></div><div class="floor-fold-lot-notes"><h2>Note del lotto</h2><p dir="auto">'+esc(notes.trim()?notes:'Nessuna nota per questo lotto.')+'</p></div></section>';
 }
 F.decorate=function(){if(!F.active||F.screen!=='lot'||!current)return;const scanWasFocused=document.activeElement===$('#scan'),scanLot=current.id,scanPhase=F.phase,scanX=window.scrollX,scanY=window.scrollY;const app=$('#app');app.classList.add('floor-lot');app.dataset.floorPhase=F.phase;app.querySelector('#floorLotHeader')?.remove();const header=document.createElement('div');header.id='floorLotHeader';header.innerHTML=top(lotSignal(current).key==='finished'?'Lotto finito':phaseNames[F.phase],F.phase)+(lotSignal(current).key==='finished'?'<p class="notice">Tutti i capi sono usciti o dismessi. Questo lotto è nella sezione Lotti finiti. '+button('Vai ai lotti finiti',"floor.list('finished')")+'</p>':'')+(F.phase==='fold'?foldingLotContext(current):'');app.prepend(header);
  const scan=$('#scan'),scanRow=scan?.closest('.scan');if(scan){scan.placeholder='Scansiona qui il codice';scan.setAttribute('aria-label','Scansiona il codice del capo');scan.autocomplete='off';scan.disabled=F.stopped||!userCan('lots_work')||(F.phase==='entry'&&!F.entryReady());scanRow?.classList.add('floor-scan-row');mountPhaseRfid(scanRow);const section=scanRow?.closest('.lot-work-section'),panel=section?.closest('.lot-workspace');if(F.phase!=='entry'&&section&&panel&&panel.firstElementChild!==section)panel.prepend(section);}
- app.querySelector('.floor-missing')?.remove();const summary=app.querySelector('#floorLotSummary')||document.createElement('section');summary.id='floorLotSummary';const summaryMarkup=F.phase==='entry'?progress():F.phase==='out'?exitSummary():`<p class="floor-lead">${F.foldDepartment==='clean'?'Clean Room · ':F.foldDepartment==='water'?'Rep. Acqua · ':F.foldDepartment==='site'?'Piegatura reparto cantieri · ':''}Controlla e piega il capo. Poi scansiona il tag.</p>${foldingLabels(current)}`;if(summary.innerHTML!==summaryMarkup)summary.innerHTML=summaryMarkup;if(F.phase!=='entry'||!summary.isConnected)header.after(summary);if(['fold','out'].includes(F.phase)){const counts=document.createElement('section');counts.id='floorPhaseProgress';counts.className='panel';counts.style.padding='12px';summary.prepend(counts);updatePhaseProgress();}
+ app.querySelector('.floor-missing')?.remove();const summary=app.querySelector('#floorLotSummary')||document.createElement('section');summary.id='floorLotSummary';const summaryMarkup=F.phase==='entry'?progress():F.phase==='out'?'<div id="floorExitTotals">'+exitSummary()+'</div>':`<p class="floor-lead">${F.foldDepartment==='clean'?'Clean Room · ':F.foldDepartment==='water'?'Rep. Acqua · ':F.foldDepartment==='site'?'Piegatura reparto cantieri · ':''}Controlla e piega il capo. Poi scansiona il tag.</p>${foldingLabels(current)}`;if(summary.innerHTML!==summaryMarkup)summary.innerHTML=summaryMarkup;if(F.phase!=='entry'||!summary.isConnected)header.after(summary);if(['fold','out'].includes(F.phase)){const counts=document.createElement('section');counts.id='floorPhaseProgress';counts.className='panel';counts.style.padding='12px';summary.prepend(counts);updatePhaseProgress();}
  app.querySelector('#floorScanOutcome')?.remove();
  if(['fold','out'].includes(F.phase)&&scanRow){const feedback=document.createElement('div');feedback.id='floorScanOutcome';feedback.innerHTML=feedbackMarkup();scanRow.before(feedback)}
  else if(F.phase!=='fold'&&F.feedback){const feedback=document.createElement('div');feedback.innerHTML=feedbackMarkup();summary.append(feedback)}
@@ -666,7 +678,7 @@ function foldCounterMarkup(){
 function feedbackMarkup(){
  if(F.phase==='fold'&&!F.feedback)return foldCounterMarkup();
  const f=F.feedback||{tone:'ready',title:'PRONTO',message:'Leggi un codice. Aspetta la risposta prima del capo successivo.'};
- const rows=F.phase==='out'&&current?current.rows.filter(r=>r.state!=='Dismesso'):null;
+ const rows=F.phase==='out'&&current?exitDisplayRows().filter(r=>r.state!=='Dismesso'):null;
  const counter=rows?`<span class="floor-feedback-count"><b>${rows.filter(r=>r.state==='Uscito').length} / ${rows.length}</b><span>CARICATI</span></span>`:'';
  return `<section class="floor-feedback ${f.tone}${rows?' floor-feedback-exit':''}" role="status" aria-live="polite"><div class="floor-feedback-heading"><strong>${f.title}</strong>${counter}</div><p>${esc(f.message)}</p>${f.name?`<b>${esc(f.name)}</b>`:''}${f.bin?`<div class="floor-bin">CESTO ${esc(f.bin)}</div>`:''}</section>`;
 }
@@ -675,7 +687,12 @@ function feedbackMarkup(){
 F.scanStatus=function(kind,code,message){
  if(!F.active||F.screen!=='lot'||!['fold','out'].includes(F.phase))return;
  if(kind==='pending')F.feedback={tone:'ready',title:'REGISTRAZIONE IN CORSO',message:'Verifica e salvataggio del codice '+code+'…'};
- if(kind==='error')F.feedback={tone:'stop',title:'REGISTRAZIONE NON COMPLETATA',message:(message||'Riprova la lettura.')+' · Codice: '+code};
+ if(kind==='error'){
+  const duplicate=F.phase==='out'&&exitAlreadyRecorded(message);
+  F.feedback=duplicate?{tone:'aside',title:'GIÀ USCITO',message:'L’uscita del capo '+code+' è già conteggiata.'}
+    :{tone:'stop',title:'REGISTRAZIONE NON COMPLETATA',message:(message||'Riprova la lettura.')+' · Codice: '+code};
+  if(duplicate)updatePhaseProgress();
+ }
  const host=$('#floorScanOutcome');if(host)host.innerHTML=feedbackMarkup();
 };
 const foldDiscardMessage='DEVI IMBUSTARE CON SACCHETTO BOLLO ROSSO';
@@ -695,7 +712,7 @@ const oldAlert=timedProductAlert;timedProductAlert=async function(title,lines,se
 // Existing mismatch checks refresh the snapshot before warningCheck is called.
 // This hook routes an already-flagged garment without an extra full database read.
 const oldWarning=warningCheck;warningCheck=async function(code){if(F.active&&F.screen==='lot'&&stage==='Lavorazione'){const g=db.garments.find(g=>g.id===code),r=current?.rows.find(r=>r.code===code),aside=asideFor(r,g);if(aside){const title=aside[2]||'METTI DA PARTE';F.feedback={tone:'aside',title,message:aside[1],name:g?.name,bin:aside[0]};await acknowledge(title,aside[1],'aside',aside[0]);return aside[1]}}return oldWarning(code)};
-const oldChecked=checkedProcess;checkedProcess=async function(code){if(!F.active||F.screen!=='lot')return oldChecked(code);const phase=stage,ackBefore=F.ack||0;if(F.phase==='fold'&&F.foldDepartment){const row=current?.rows.find(r=>r.code===code);if(row&&foldingDepartment(row,washState)!==F.foldDepartment){const message='Questo capo appartiene a un altro reparto di piegatura. Apri il reparto corretto.';await acknowledge('FERMATI',message);return message;}}try{const error=await oldChecked(code),productId=phase==='Entrata'?resolveBarcode(code):code,g=db.garments.find(g=>g.id===productId);if(error){if((F.ack||0)===ackBefore){F.feedback={tone:'stop',title:'FERMATI',message:error,name:g?.name};await acknowledge('FERMATI',error)}}else {if(current&&['Lavorazione','Uscita'].includes(phase))F.lastPhaseScan={lot:current.id,phase:phase==='Uscita'?'out':'fold',code};updatePhaseProgress();F.feedback=phase==='Lavorazione'?null:{tone:'done',title:'FATTO',message:phase==='Lavorazione'?'Piegatura registrata. Passa al capo successivo.':phase==='Uscita'?'Uscita registrata. Passa al capo successivo.':'Capo registrato nel carrello.',name:g?.name};if(phase==='Lavorazione'&&foldDiscard(current?.rows.find(r=>r.code===code),g)){F.feedback={tone:'aside',title:'ATTENZIONE SCARTO',message:foldDiscardMessage,name:g?.name};await acknowledge('ATTENZIONE SCARTO',foldDiscardMessage,'aside',null,true);}}return error}catch(e){F.feedback={tone:'stop',title:'FERMATI',message:e.message};await acknowledge('FERMATI',e.message);return e.message}};
+const oldChecked=checkedProcess;checkedProcess=async function(code){if(!F.active||F.screen!=='lot')return oldChecked(code);const phase=stage,ackBefore=F.ack||0;if(F.phase==='fold'&&F.foldDepartment){const row=current?.rows.find(r=>r.code===code);if(row&&foldingDepartment(row,washState)!==F.foldDepartment){const message='Questo capo appartiene a un altro reparto di piegatura. Apri il reparto corretto.';await acknowledge('FERMATI',message);return message;}}try{const error=await oldChecked(code),productId=phase==='Entrata'?resolveBarcode(code):code,g=db.garments.find(g=>g.id===productId);if(error){if(phase==='Uscita'&&exitAlreadyRecorded(error))return error;if((F.ack||0)===ackBefore){F.feedback={tone:'stop',title:'FERMATI',message:error,name:g?.name};await acknowledge('FERMATI',error)}}else {if(current&&['Lavorazione','Uscita'].includes(phase))F.lastPhaseScan={lot:current.id,phase:phase==='Uscita'?'out':'fold',code};updatePhaseProgress();F.feedback=phase==='Lavorazione'?null:{tone:'done',title:'FATTO',message:phase==='Lavorazione'?'Piegatura registrata. Passa al capo successivo.':phase==='Uscita'?'Uscita registrata per '+(productBarcode(g)||code)+'. Passa al capo successivo.':'Capo registrato nel carrello.',name:g?.name};if(phase==='Lavorazione'&&foldDiscard(current?.rows.find(r=>r.code===code),g)){F.feedback={tone:'aside',title:'ATTENZIONE SCARTO',message:foldDiscardMessage,name:g?.name};await acknowledge('ATTENZIONE SCARTO',foldDiscardMessage,'aside',null,true);}}return error}catch(e){F.feedback={tone:'stop',title:'FERMATI',message:e.message};await acknowledge('FERMATI',e.message);return e.message}};
 const oldEnqueue=enqueueBarcode;enqueueBarcode=function(value){if(F.active&&F.stopped)return;if(F.active&&F.screen==='lot'&&F.phase==='entry'&&!F.entryReady())return notify('Scegli prima il percorso e il tipo di lavaggio.');return oldEnqueue(value)};
 function machineInfo(m){const fault=prod?.tickets?.some(t=>t.machineId===m.id&&t.blocking!==false&&t.status!=='closed');if(fault)return {tone:'fault',title:'GUASTO',detail:'Avvio bloccato'};if(m.active===false)return {tone:'off',title:'NON DISPONIBILE',detail:'Macchina disattivata'};const wash=washState?.batches?.find(b=>b.machine_id===m.id&&['running','blocked'].includes(b.state));const dry=dryState?.carts?.find(c=>c.cycle?.machine_id===m.id&&['running','blocked'].includes(c.cycle.state))?.cycle;const cycle=wash||dry;if(cycle){if(cycle.state==='blocked')return {tone:'fault',title:'INTERROTTO',detail:'Da verificare prima di riavviare'+(wash?' · '+washLotLabel(wash):'')};return {tone:'running',title:Math.max(0,Math.ceil((new Date(cycle.expected_end)-Date.now())/60000))+' MIN',detail:'Tempo rimasto previsto'+(wash?' · '+washLotLabel(wash):'')}}const task=prod?.tasks?.find(t=>['running','paused'].includes(t.status)&&prod.plan?.allocations?.some(a=>a.taskId===t.id&&a.machineId===m.id));if(task)return {tone:'running',title:'OCCUPATO',detail:'Attività avviata · verifica il lavoro assegnato'};return {tone:'free',title:'LIBERO',detail:(m.capacity||'—')+' capi di capacità'}}
 F.machineInfo=machineInfo;
