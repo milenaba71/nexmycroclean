@@ -23,12 +23,12 @@
  B.appendCodes=appendCodes;
  B.confirmMismatchTransfer=function(job,product){
   if(!valid()||!userCan('products_manage')||!job.entryBatchId||job.lotId!==current.id||job.batchEntryChoice?.owner!==owner()||activeScanJob!==job)throw Error('Cambio cliente: serve un utente autorizzato alla modifica delle schede prodotto.');
-  if(product.rental===true)throw Error('Capo a noleggio: usa il flusso dedicato.');
+  if(product.rental!==false)throw Error('Capo di altro cliente: per proprietà non definita o noleggio usa la finestra Trasferisci cliente.');
   const from=product.client,to=current.client,dept=String(current.departmentName||'');
   if(!from||!to||from===to)throw Error('Cliente di origine non valido.');
   if(!window.confirm('Il capo '+product.id+' appartiene a '+from+'. Trasferire al cliente '+to+' tutti i capi di proprietà di '+from+' presenti in questa lista? Il cambio cliente può restare salvato se la successiva entrata non riesce.'))throw Error('Trasferimento annullato: capo non registrato.');
   const batch=get();if(batch?.id!==job.entryBatchId||batch.owner!==owner()||batch.lotId!==current.id)throw Error('Lista cambiata: trasferimento non avviato.');
-  const transfer={from,to,dept,...(product.rental==null&&typeof job.batchEntryChoice.rental==='boolean'?{rental:job.batchEntryChoice.rental}:{})};batch.choice={...batch.choice,transfer};put(batch);
+  const transfer={from,to,dept};batch.choice={...batch.choice,transfer};put(batch);
   job.batchEntryChoice.transfer=transfer;
   for(const next of scanQueue)if(next.entryBatchId===batch.id)next.batchEntryChoice.transfer=transfer;
   cloudPersistPending();return transfer;
