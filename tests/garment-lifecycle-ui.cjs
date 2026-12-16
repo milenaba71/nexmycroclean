@@ -18,7 +18,7 @@ async function productsRead({ids}){return {revision:fixture.revision,rows:await 
 `});for(const script of ['product-code-links.js','discard.js','garment-lifecycle.js'])await page.addScriptTag({content:fs.readFileSync(script,'utf8')});await page.evaluate(async()=>{assetData=fixture;page=assetPage;render()});assert.equal(await page.locator('h1').textContent(),'Capi, tag e sostituzioni');
 await page.getByRole('button',{name:'Fasce di ammortamento',exact:true}).click();await page.getByRole('button',{name:'Nuova tabella di ammortamento',exact:true}).click();assert.equal(await page.locator('#assetForm [name=name]').inputValue(),'');assert.equal(await page.locator('#assetForm [name=percent]').inputValue(),'');assert.equal(await page.locator('#assetForm [name=from]').inputValue(),'');await page.getByRole('button',{name:'Annulla',exact:true}).click();
 await page.evaluate(()=>assetReplace('G1'));await page.locator('#assetForm [name=reason]').selectOption('improper_damage');await page.waitForFunction(()=>document.querySelector('#assetQuote').textContent.includes('mancano'));assert.equal(await page.locator('#assetForm [name=price]').inputValue(),'');await page.locator('#assetForm [name=tagMode]').selectOption('reuse');assert.equal(await page.locator('#assetForm [name=checked]').isChecked(),false);
-assert.match(await page.locator('#assetStockInfo').innerText(),/Nessun capo compatibile in scorta.*Capi e tag/);
+assert.match(await page.locator('#assetStockInfo').innerText(),/Nessun capo compatibile in scorta.*Stato scorta/);
 assert(await page.getByRole('button',{name:'Conferma',exact:true}).isDisabled());
 await page.getByRole('button',{name:'Annulla',exact:true}).click();
 await page.evaluate(()=>{window.stockReadError=true;return assetReplace('G1')});

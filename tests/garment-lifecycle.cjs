@@ -139,5 +139,44 @@ await assert.rejects(()=>pg.exec(`update laundry_production set data=jsonb_set(d
 await pg.exec('select laundry_private.wash_batch_tick();select laundry_private.dry_sync_product_phases();');
 assert.equal((await pg.query("select data#>>'{rows,0,state}' x from laundry_lots where id=3")).rows[0].x,'Dismesso');
 console.log('PASS integration: existing scan endpoint resolves reused tag to new garment; historical lot IDs stay stable; editable product save still works; repairs are cancelled, not completed; schedulers preserve dismissed rows');
+await pg.exec(`
+insert into laundry_processing values ('P008','{"name":"Piega indumenti nuovi","wash":false,"active":true}');
+create function laundry_private.complete_fold_dispatch(lid bigint) returns integer language plpgsql as $$
+declare r jsonb;begin
+ for r in select jsonb_array_elements(data->'rows') from laundry_lots where id=lid loop
+ if r->>'completed'='true' and laundry_private.product_auto_exit_after_fold(r->>'code') then return 1;end if;
+ end loop;return 0;
+end $$;
+create function laundry_private.product_auto_exit_after_fold(text) returns boolean language sql as $$select true$$;`);
+await pg.exec(fs.readFileSync('supabase/migrations/20261216154000_replacement_dispatch.sql','utf8'));
+await pg.query('insert into laundry_products values($1,$2)',['OLD9',product('OLD9')]);
+await pg.exec(`insert into laundry_lots values(9,'{"id":9,"client":"Cliente","rows":[{"code":"OLD9","state":"Entrato"}],"events":[]}')`);
+const repRequest={requestId:crypto.randomUUID(),productId:'OLD9',reason:'breakage',tagMode:'reuse',checked:true,attachment:'heatsealed_sewn'};
+const rep=(await call('replace',repRequest)).replacementId;
+await call('replace',repRequest);
+const lot9=async()=> (await pg.query('select data from laundry_lots where id=9')).rows[0].data;
+const save9=r=>pg.query("update laundry_lots set data=jsonb_set(data,'{rows,1}',$1) where id=9",[r]);
+const confirm9=()=>pg.query("select laundry_confirm_replacement_delivery(9,$1,'DDT 45',(select revision from laundry_meta))",[rep]);
+const [oldRow,newRow]= (await lot9()).rows;
+assert.equal((await lot9()).rows.length,2);
+assert.equal(oldRow.state,'Dismesso');assert.equal(newRow.code,rep);
+assert.equal(newRow.substituteTag,'OLD9');assert.equal(newRow.substituteFor,'OLD9');
+assert.equal(newRow.state,'Entrato');assert.equal(newRow.washRequired,false);
+assert.equal(newRow.completed,false);assert.equal(newRow.processingId,'P008');
+await assert.rejects(confirm9(),/REPLACEMENT_NOT_DISPATCHED/);
+await assert.rejects(save9({...newRow,completed:true,foldedAt:'2026-12-16',state:'Uscito'}),/REPLACEMENT_NOT_FOLDED/);
+const folded={...newRow,completed:true,foldedAt:'2026-12-16',state:'In lavorazione'};
+await save9(folded);
+assert.equal((await pg.query('select laundry_private.complete_fold_dispatch(9) x')).rows[0].x,0);
+await assert.rejects(confirm9(),/REPLACEMENT_NOT_DISPATCHED/);
+await save9({...folded,state:'Uscito'});
+await pg.exec("set test.role='viewer'");await assert.rejects(confirm9(),/PERMISSION_DENIED/);
+await pg.exec("set test.role='admin'");await confirm9();await confirm9();
+const delivered=await lot9();
+assert.equal(delivered.rows[1].deliveryReceipt.reference,'DDT 45');
+assert.equal(delivered.events.filter(e=>e.source==='replacement_delivery').length,1);
+assert.deepEqual(delivered.rows[0],oldRow);
+await assert.rejects(save9({...folded,state:'Uscito'}),/USE_REPLACEMENT_DELIVERY/);
+console.log('PASS replacement admission, fold before manual exit, distinct delivery, permissions and idempotence');
 
 console.log('PASS lifecycle: immutable identity/history, atomic replacement, tag reuse/inspection, stock checks, idempotency, live-machine lock, configurable depreciation boundaries, charge approval, role and helper isolation');await pg.close();})().catch(e=>{console.error(e);process.exit(1)});
