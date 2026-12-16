@@ -158,6 +158,19 @@ async function assetConfigure(id,openStock=false,draft=null,officeButton=null){
 function assetStockStatus(garment){
  return assetStates[garment?.lifecycleState]||'Non in scorta';
 }
+function assetAddNewProductStock(form){
+ const panel=document.createElement('section');
+ panel.className='wide notice';
+ panel.innerHTML='<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="newProductStock" style="width:auto"> Metti in scorta</label><p>Registra il capo nella scorta per le sostituzioni, senza assegnarlo a un contratto di noleggio.</p>';
+ const checkbox=panel.querySelector('input');
+ checkbox.addEventListener('change',()=>{
+  const contract=form.elements.namedItem('rentalContractId');
+  if(contract)contract.closest('label').hidden=checkbox.checked;
+  const preview=form.querySelector('#productRentalPreview');
+  if(preview)preview.hidden=checkbox.checked;
+ });
+ form.prepend(panel);
+}
 async function assetOpenOfficeStock(id,button){
  if(!userCan('products_manage'))return ProductConsult.open(id,{showStock:true});
  button.disabled=true;
@@ -225,7 +238,7 @@ async function assetReplace(id,draft=null){
   el.replacementId.value=[...el.replacementId.options].some(option=>option.value===previous)?previous:'';
   if(needsSize)stockInfo.textContent='Scegli la nuova taglia per vedere i capi compatibili.';
   else if(compatible.length)stockInfo.textContent=compatible.length+' '+(compatible.length===1?'capo compatibile in scorta':'capi compatibili in scorta')+' per '+[g.type,size,g.color].filter(Boolean).join(' · ')+'. Se hai un esemplare nuovo da inserire, scegli “Registra un capo nuovo”.';
-  else stockInfo.textContent='Nessun capo compatibile in scorta per '+[g.type,size,g.color].filter(Boolean).join(' · ')+'. Se hai un esemplare nuovo, scegli “Registra un capo nuovo”. Per un capo già censito e libero da assegnazioni, apri Capi e tag → Dati del capo e imposta Scorta.';
+  else stockInfo.textContent='Nessun capo compatibile in scorta per '+[g.type,size,g.color].filter(Boolean).join(' · ')+'. Se hai un esemplare nuovo, scegli “Registra un capo nuovo”. Da Gestione ufficio → Prodotti, usa Stato scorta per un capo già censito oppure spunta “Metti in scorta” in Nuovo prodotto.';
  };
  const update=()=>{
   const left=el.reason.value==='employee_left',resize=el.reason.value==='size_change';
@@ -286,7 +299,12 @@ const lotRowStatusBeforeAssets=lotRowStatus;lotRowStatus=function(r){if(r.discar
 const summaryBeforeAssets=summary;summary=function(l){let closed=l.rows.filter(r=>['Uscito','Dismesso'].includes(r.state)).length;return l.rows.length&&closed===l.rows.length?'Chiuso':closed?'Uscita / dismissione parziale':summaryBeforeAssets(l)};
 const flagsBeforeAssets=setRegisteredFlag;setRegisteredFlag=function(code,kind,value){let r=current?.rows.find(r=>r.code===code);if(r?.state==='Dismesso')return notify('Capo dismesso: consulta lo storico.');if(kind==='discard'&&value){if(!userCan('products_manage')){notify('Scarto e sostituzione richiedono il permesso Gestione prodotti.');renderLotRows();return}return assetReplace(code)}return flagsBeforeAssets(code,kind,value)};
 const rowsBeforeAssets=renderLotRows;renderLotRows=function(){rowsBeforeAssets();document.querySelectorAll('#lotRows tbody tr').forEach(tr=>{let pick=tr.querySelector('input.pick'),r=current?.rows.find(r=>r.code===pick?.value);if(!r)return;if(r.state==='Dismesso'){tr.querySelectorAll('input,button').forEach(el=>el.disabled=true);let b=document.createElement('button');b.className='link';b.textContent='Storico dismissione';b.onclick=()=>assetHistory(r.code);tr.lastElementChild.append(b)}else if(r.state!=='Uscito'&&userCan('products_manage')){let b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Valuta scarto / sostituzione';b.onclick=()=>assetReplace(r.code);const signals=tr.querySelector('input[aria-label^="Scarto da verificare"]')?.closest('td');(signals||tr.lastElementChild).append(b)}})};
-const productCardBeforeAssets=productCard;productCard=async function(id){await productCardBeforeAssets(id);let form=$('#productForm');if(!form||!id)return;let g=db.garments.find(g=>g.id===id);if(g?.lifecycleState){form.querySelectorAll('[name=id]').forEach(x=>{x.readOnly=true;x.value=g.barcode||g.id});form.querySelectorAll('[name=barcodeMode]').forEach(x=>{x.value='manual';x.disabled=true});if(['retired','bought_out'].includes(g.lifecycleState))form.querySelectorAll('input,select,textarea,button[type=submit]').forEach(x=>x.disabled=true)}let box=document.createElement('div');box.className='wide tools';let b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Ciclo vita e storico tag';b.onclick=()=>assetHistory(id);box.append(b);if(userCan('products_manage')&&!['retired','bought_out'].includes(g?.lifecycleState)){
+const productCardBeforeAssets=productCard;productCard=async function(id){await productCardBeforeAssets(id);let form=$('#productForm');if(!form)return;
+ if(!id){
+  if(page==='Prodotti'&&!form.productEntryContext&&userCan('products_manage'))assetAddNewProductStock(form);
+  return;
+ }
+ let g=db.garments.find(g=>g.id===id);if(g?.lifecycleState){form.querySelectorAll('[name=id]').forEach(x=>{x.readOnly=true;x.value=g.barcode||g.id});form.querySelectorAll('[name=barcodeMode]').forEach(x=>{x.value='manual';x.disabled=true});if(['retired','bought_out'].includes(g.lifecycleState))form.querySelectorAll('input,select,textarea,button[type=submit]').forEach(x=>x.disabled=true)}let box=document.createElement('div');box.className='wide tools';let b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Ciclo vita e storico tag';b.onclick=()=>assetHistory(id);box.append(b);if(userCan('products_manage')&&!['retired','bought_out'].includes(g?.lifecycleState)){
  const stockPanel=document.createElement('section');
  stockPanel.className='wide notice product-stock-control';
  stockPanel.setAttribute('aria-label','Scorta per sostituzioni');

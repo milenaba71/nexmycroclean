@@ -89,18 +89,27 @@ await p.evaluate(()=>{
  const rpc=window.mockRpc;
  window.savedProducts=[];
  window.mockRpc=async(name,args)=>{
+  if(name==='laundry_assets'&&args.p_action==='read'){
+   const result=await rpc(name,args);
+   result.data.assets=remoteProducts.filter(row=>row.lifecycleState==='stock').map(row=>({product_id:row.id,state:'stock'}));
+   return result;
+  }
   if(name!=='laundry_product_save')return rpc(name,args);
-  const {original_id,product}=args.p_payload;
-  savedProducts.push({original_id,product});
+  const {original_id,product,stock_request_id}=args.p_payload;
+  savedProducts.push({original_id,product,stock_request_id});
+  const code=product.id||'STOCK-AUTO01';
+  const saved={...product,id:original_id||code,barcode:code};
+  if(stock_request_id)Object.assign(saved,{lifecycleState:'stock',rentalContract:null});
   remoteProducts=remoteProducts.filter(g=>g.id!==original_id);
-  remoteProducts.push({...product,id:original_id||product.id,barcode:product.id});
-  return {data:{...snapshot(),revision:1+savedProducts.length,saved_code:product.id,saved_id:original_id||product.id}};
+  remoteProducts.push(saved);
+  return {data:{...snapshot(),revision:1+savedProducts.length,saved_code:code,saved_id:saved.id}};
  };
 });
 await p.locator('[data-consult-new]').click();
 await p.locator('#productForm').waitFor();
 assert.equal(await p.locator('#productForm [name=id]').inputValue(),'');
 assert(await p.locator('#productForm [type=submit]').first().isEnabled());
+assert.equal(await p.getByRole('checkbox',{name:'Metti in scorta',exact:true}).count(),0);
 await p.evaluate(()=>{
  const form=document.querySelector('#productForm');
  form.elements.id.value='NUOVO001';
@@ -193,6 +202,33 @@ await p.getByRole('button',{name:'Annulla',exact:true}).click();
 await officeSearch.fill('CODICE-ASSENTE');
 await p.locator('#garmentTable').getByText('Nessun prodotto trovato',{exact:true}).waitFor();
 assert.equal(await searchAll.count(),0);
+await p.evaluate(()=>newGarment());
+const newStock=p.getByRole('checkbox',{name:'Metti in scorta',exact:true});
+await newStock.waitFor();
+assert.equal(await newStock.isChecked(),false);
+await newStock.check();
+assert.equal(await p.locator('#productRentalPreview').isVisible(),false);
+await newStock.uncheck();
+assert.equal(await p.locator('#productRentalPreview').isVisible(),true);
+await newStock.check();
+await p.evaluate(()=>{
+ const form=document.querySelector('#productForm');
+ form.elements.client.value='Cliente esempio';
+ return saveProduct({preventDefault(){},target:form},null);
+});
+assert.equal(await p.locator('#modal').evaluate(dialog=>dialog.open),false);
+assert(await p.evaluate(()=>{
+ const saved=savedProducts.at(-1),garment=remoteProducts.find(row=>row.id==='STOCK-AUTO01');
+ return !!saved.stock_request_id&&!saved.product.id&&garment.lifecycleState==='stock'&&garment.rentalContract===null;
+}));
+await p.evaluate(async()=>{
+ const stock=remoteProducts.find(row=>row.id==='STOCK-AUTO01');
+ const original=remoteProducts.find(row=>row.id==='OK');
+ Object.assign(original,{type:stock.type,size:stock.size,color:stock.color});
+ await assetReplace(original.id);
+});
+assert(await p.locator('#assetForm [name=replacementId] option[value="STOCK-AUTO01"]').count());
+await p.getByRole('button',{name:'Annulla',exact:true}).click();
 await p.evaluate(async()=>{
  const rpc=window.mockRpc;
  testDb.catalogs.type=[{id:'T1',name:'Tuta',active:true}];
