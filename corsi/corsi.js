@@ -5,7 +5,9 @@ const courses=[
  ['entrata','Controllo in entrata','Registra gli arrivi, scegli il percorso e gestisci codici nuovi, carrelli e segnalazioni.','8:41',32,'controllo-entrata'],
  ['uscita','Controllo in uscita','Verifica i mancanti, il controllo qualità e le uscite singole o con lettore RFID.','6:47',25,'uscita-operatore'],
  ['cucito','Reparto cucito','Segui una riparazione, applica le etichette e controlla i tempi nello storico.','4:36',18,'cucito-operatore'],
- ['noleggio','Noleggio e sostituzioni','Distingui scarti e sostituzioni. Gestisci tag, scorte, contratti e dotazioni.','8:59',31,'piegatura-operatore']
+ ['noleggio','Noleggio e sostituzioni','Distingui scarti e sostituzioni. Gestisci tag, scorte, contratti e dotazioni.','8:59',31,'piegatura-operatore'],
+ ['piegatura','Piegatura','Scegli il reparto, registra i capi e gestisci gli avvisi di scarto e le letture RFID.','3:28',18,'piegatura-acqua'],
+ ['qualita','Controllo qualità','Controlla il campione, registra i difetti e ricontrolla il capo dopo la riparazione.','3:34',18,'qualita']
 ];
 let db,serial=0,localURL,transfer,account;
 function clearMedia(){
@@ -59,7 +61,8 @@ async function showCatalog(session){
  for(const course of courses){
  const [id,title,description,time,pages,image]=course;
  const card=document.createElement('article');
- card.innerHTML='<img alt="" src="/assets/reparto-'+image+'.jpeg"><div class="copy"><h2>'+title+'</h2><p>'+description+'</p><div class="meta">Video '+time+'　·　PDF '+pages+' pagine</div><div class="row"></div></div>';
+ const ext=image==='qualita'?'svg':image==='piegatura-acqua'?'png':'jpeg';
+ card.innerHTML='<img alt="" src="/assets/reparto-'+image+'.'+ext+'"><div class="copy"><h2>'+title+'</h2><p>'+description+'</p><div class="meta">Video '+time+'　·　PDF '+pages+' pagine</div><div class="row"></div></div>';
  for(const ext of ['mp4','pdf']){
  const b=document.createElement('button');b.textContent=ext==='mp4'?'Guarda video':'Apri PDF';b.setAttribute('aria-label',b.textContent+' · '+title);
  if(ext==='mp4')b.className='primary';b.disabled=!ids.has(id+ext);b.onclick=()=>media(course,ext);card.querySelector('.row').append(b)
