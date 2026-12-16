@@ -24,6 +24,7 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
  update public.laundry_products set data=(p->'product')||jsonb_build_object('id',p->>'original_id') where id=p->>'original_id';update public.laundry_meta set revision=revision+1;return '{}';end $$;`);
  await db.exec(fs.readFileSync(process.env.ASSISTANT_ORIGINAL_SQL||'tests/fixtures/assistant-permission-baseline.sql','utf8'));
  await db.exec(fs.readFileSync('supabase/migrations/20261120164102_assistant_edit_permission.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261216130134_assistant_lot_customer_ownership.sql','utf8'));
  const scalar=async sql=>(await db.query(sql)).rows[0].v;
  assert.equal(await scalar(`select laundry_private.permission_set('test@example.test')#>'{permissions,assistant_edit}' v`),false);
  await db.exec(`update laundry_members set role='admin'; update laundry_private.user_permissions set profile='admin';`);
@@ -58,6 +59,48 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
  await db.exec(`update laundry_lots set data=data||'{"airtableOrderId":"record"}'`);
  await assert.rejects(rpc('preview',{...plan,field:'due',value:'2026-12-01'}),/AIRTABLE_DELIVERY_MANAGED/);
  assert.equal(await scalar(`select (public.laundry_assistant_quota(false)->>'canEdit')::boolean v`),true);
- console.log('PASS: opt-in, preview, confirmation, revoked/underlying permissions, conflicts, product/lot preservation, validation, Airtable dates, quota');
+
+ const garments=[
+  {id:'A',client:'MEMC',rental:null,wash:7,raw:{GESTIONE:'Da definire',SCARTO:'SI'},history:[{action:'Entrata'}]},
+  {id:'B',client:'MEMC',rental:true,raw:{GESTIONE:'Mycroclean · Noleggio'}},
+  {id:'C',client:'MEMC',rental:false,raw:{GESTIONE:'Proprietà cliente'}},
+  {id:'D',client:'MEMC',rental:null,raw:{GESTIONE:'Da definire'}}
+ ];
+ const intake={client:'MEMC',date:'2026-12-16',rows:[{code:'A'},{code:'A'},{code:'B'},{code:'C'}]};
+ for(const g of garments)await db.query('insert into laundry_products values ($1,$2)',[g.id,JSON.stringify(g)]);
+ await db.query('insert into laundry_lots values (156,$1)',[JSON.stringify(intake)]);
+ const ownership={entity:'lot',target:'156-2026',field:'ownership',value:'Proprietà cliente'};
+ const read=async id=>(await db.query('select data from laundry_products where id=$1',[id])).rows[0].data;
+ assert.equal(await scalar("select has_function_privilege('anon','public.laundry_assistant_edit(text,jsonb)','execute') v"),false);
+ await assert.rejects(rpc('preview',{...ownership,target:'156-2025'}),/INVALID_LOT_ID/);
+ await assert.rejects(rpc('preview',{...ownership,value:'Noleggio'}),/INVALID_EDIT/);
+ await db.exec(`update laundry_private.user_permissions set permissions=permissions||'{"products_manage":false}'`);
+ await assert.rejects(rpc('preview',ownership),/PERMISSION_DENIED/);
+ await db.exec(`update laundry_private.user_permissions set permissions=permissions||'{"products_manage":true,"assistant_edit":false}'`);
+ await assert.rejects(rpc('preview',ownership),/PERMISSION_DENIED/);
+ await db.exec(`update laundry_private.user_permissions set permissions=permissions||'{"assistant_edit":true}'`);
+ preview=await rpc('preview',ownership);
+ assert.deepEqual(preview.counts,{total:3,owned:1,rented:1,unclassified:1,toUpdate:2,withContracts:0});
+ assert.deepEqual(await read('A'),garments[0],'The bulk preview does not edit products');
+ await assert.rejects(rpc('commit',preview),/CONFIRMATION_REQUIRED/);
+ await db.exec(`update laundry_products set data=data||'{"rentalContract":{"contractId":"contratto"}}' where id='B'`);
+ await assert.rejects(rpc('commit',{...preview,confirmed:true}),/ASSISTANT_EDIT_CONFLICT/);
+ const linked=await rpc('preview',ownership);
+ assert.equal(linked.counts.withContracts,1);
+ await assert.rejects(rpc('commit',{...linked,confirmed:true}),/LOT_OWNERSHIP_RENTAL_CONTRACT/);
+ assert.deepEqual(await read('A'),garments[0],'Linked contracts block the entire operation');
+ await db.exec(`update laundry_products set data=data-'rentalContract' where id='B'`);
+ await db.exec(`update laundry_lots set data=jsonb_set(data,'{rows}',data->'rows'||'[{"code":"D"}]'::jsonb) where id=156`);
+ await assert.rejects(rpc('commit',{...preview,confirmed:true}),/ASSISTANT_EDIT_CONFLICT/);
+ await db.query('update laundry_lots set data=$1 where id=156',[JSON.stringify(intake)]);
+ assert.deepEqual(await rpc('commit',{...preview,confirmed:true}),{saved:true,label:'Lotto 156-2026 · MEMC',updated:2,total:3});
+ assert.deepEqual(await read('A'),{...garments[0],rental:false,raw:{...garments[0].raw,GESTIONE:'Proprietà cliente'}});
+ assert.deepEqual(await read('B'),{...garments[1],rental:false,raw:{GESTIONE:'Proprietà cliente'}});
+ assert.deepEqual(await read('C'),garments[2]);
+ assert.deepEqual(await read('D'),garments[3]);
+ assert.deepEqual(await scalar('select data v from laundry_lots where id=156'),intake);
+ assert.equal(await scalar("select details->>'updated_count' v from laundry_audit where action='assistant_lot_ownership_confirmed'"),'2');
+ assert.equal((await rpc('preview',ownership)).unchanged,true);
+ console.log('PASS individual edits and bulk ownership: scope, permissions, preview, confirmation, conflicting membership, contracts and audit');
  await db.close();
 })().catch(e=>{console.error(e);process.exit(1)});

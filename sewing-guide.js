@@ -39,7 +39,7 @@
   void window.OrdinaryMaintenance?.showUpcoming(dialog.querySelector('[data-maintenance-due]'),()=>valid()&&id===generation);
   void window.PickDeliveries?.showPopup(()=>valid()&&id===generation);
   try{
-   await import('./assistant-memory.js?v=20261211-chat-flow');
+   await import('./assistant-memory.js?v=20261216-proprieta-lotto');
    if(!valid()||id!==generation)return;
    const historyKey=context.email+'|'+contextKey(selected);
    if(!conversations.has(historyKey))conversations.set(historyKey,[]);
