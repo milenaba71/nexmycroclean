@@ -18,7 +18,7 @@
    let html=previous(lot).replace('class="panel" aria-label="Riassunto prodotti per tipologia"','class="panel lot-summary-products" aria-label="Riassunto prodotti per tipologia"')
      .replace('<section class="panel"><div class="panelhead"><h2>Interventi reparto cucito','<section class="panel lot-summary-sewing"><div class="panelhead"><h2>Interventi reparto cucito');
    if(!withNotes)html=html.replace(/<(th|td) class="report-note">[\s\S]*?<\/\1>/g,'');
-   return html;
+   return html+(window.ReplacementDispatch?.report(lot)||'');
  }
  lotTypeSummary=function(lot){return summaryBody(lot).replace('<h2>Riepilogo per tipo di prodotto</h2>',`<h2>Riepilogo per tipo di prodotto</h2><div class="lot-summary-print-options"><button type="button" class="btn secondary lot-summary-print" onclick="printLotSummary(${Number(lot.id)},true)">Stampa report con note</button><button type="button" class="btn secondary lot-summary-print" onclick="printLotSummary(${Number(lot.id)},false)">Stampa report senza note</button></div>`)};
  function productNotes(lot){const rows=lot.rows.filter(r=>String(r.notes||'').trim());return rows.length?`<section class="panel lot-summary-products"><div class="panelhead"><h2>Note dei prodotti nel lotto</h2></div><table><thead><tr><th>Codice prodotto / tag</th><th>Note</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${sewingProductLabel(r.code)}</td><td style="white-space:pre-wrap">${esc(r.notes)}</td></tr>`).join('')}</tbody></table></section>`:''}

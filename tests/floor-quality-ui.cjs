@@ -51,6 +51,37 @@ const {chromium}=require('playwright');
    await p.getByRole('button',{name:/Indietro/}).first().click();
   }
   assert.deepEqual(await p.evaluate(()=>reads),[['read',1],['read',1]]);
+  await p.evaluate(()=>{
+   const lot=db.lots[0];
+   lot.rows=[{code:'TAG1',state:'Dismesso',replacedBy:'NEW'},{
+    code:'NEW',state:'Entrato',processingId:'P008',washRequired:false,completed:false,
+    substituteFor:'TAG1',substituteTag:'TAG1',substituteLot:1}];
+   db.garments=[{id:'NEW',barcode:'TAG1',type:'Polo',client:lot.client}];
+   floor.selectFoldDepartment(null);
+  });
+  await p.getByText('Sostitutivo da piegare · TAG1',{exact:true}).first().waitFor();
+  assert.equal(await p.evaluate(()=>resolveBarcode('TAG1')),'NEW');
+  assert.equal(await p.evaluate(()=>lotReady(db.lots[0].rows[1])),false);
+  await p.evaluate(()=>ReplacementDispatch.list());
+  assert.match(await p.locator('#subResults').innerText(),/Da piegare/);
+  assert.equal(await p.locator('#subResults button').count(),0);
+  await p.evaluate(()=>{
+   Object.assign(db.lots[0].rows[1],{state:'Uscito',completed:true,foldedAt:new Date().toISOString()});
+   const original=window.mock;
+   window.mock=async(name,args)=>{
+    if(name!=='laundry_confirm_replacement_delivery')return original(name,args);
+    window.submitted=args;
+    return {data:{}};
+   };
+   ReplacementDispatch.list();
+  });
+  await p.locator('#subResults button').click();
+  await p.locator('#subDelivery input[name=reference]').fill('DDT 12');
+  await p.locator('#subDelivery input[type=checkbox]').check();
+  await p.locator('#subDelivery button[type=submit]').click();
+  await p.waitForFunction(()=>window.submitted);
+  assert.equal(await p.evaluate(()=>submitted.p_product),'NEW');
+  assert.equal(await p.evaluate(()=>submitted.p_reference),'DDT 12');
   assert.deepEqual(errors,[]);
   console.log('PASS Vista reparto → Controllo qualità, ricerca e ricontrollo desktop e mobile');
  }finally{await browser.close()}

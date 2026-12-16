@@ -3,6 +3,7 @@ const operator=fs.readFileSync('operator-view.js','utf8'),workflow=fs.readFileSy
 const row={code:'PRODUCT-1',state:'Entrato',processingId:'LABEL',processingName:'Etichettare',washRequired:false,washed:false,completed:false,relabel:false};
 const g={id:row.code,wash:7};let saves=0;
 const ctx={F:{phase:'fold'},current:{id:1,rows:[row]},db:{garments:[g]},cloudUser:{email:'operator@example.invalid'},stage:'Lavorazione',process:()=>{},lotWritable:()=>true,userCan:()=>true,log:()=>saves++,button:(label,action,style,extra)=>({label,extra}),arg:JSON.stringify,attr:String,cloudFlush:async()=>{},warningCheck:async()=>null};
+ctx.cloudBase={lots:[ctx.current]};
 vm.createContext(ctx);
 vm.runInContext(workflow.slice(workflow.indexOf('function lotRequiresFolding'),workflow.indexOf('function lotReady')),ctx);
 vm.runInContext(operator.slice(operator.indexOf('const openRows='),operator.indexOf('const office='))+'\nthis.eligible=foldRows;',ctx);
