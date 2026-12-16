@@ -32,7 +32,7 @@ const {PGlite}=require('@electric-sql/pglite');
    end $$;
   `);
   await pg.exec(fs.readFileSync('sql/client-delete-cleanup.sql','utf8'));
-  await pg.exec(fs.readFileSync('supabase/migrations/20261216130837_delete_clients_with_unused_schedules.sql','utf8'));
+  await pg.exec(fs.readFileSync('supabase/migrations/20261216185217_delete_clients_with_unused_schedules.sql','utf8'));
   const future=(await pg.query("select ((now() at time zone 'Europe/Rome')::date+7)::text as day")).rows[0].day;
   const past=(await pg.query("select ((now() at time zone 'Europe/Rome')::date-7)::text as day")).rows[0].day;
   const rules={A:'00000000-0000-0000-0000-000000000001',B:'00000000-0000-0000-0000-000000000002'};
