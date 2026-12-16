@@ -5,7 +5,7 @@ const courses=[
  ['entrata','Controllo in entrata','Registra gli arrivi, scegli il percorso e gestisci codici nuovi, carrelli e segnalazioni.','8:41',32,'controllo-entrata'],
  ['uscita','Controllo in uscita','Verifica i mancanti, il controllo qualità e le uscite singole o con lettore RFID.','6:47',25,'uscita-operatore'],
  ['cucito','Reparto cucito','Segui una riparazione, applica le etichette e controlla i tempi nello storico.','4:36',18,'cucito-operatore'],
- ['noleggio','Noleggio e sostituzioni','Distingui scarti e sostituzioni. Gestisci tag, scorte, contratti e dotazioni.','8:59',31,'piegatura-operatore'],
+ ['noleggio','Noleggio e sostituzioni','Dall’entrata alla consegna del sostitutivo. Gestisci scorta, riuso del tag, piegatura, uscita e conferma al cliente.','12:44',46,'piegatura-operatore'],
  ['piegatura','Piegatura','Scegli il reparto, registra i capi e gestisci gli avvisi di scarto e le letture RFID.','3:28',18,'piegatura-acqua'],
  ['qualita','Controllo qualità','Controlla il campione, registra i difetti e ricontrolla il capo dopo la riparazione.','3:34',18,'qualita'],
  ["lavaggio", "Lavaggio e carrelli", "Dalla preparazione del carrello allo storico dei cicli.", "1:21", 8],
