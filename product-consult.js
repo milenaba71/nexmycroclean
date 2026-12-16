@@ -89,18 +89,19 @@
   });
   schedule();
  };
- P.open=async function(id){
+ P.open=async function(id,{showStock=false}={}){
   const identity=owner();if(!identity)return;
   show(`<section data-consult-detail class="product-consult"><h2>Scheda prodotto</h2><p role="status">Caricamento…</p>${button('Chiudi','close')}</section>`);
   const host=document.querySelector('[data-consult-detail]'),modal=host.closest('dialog');
   modal.style.maxWidth='1000px';
-  host.addEventListener('click',event=>{if(event.target.closest('[data-consult-modify]')&&owner()===identity&&userCan('products_manage'))return productCard(id);if(event.target.closest('[data-consult-close]'))modal.close();if(event.target.closest('[data-consult-retry]'))void P.open(id)});
+  host.addEventListener('click',event=>{if(event.target.closest('[data-consult-modify]')&&owner()===identity&&userCan('products_manage'))return productCard(id);if(event.target.closest('[data-consult-close]'))modal.close();if(event.target.closest('[data-consult-retry]'))void P.open(id,{showStock})});
   const valid=()=>host.isConnected&&modal.open&&owner()===identity;
   try{
    const response=await read({ids:[id],limit:1},identity);if(!valid())return;
    const g=response.rows?.find(row=>row.id===id);if(!g)throw Error('Prodotto non trovato. Aggiorna l’elenco.');
    const raw=g.raw||{},fields=[['Codice / tag',productBarcode(g)],['Utilizzatore',g.name],['Cliente',g.client],['Reparto',g.dept],['Tipo',g.type],['Taglia',g.size],['Colore',g.color],['Proprietà',ownership(g)],['Lavaggi',value(g.wash)+' / '+value(g.max)],['Armadio',raw.ARMADIO],['Posizione',raw.POSIZIONE],['Matricola',raw.MATRICOLA],['Scarto',yes(raw.SCARTO)?'Sì':'No'],['Data di creazione',raw['DATA DI CREAZIONE']||raw.DATA],['Data di personalizzazione',raw['DATA DI PERSONALIZZAZIONE']]];
    host.innerHTML=`<h2>Scheda prodotto · ${text(productBarcode(g))}</h2><p class="product-consult-notice">Sola lettura</p>${userCan('products_manage')?button('Modifica prodotto','modify'):''}
+    ${showStock?`<h3>Stato scorta</h3><p><strong>${text(assetStockStatus(g))}</strong></p><p>Per modificare la scorta serve il permesso di modifica delle schede prodotto.</p>`:''}
     <dl class="product-consult-fields">${fields.map(([label,v])=>`<div><dt>${text(label)}</dt><dd>${text(value(v))}</dd></div>`).join('')}</dl>
     <h3>Note</h3><p class="product-consult-notes">${text(raw.NOTE||'Nessuna nota.')}</p>
     <details><summary>Altri dati della scheda</summary><dl class="product-consult-fields">${Object.entries(raw).map(([k,v])=>`<div><dt>${text(k)}</dt><dd>${text(value(v))}</dd></div>`).join('')}</dl></details>

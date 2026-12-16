@@ -96,12 +96,16 @@ async function assetSaveConfiguration(form,request){
   throw conflict;
  }
 }
-async function assetConfigure(id,openStock=false,draft=null){
+async function assetConfigure(id,openStock=false,draft=null,officeButton=null){
  const sourceForm=draft?$('#assetForm'):openStock&&$('#productForm');
+ const owner=cloudUser?.email;
+ const isOpen=()=>officeButton
+  ?officeButton.isConnected&&cloudUser?.email===owner&&userCan('products_manage')&&!$('#modal').open
+  :sourceForm?.isConnected&&sourceForm.closest('dialog')?.open;
+ if(officeButton&&!isOpen())return;
  const data=openStock||draft||!assetData?await assetLoad():assetData;
  if(!data)return;
- const isOpen=()=>sourceForm?.isConnected&&sourceForm.closest('dialog')?.open;
- if(sourceForm&&!isOpen())return;
+ if((sourceForm||officeButton)&&!isOpen())return;
  let garments=db.garments;
  if(openStock||draft){
   try{garments=await productsLoadIds([id]);}
@@ -150,6 +154,15 @@ async function assetConfigure(id,openStock=false,draft=null){
  }
  update();
  if(openStock)form.closest('dialog').scrollTop=0;
+}
+function assetStockStatus(garment){
+ return assetStates[garment?.lifecycleState]||'Non in scorta';
+}
+async function assetOpenOfficeStock(id,button){
+ if(!userCan('products_manage'))return ProductConsult.open(id,{showStock:true});
+ button.disabled=true;
+ try{await assetConfigure(id,true,null,button)}
+ finally{button.disabled=false}
 }
 function assetConfigureSubmit(e){e.preventDefault();try{const f=new FormData(e.target),state=f.get('state'),check=e.target.elements.stockChecked;if(check.required&&!check.checked)throw Error('Conferma che il capo è a magazzino.');return assetSubmit(e,'configure',{productId:f.get('productId'),state,priceCents:assetCents(f.get('price')),serviceDate:state==='stock'?null:f.get('serviceDate')||null,washBaseline:Number(f.get('washBaseline')),policyId:f.get('policyId')||null})}catch(err){$('#assetFormError').textContent=err.message}}
 async function assetReplace(id,draft=null){
