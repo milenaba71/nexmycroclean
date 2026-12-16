@@ -9,11 +9,8 @@
    (!batch||!batch.started_at&&!batch.archived_at&&!batch.load_group_id&&['gathering','ready'].includes(batch.state));
  }
  function candidates(){
-  const q=(F.productQuery||'').trim().toLocaleLowerCase('it'),products=new Map(db.garments.map(g=>[g.id,g]));
-  return (current?.rows||[]).filter(r=>{
-   const g=products.get(r.code);
-   return eligible(r)&&F.matchesProductStatus(r)&&[r.code,productBarcode(g),g?.name,g?.type,g?.size,g?.dept,r.notes].join(' ').toLocaleLowerCase('it').includes(q);
-  });
+  const matches=lotProductSearch(F.productQuery),products=new Map(db.garments.map(g=>[g.id,g]));
+  return (current?.rows||[]).filter(r=>eligible(r)&&F.matchesProductStatus(r)&&matches(r,products.get(r.code)));
  }
  function sync(){
   if(lotId!==current?.id){lotId=current?.id;selection.clear()}
