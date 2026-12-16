@@ -87,36 +87,25 @@ async function entryBatchTransfer(job,lookupCode,r,sameScreen){
  if(!transfer||r.rows.length!==1)return {lookup:r,transferred:false};
  const valid=()=>sameScreen()&&activeScanJob===job&&userCan('products_manage')&&userCan('lots_work')&&lotWritable()&&current.client===transfer.to&&!current.archived&&!['closed','Chiuso'].includes(current.status)&&String(current.departmentName||'')===transfer.dept;
  if(!valid())throw Error('Trasferimento non autorizzato o lotto di destinazione cambiato.');
- // Synchronize first if the lookup saw a newer revision; do not use a stale lot.
- if(r.revision!==cloudRevision){
-  const fresh=await cloudRequest();
-  if(!sameScreen()||fresh.user?.email!==job.batchEntryChoice.owner)throw Error('Sessione cambiata: trasferimento non avviato.');
-  cloudAccept(fresh,false);
-  if(!valid())throw Error('Il lotto di destinazione è cambiato: trasferimento non avviato.');
-  r=await productsLookupForScan(lookupCode);
-  if(!valid()||r.revision!==cloudRevision||r.rows.length!==1)throw Error('Dati cambiati: verifica il codice prima di ripetere.');
- }
  const g=r.rows[0];
  if(g.client===transfer.to)return {lookup:r,transferred:false};
  if(g.client!==transfer.from)throw Error('Cliente di origine diverso da quello autorizzato: trasferimento non eseguito.');
- if(g.rental!==false)throw Error('Trasferimento riservato ai capi di proprietà cliente. Noleggio o proprietà non definita: verifica la scheda.');
- if(!valid())throw Error('Lotto o autorizzazione cambiati.');
- // Revision ties the source and ownership just read to the existing protected write.
- const response=await appSupabase.rpc('laundry_edit_products',{p_ids:[g.id],p_patch:{client:transfer.to,dept:transfer.dept},p_revision:r.revision});
+ if(g.rental===true)throw Error('Capo a noleggio: usare il flusso dedicato.');
+ if(g.rental==null&&typeof transfer.rental!=='boolean')throw Error('Proprietà non definita: selezionala prima del trasferimento.');
+ const payload={codes:[lookupCode],source:transfer.from,target:transfer.to,dept:transfer.dept,lot_id:current.id,...(transfer.typeId?{type_id:transfer.typeId}:{}),...(typeof transfer.rental==='boolean'?{rental:transfer.rental}:{})};
+ const response=await appSupabase.rpc('laundry_transfer_scanned_products',{p:payload});
  if(response.error)throw Error('Trasferimento non confermato: '+response.error.message+'. Verifica la scheda prima di ripetere.');
- const result=response.data;
- if(!result?.updated_ids?.includes(g.id)){
-  const skipped=result?.skipped?.find(x=>x.id===g.id);
-  throw Error(skipped?.reason||'Trasferimento non confermato: verifica la scheda.');
- }
- // An entry failure must never conceal the independently confirmed transfer.
+ const result=response.data?.results?.[0];
+ if(result?.code!==lookupCode||!['updated','already_target'].includes(result.status))throw Error(result?.message||'Trasferimento non confermato: verifica la scheda.');
  try{
-  if(!valid()||result.user?.email!==job.batchEntryChoice.owner)throw Error('Sessione o lotto cambiati.');
-  cloudAccept(result,false);
+  if(!valid())throw Error('Sessione o lotto cambiati.');
+  const fresh=await cloudRequest();
+  if(!valid()||fresh.user?.email!==job.batchEntryChoice.owner)throw Error('Sessione o lotto cambiati.');
+  cloudAccept(fresh,false);
   if(!valid())throw Error('Lotto cambiato.');
   const latest=await productsLookupForScan(lookupCode);
-  if(!valid()||latest.rows.length!==1||latest.rows[0].id!==g.id||latest.rows[0].client!==transfer.to||latest.rows[0].rental!==false)throw Error('Scheda aggiornata non verificabile.');
-  return {lookup:latest,transferred:true};
+  if(!valid()||latest.rows.length!==1||latest.rows[0].id!==g.id||latest.rows[0].client!==transfer.to||(typeof transfer.rental==='boolean'&&latest.rows[0].rental!==transfer.rental))throw Error('Scheda aggiornata non verificabile.');
+  return {lookup:latest,transferred:result.status==='updated'};
  }catch(e){throw Error('Trasferimento cliente confermato; entrata non avviata. '+e.message)}
 }
 const checkedBeforePaging=checkedProcess;
