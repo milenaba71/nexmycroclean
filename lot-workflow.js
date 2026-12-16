@@ -133,9 +133,11 @@ async function drainBarcodeQueue(){
    try{
     if(!started)error='Esito precedente non confermato: verifica il capo prima di ripetere.';
     else if(current?.id!==job.lotId||stage!==job.phase)error='Schermata cambiata: scansione non registrata.';
+    else if(job.entryBatchId&&!window.EntryBarcodeBatch?.mark(job,'sent'))error='Impossibile aggiornare la lista conservata. Nessuna registrazione inviata.';
     else error=await checkedProcess(job.code);
    }catch(e){error=e?.message||'Esito della scansione non confermato.'}
    if(cloudUser?.email!==owner){activeScanJob=null;break}
+   if(job.entryBatchId)window.EntryBarcodeBatch?.mark(job,error?'review':'confirmed',error);
    const needsReview=error&&!(job.phase==='Uscita'&&exitAlreadyRecorded(error));
    if(needsReview){
     try{scanReviewMark(job,error)}catch{/* The original sent record remains for review. */}

@@ -91,11 +91,12 @@ checkedProcess=async function(code){
  const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,lookupCode,message)};
  const failure=message=>{status('error',message);return message;};
  let r=null,earlyChoice=null;
+ const batchChoice=phase==='Entrata'&&matchesJob?job.batchEntryChoice:null;
  status('pending');
  try{
   // A read-only lookup can run before pending snapshot saves. Only a genuinely
   // new barcode opens the form here; all existing validation runs before writing.
-  if(phase==='Entrata'&&matchesJob&&sameScreen()&&!cloudStopped&&lotWritable()&&selectedProcessing()&&
+  if(!batchChoice&&phase==='Entrata'&&matchesJob&&sameScreen()&&!cloudStopped&&lotWritable()&&selectedProcessing()&&
      !db.garments.some(g=>g.id===resolveBarcode(lookupCode))&&!pendingTypeFor(lotId,lookupCode)&&!$('#modal')?.open){
    r=await productsLookupForScan(lookupCode);
    if(!sameScreen()||activeScanJob!==job)return 'Schermata cambiata: scansione non registrata.';
@@ -113,6 +114,14 @@ checkedProcess=async function(code){
   if(!r||r.revision!==cloudRevision)r=await productsLookupForScan(lookupCode);
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
   if(earlyChoice&&r.rows.length!==0)return failure('Il codice è stato registrato nel frattempo. Ripeti la scansione del capo esistente.');
+  if(batchChoice){
+   if(batchChoice.owner!==owner||!sameScreen()||activeScanJob!==job)return failure('Sessione o lotto cambiati.');
+   if(pendingTypeFor(lotId,lookupCode))return failure('Scheda già in attesa di completamento: usa Completa scheda per questo codice.');
+   if(r.rows.length===0){
+    if(!catalogRows('type').some(t=>t.active&&t.id===batchChoice.typeId)||typeof batchChoice.rental!=='boolean')return failure('Tipologia o proprietà dei nuovi capi non valida.');
+    job.newEntryChoice={typeId:batchChoice.typeId,rental:batchChoice.rental,relabel:batchChoice.relabel===true,code:lookupCode,owner};
+   }
+  }
   if(phase==='Entrata'&&matchesJob)job.missingAtRevision=r.rows.length===0?r.revision:null;
   if(r.rows.length)productsHydrate(r.rows);
   productRemote.pinned=r.rows.map(g=>g.id);
