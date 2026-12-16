@@ -1,5 +1,5 @@
 /* Persistent approved knowledge; conversation stays in this open panel only. */
-window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,guide,conversation,support=false}){
+window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,guide,conversation,support=false,lotOwnershipPreview=false}){
  const compact=!!guide||support;
  const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
  const btn=(text,fn)=>{const b=el('button',text);b.type='button';b.className='btn secondary';b.onclick=fn;return b};
@@ -24,7 +24,7 @@ window.openCompanyAssistant=async function(target,{active,showQuota,previewEdit,
   const questionBox=message('Tu',question),pending=el('p','L’IA sta verificando i dati del gestionale…');pending.setAttribute('role','status');thread.append(pending);
   if(compact&&questionBox.isConnected)questionBox.scrollIntoView?.({block:'start',behavior:'smooth'});
   try{
-   const {data,error}=await appSupabase.functions.invoke('mycroclean-assistant',{body:{question,history:history.slice(-12),...(guide?{guide}:{}),...(support?{support:true}:{})}});
+   const {data,error}=await appSupabase.functions.invoke('mycroclean-assistant',{body:{question,history:history.slice(-12),...(guide?{guide}:{}),...(support?{support:true}:{}),...(lotOwnershipPreview?{lotOwnershipPreview:true}:{})}});
    if(!active())return;
    if(error){const detail=await error.context?.json?.().catch(()=>null);if(!active())return;showQuota(detail?.remaining);throw Error(detail?.error||'Servizio IA non disponibile.')}
    showQuota(data.remaining);pending.remove();message('IA',data.answer,data.sources,question,true);
