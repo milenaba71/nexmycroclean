@@ -13,30 +13,55 @@ function requestClientDeletion(ids){
  clientDeletionPending=rows.map(c=>({id:c.id,name:c.name}));
  show(`<h2>Cancella ${rows.length===1?'cliente':rows.length+' clienti'}</h2><p>Confermi la cancellazione definitiva dei clienti elencati? I reparti inutilizzati saranno eliminati insieme al cliente. I clienti con prodotti, lotti, contratti, pianificazioni o collegamenti Airtable saranno mantenuti.</p><ul style="max-height:240px;overflow:auto">${rows.map(c=>`<li>${esc(c.id)} · ${esc(c.name)}</li>`).join('')}</ul><p id="clientDeleteProgress" role="status"></p><form onsubmit="confirmClientDeletion(event)"><div class="wide"><button class="btn" type="submit">Conferma cancellazione</button> <button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div></form>`);
 }
+async function refreshClientDeletion(owner){
+ await cloudFlush();
+ if(cloudUser?.email!==owner||!canDeleteClients())throw Error('Sessione o permessi cambiati.');
+ const result=await cloudRequest();
+ if(cloudUser?.email!==owner||result.user?.email!==owner)throw Error('Sessione cambiata.');
+ if(result.revision>=cloudRevision)cloudAccept(result,false);
+}
+async function deleteConfirmedClient(item,owner){
+ for(let attempt=0;;attempt++){
+  if(cloudUser?.email!==owner||!canDeleteClients())throw Error('Sessione o permessi cambiati.');
+  const c=ensureClients().find(c=>c.id===item.id);
+  if(!c)return 'Cliente non più presente.';
+  if(c.name!==item.name)return 'La ragione sociale è cambiata. Verifica e seleziona di nuovo il cliente.';
+  if(serviceContracts(c).length||rentalContracts(c).length)return 'Sono presenti contratti di servizio o noleggio.';
+  try{
+   const result=await cloudRequest('catalog_delete',{revision:cloudRevision,kind:'client',id:item.id});
+   if(cloudUser?.email!==owner||result.user?.email!==owner)throw Error('Sessione cambiata.');
+   cloudAccept(result,false);
+   return null;
+  }catch(error){
+   // Only retry a server-confirmed revision conflict, never an uncertain deletion.
+   if(attempt>=2||error.status!==409)throw error;
+   await refreshClientDeletion(owner);
+  }
+ }
+}
 async function confirmClientDeletion(e){
  e.preventDefault();if(clientDeletionBusy||!canDeleteClients())return;
- const rows=clientDeletionPending.map(c=>({...c}));if(!rows.length)return;
+ const owner=cloudUser.email,rows=clientDeletionPending.map(c=>({...c}));if(!rows.length)return;
  clientDeletionBusy=true;lotActionBusy=true;
  e.target.querySelectorAll('button').forEach(b=>b.disabled=true);
  const failed=[];let deleted=0,stopped='';
  try{
-  await cloudFlush();
+  await refreshClientDeletion(owner);
   for(const [i,item] of rows.entries()){
    const progress=$('#clientDeleteProgress');if(progress)progress.textContent=`Verifica ${i+1} di ${rows.length} · ${item.name}`;
-   const c=ensureClients().find(c=>c.id===item.id);
-   if(!c){failed.push({...item,reason:'Cliente non più presente. Aggiorna l’elenco.'});continue}
-   if(serviceContracts(c).length||rentalContracts(c).length){failed.push({...item,reason:'Sono presenti contratti di servizio o noleggio.'});continue}
    try{
-    const result=await cloudRequest('catalog_delete',{revision:cloudRevision,kind:'client',id:item.id});
-    cloudAccept(result,false);selectedClientIds.delete(item.id);deleted++;
+    const reason=await deleteConfirmedClient(item,owner);
+    if(reason)failed.push({...item,reason});
+    else{selectedClientIds.delete(item.id);deleted++}
    }catch(error){
-    const reasons={DELETE_CLIENT_PRODUCTS:'Sono ancora presenti prodotti associati.',DELETE_CLIENT_LOTS:'Sono presenti lotti o storico del cliente.',DELETE_CLIENT_CONTRACTS:'Sono presenti contratti di servizio o noleggio.',DELETE_CLIENT_AIRTABLE:'Sono presenti ordini o abbinamenti Airtable.',DELETE_CLIENT_PLANNING:'Il cliente o un reparto è usato nella pianificazione.',DELETE_CLIENT_DEPARTMENT_IN_USE:'Un reparto è ancora collegato a prodotti o lotti.'};const code=Object.keys(reasons).find(key=>error.message.includes(key));if(code){failed.push({...item,reason:reasons[code]});continue}
+    const reasons={DELETE_CLIENT_PRODUCTS:'Sono ancora presenti prodotti associati.',DELETE_CLIENT_LOTS:'Sono presenti lotti o storico del cliente.',DELETE_CLIENT_CONTRACTS:'Sono presenti contratti di servizio o noleggio.',DELETE_CLIENT_AIRTABLE:'Sono presenti ordini o abbinamenti Airtable.',DELETE_CLIENT_PLANNING:'Il cliente o un reparto è collegato a pianificazioni o appuntamenti da conservare.',DELETE_CLIENT_DEPARTMENT_IN_USE:'Un reparto è ancora collegato a prodotti o lotti.'};const code=Object.keys(reasons).find(key=>error.message.includes(key));if(code){failed.push({...item,reason:reasons[code]});continue}
     if(/DELETE_IN_USE|già utilizzata|già collegata/i.test(error.message)){failed.push({...item,reason:'Collegato a prodotti, lotti o reparti.'});continue}
     stopped=error.message;break;
    }
   }
  }catch(error){stopped=error.message}
  finally{clientDeletionBusy=false;lotActionBusy=false;clientDeletionPending=[]}
+ if(cloudUser?.email!==owner)return;
  clientProfileId=null;clientProfileRequest++;clientView();cloudDecorate();
  show(`<h2>Cancellazione clienti</h2><p>${deleted} clienti cancellati su ${rows.length} selezionati.</p>${failed.length?`<p>Clienti mantenuti</p><ul style="max-height:240px;overflow:auto">${failed.map(c=>`<li>${esc(c.name)} · ${esc(c.reason)}</li>`).join('')}</ul>`:''}${stopped?`<p role="alert">Operazione interrotta. ${esc(stopped)} I clienti non ancora elaborati sono stati mantenuti. Aggiorna l’elenco prima di riprovare.</p>`:''}<button class="btn secondary" onclick="$('#modal').close()">Chiudi</button>`);
 }
