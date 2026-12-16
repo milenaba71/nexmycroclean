@@ -119,12 +119,12 @@ function scanReviewRender(){
 }
 async function drainBarcodeQueue(){
  if(scanningBatch||lotActionBusy||cloudStopped)return;
- scanningBatch=true;let batchLot=null;
+ scanningBatch=true;let batchLot=null,batchOwner=null;
  try{
   while(scanQueue.length){
    if(current?.id!==scanQueue[0].lotId||stage!==scanQueue[0].phase){notify('Scansioni conservate: torna al lotto '+scanQueue[0].lotId+' · '+scanQueue[0].phase+' per riprenderle.');break}
    const job=scanQueue.shift(),owner=cloudUser?.email;let error=null,started=false;
-   activeScanJob=job;if(job.entryBatchId)batchLot=job.lotId;
+   activeScanJob=job;if(job.entryBatchId){batchLot=job.lotId;batchOwner=owner;}
    try{started=scanReviewBegin(job)}catch{
     scanQueue.unshift(job);activeScanJob=null;cloudStopped=true;cloudPersistPending();
     cloudPendingNotice(Error('Memoria locale non disponibile. Scansione non inviata, conservata in coda finché la pagina rimane aperta.'));break;
@@ -146,14 +146,13 @@ async function drainBarcodeQueue(){
    scanResults.unshift({code:job.code,error,phase:job.phase});scanResults=scanResults.slice(0,12);lotPicks.delete(job.code);
    activeScanJob=null;cloudPersistPending();
    if(!needsReview)try{scanReviewClear(job)}catch{/* A stale review is safer than silently losing it. */}
-   const moreBatch=job.entryBatchId&&scanQueue[0]?.entryBatchId===job.entryBatchId&&!cloudStopped;
-   if(current?.id===job.lotId&&!moreBatch&&!job.entryBatchId)redrawLotKeepingScan();renderScanFeedback();
+   if(current?.id===job.lotId&&!job.entryBatchId)redrawLotKeepingScan();renderScanFeedback();
    if(!error&&job.phase==='Entrata')restoreEntryScanFocus(job.lotId);
    if(cloudStopped)break;
   }
  }finally{
   activeScanJob=null;
-  try{if(batchLot!==null&&current?.id===batchLot&&stage==='Entrata'&&cloudUser){await window.EntryBarcodeBatch?.flushCarts(batchLot);if(current?.id===batchLot&&stage==='Entrata')redrawLotKeepingScan();}}catch(e){notify('Aggiorna il riepilogo del lotto: '+e.message)}
+  try{if(batchLot!==null&&current?.id===batchLot&&stage==='Entrata'&&cloudUser?.email===batchOwner){await window.EntryBarcodeBatch?.flushCarts(batchLot);if(current?.id===batchLot&&stage==='Entrata'&&cloudUser?.email===batchOwner)redrawLotKeepingScan();}}catch(e){notify('Aggiorna il riepilogo del lotto: '+e.message)}
   scanningBatch=false;renderScanFeedback();if(current){if(stage==='Entrata')restoreEntryScanFocus(current.id);else if(!$('#modal')?.open)$('#scan')?.focus({preventScroll:true})}
  }
 }
