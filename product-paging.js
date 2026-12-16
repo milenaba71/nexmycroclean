@@ -85,10 +85,10 @@ const checkedBeforePaging=checkedProcess;
 checkedProcess=async function(code){
  const lotId=current?.id,phase=stage,owner=cloudUser?.email;
  const sameScreen=()=>!!owner&&cloudUser?.email===owner&&current?.id===lotId&&stage===phase;
- const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,code,message)};
  const job=typeof activeScanJob!=='undefined'?activeScanJob:null;
  const matchesJob=job?.code===code&&job.lotId===lotId&&job.phase===phase;
  const lookupCode=matchesJob?job.rawCode||code:code;
+ const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,lookupCode,message)};
  let r=null,earlyChoice=null;
  status('pending');
  try{

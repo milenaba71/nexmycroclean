@@ -11,7 +11,8 @@ console.log('PASS: 18 exited, 2 missing customer returns; retired excluded; exit
 
 // A successful exit redraw must update counters without reopening missing details.
 context.current={rows};
-vm.runInContext(source.slice(source.indexOf('function exitSummary()'),source.indexOf('function exitSummary()')+source.slice(source.indexOf('function exitSummary()')).indexOf('\n')),context);
+context.cloudBase=null;
+vm.runInContext(source.slice(source.indexOf('function exitDisplayRows()'),source.indexOf('function foldingLotContext(')),context);
 context.F.phase='out';
 let summary=vm.runInContext('exitSummary()',context);
 assert.match(summary,/<strong>18<\/strong><span>CARICATI/);
@@ -32,5 +33,10 @@ rows[19].state='Uscito';
 feedback=vm.runInContext('feedbackMarkup()',context);assert.match(feedback,/20 \/ 20/);
 // Re-reading the same saved garment must not increment the total again.
 assert.match(vm.runInContext('feedbackMarkup()',context),/20 \/ 20/);
+context.cloudBase={lots:[{id:1,rows:rows.map(r=>r.code==='missing2'?{...r,state:'In lavorazione'}:r)}]};
+context.current.id=1;
+assert.match(vm.runInContext('feedbackMarkup()',context),/19 \/ 20/);
+assert.match(vm.runInContext('exitSummary()',context),/<strong>19<\/strong><span>CARICATI/);
+context.cloudBase=null;
 context.F.phase='fold';assert.ok(!vm.runInContext('feedbackMarkup()',context).includes('CARICATI'));
 console.log('PASS exit feedback: live saved count next to FATTO, retired excluded, repeat scans do not inflate count');
