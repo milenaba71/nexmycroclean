@@ -81,6 +81,44 @@ async function productsLookupForScan(code){
  try{return await Promise.race([productsRead({mode:'lookup',code},controller.signal),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('Ricerca del codice non completata. Nessuna registrazione avviata: riprova.'));controller.abort()},20000)})])}
  finally{clearTimeout(timer)}
 }
+// Transfer is opt-in and uses the existing server-validated product edit.
+async function entryBatchTransfer(job,lookupCode,r,sameScreen){
+ const transfer=job.batchEntryChoice?.transfer;
+ if(!transfer||r.rows.length!==1)return {lookup:r,transferred:false};
+ const valid=()=>sameScreen()&&activeScanJob===job&&userCan('products_manage')&&userCan('lots_work')&&lotWritable()&&current.client===transfer.to&&!current.archived&&!['closed','Chiuso'].includes(current.status)&&String(current.departmentName||'')===transfer.dept;
+ if(!valid())throw Error('Trasferimento non autorizzato o lotto di destinazione cambiato.');
+ // Synchronize first if the lookup saw a newer revision; do not use a stale lot.
+ if(r.revision!==cloudRevision){
+  const fresh=await cloudRequest();
+  if(!sameScreen()||fresh.user?.email!==job.batchEntryChoice.owner)throw Error('Sessione cambiata: trasferimento non avviato.');
+  cloudAccept(fresh,false);
+  if(!valid())throw Error('Il lotto di destinazione è cambiato: trasferimento non avviato.');
+  r=await productsLookupForScan(lookupCode);
+  if(!valid()||r.revision!==cloudRevision||r.rows.length!==1)throw Error('Dati cambiati: verifica il codice prima di ripetere.');
+ }
+ const g=r.rows[0];
+ if(g.client===transfer.to)return {lookup:r,transferred:false};
+ if(g.client!==transfer.from)throw Error('Cliente di origine diverso da quello autorizzato: trasferimento non eseguito.');
+ if(g.rental!==false)throw Error('Trasferimento riservato ai capi di proprietà cliente. Noleggio o proprietà non definita: verifica la scheda.');
+ if(!valid())throw Error('Lotto o autorizzazione cambiati.');
+ // Revision ties the source and ownership just read to the existing protected write.
+ const response=await appSupabase.rpc('laundry_edit_products',{p_ids:[g.id],p_patch:{client:transfer.to,dept:transfer.dept},p_revision:r.revision});
+ if(response.error)throw Error('Trasferimento non confermato: '+response.error.message+'. Verifica la scheda prima di ripetere.');
+ const result=response.data;
+ if(!result?.updated_ids?.includes(g.id)){
+  const skipped=result?.skipped?.find(x=>x.id===g.id);
+  throw Error(skipped?.reason||'Trasferimento non confermato: verifica la scheda.');
+ }
+ // An entry failure must never conceal the independently confirmed transfer.
+ try{
+  if(!valid()||result.user?.email!==job.batchEntryChoice.owner)throw Error('Sessione o lotto cambiati.');
+  cloudAccept(result,false);
+  if(!valid())throw Error('Lotto cambiato.');
+  const latest=await productsLookupForScan(lookupCode);
+  if(!valid()||latest.rows.length!==1||latest.rows[0].id!==g.id||latest.rows[0].client!==transfer.to||latest.rows[0].rental!==false)throw Error('Scheda aggiornata non verificabile.');
+  return {lookup:latest,transferred:true};
+ }catch(e){throw Error('Trasferimento cliente confermato; entrata non avviata. '+e.message)}
+}
 const checkedBeforePaging=checkedProcess;
 checkedProcess=async function(code){
  const lotId=current?.id,phase=stage,owner=cloudUser?.email;
@@ -90,7 +128,7 @@ checkedProcess=async function(code){
  const lookupCode=matchesJob?job.rawCode||code:code;
  const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,lookupCode,message)};
  const failure=message=>{status('error',message);return message;};
- let r=null,earlyChoice=null;
+ let r=null,earlyChoice=null,transferCompleted=false;
  const batchChoice=phase==='Entrata'&&matchesJob?job.batchEntryChoice:null;
  status('pending');
  try{
@@ -117,6 +155,10 @@ checkedProcess=async function(code){
   if(batchChoice){
    if(batchChoice.owner!==owner||!sameScreen()||activeScanJob!==job)return failure('Sessione o lotto cambiati.');
    if(pendingTypeFor(lotId,lookupCode))return failure('Scheda già in attesa di completamento: usa Completa scheda per questo codice.');
+   if(batchChoice.transfer&&r.rows.length){
+    const transferred=await entryBatchTransfer(job,lookupCode,r,sameScreen);
+    r=transferred.lookup;transferCompleted=transferred.transferred;
+   }
    if(r.rows.length===0){
     if(!catalogRows('type').some(t=>t.active&&t.id===batchChoice.typeId)||typeof batchChoice.rental!=='boolean')return failure('Tipologia o proprietà dei nuovi capi non valida.');
     job.newEntryChoice={typeId:batchChoice.typeId,rental:batchChoice.rental,relabel:batchChoice.relabel===true,code:lookupCode,owner};
@@ -127,9 +169,10 @@ checkedProcess=async function(code){
   productRemote.pinned=r.rows.map(g=>g.id);
   const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
   const error=await checkedBeforePaging(phase==='Entrata'?lookupCode:canonical);
-  status(error?'error':'refresh',error);
-  return error;
- }catch(e){return failure(e.message||'Registrazione non completata.')}
+  const outcome=error&&transferCompleted?'Cliente trasferito; entrata non confermata: '+error:error;
+  status(outcome?'error':'refresh',outcome);
+  return outcome;
+ }catch(e){return failure((transferCompleted?'Cliente trasferito; entrata non confermata: ':'')+(e.message||'Registrazione non completata.'))}
  finally{if(matchesJob)delete job.newEntryChoice}
 };
 // Legacy aggregate screens are loaded only when requested, with their own scope.
