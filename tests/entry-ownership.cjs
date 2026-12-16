@@ -4,6 +4,7 @@ const dom=new JSDOM('<dialog id="modal"></dialog>',{url:'https://example.test'})
 doc.querySelector('dialog').close=function(){this.dispatchEvent(new dom.window.Event('close'))};
 const src=fs.readFileSync('lot-workflow.js','utf8');
 const ctx={crypto:require('node:crypto'),sessionStorage:dom.window.sessionStorage,$:s=>doc.querySelector(s),show:html=>doc.querySelector('dialog').innerHTML=html,esc:x=>x,notify(){},catalogRows:()=>[{id:'T',name:'Tuta',active:true}],cloudUser:{email:'test'},resolveBarcode:x=>x,current:{id:1,rows:[]},stage:'Entrata',db:{garments:[]},cloudAccept(){}};vm.createContext(ctx);
+ctx.activeScanJob=null;
 vm.runInContext(src.slice(src.indexOf('function chooseNewLotProductType('),src.indexOf('async function retryPendingLotType(')),ctx);
 (async()=>{
 for(const [owner,expected] of [['client',false],['rental',true]]){

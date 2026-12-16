@@ -209,7 +209,7 @@ function chooseNewLotProductType(code,relabel=false){
   show(`<h2>Nuovo prodotto · ${esc(code)}</h2>
    <p>Scegli il tipo e la proprietà del prodotto da abbinare a questo codice.</p>
    <label style="display:grid;gap:8px;margin-top:22px">Tipo prodotto
-    <select id="newLotProductType" aria-label="Tipo prodotto da abbinare al codice"><option value="">Scegli il tipo di prodotto…</option>${types.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
+    <select id="newLotProductType" aria-label="Tipo prodotto da abbinare al codice" required><option value="">Scegli il tipo di prodotto…</option>${types.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
    </label>
    <label style="display:grid;gap:8px;margin-top:18px">Proprietà
     <select id="newLotProductOwnership" aria-label="Proprietà del nuovo prodotto" data-native-select required><option value="">Scegli la proprietà…</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio</option></select>
@@ -219,14 +219,22 @@ function chooseNewLotProductType(code,relabel=false){
     Da etichettare
    </label>
    <p id="newLotProductRelabelHelp" style="font-size:13px">Se selezioni la casella, il capo compare nel Reparto cucito.</p>
-   <button type="button" class="btn" id="confirmNewLotProduct" disabled>Registra prodotto</button>
+   <p id="newLotProductRequired" role="status">Scegli il tipo di prodotto e la proprietà per registrare il capo.</p>
+   <button type="button" class="btn" id="confirmNewLotProduct" aria-describedby="newLotProductRequired" disabled>Registra prodotto</button>
    <button type="button" class="btn secondary" id="cancelNewLotProduct">Annulla</button>`);
   dialog.addEventListener('close',closed);
   dialog.addEventListener('cancel',cancelled);
   $('#cancelNewLotProduct').onclick=()=>finish(null);
   const typeInput=$('#newLotProductType'),ownerInput=$('#newLotProductOwnership'),relabelInput=$('#newLotProductRelabel'),confirm=$('#confirmNewLotProduct');
-  const valid=()=>types.some(t=>t.id===typeInput.value)&&['client','rental'].includes(ownerInput.value);
-  typeInput.onchange=ownerInput.onchange=()=>{confirm.disabled=!valid()};
+  const required=$('#newLotProductRequired');
+  const validType=()=>types.some(t=>String(t.id)===typeInput.value);
+  const validOwnership=()=>['client','rental'].includes(ownerInput.value);
+  const valid=()=>validType()&&validOwnership();
+  typeInput.onchange=ownerInput.onchange=()=>{
+   confirm.disabled=!valid();
+   required.textContent=validType()?(validOwnership()?'':'Scegli la proprietà per registrare il capo.')
+    :(validOwnership()?'Scegli il tipo di prodotto per registrare il capo.':'Scegli il tipo di prodotto e la proprietà per registrare il capo.');
+  };
   confirm.onclick=()=>{if(valid())finish({typeId:typeInput.value,rental:ownerInput.value==='rental',relabel:relabelInput.checked})};
  });
 }
