@@ -264,11 +264,23 @@ async function acquireLotProductWithType(lotId,code,processing){
  }
  if(current?.id!==lotId||stage!=='Entrata')throw Error('Schermata cambiata: scansione non registrata.');
  if(!pending&&typeId){
+  const owner=cloudUser?.email;
   try{
    const result=await lotAtomicRequest('lot_acquire_new',{
-    lot_id:lotId,code,processing_id:processing.id,type_id:typeId,rental,relabel
+    lot_id:lotId,code,processing_id:processing.id,type_id:typeId,rental,relabel,response_scope:'lot'
    });
-   cloudAccept(result,false);
+   if(cloudUser?.email!==owner||current?.id!==lotId||stage!=='Entrata')throw Error('Capo registrato. Riapri il lotto per vedere l’entrata.');
+   if(result.db){
+    cloudAccept(result,false);
+   }else if(result.baseRevision===cloudRevision&&result.user?.email===owner&&result.lot?.id===lotId){
+    sewingApplyResult(result);
+    for(const state of [db,cloudBase])state.repairs=[...state.repairs.filter(row=>String(row.lot_id)!==String(lotId)),...result.repairs.map(clone)];
+    cloudUser=result.user;
+   }else{
+    const snapshot=await cloudRequest();
+    if(cloudUser?.email!==owner||current?.id!==lotId||stage!=='Entrata')throw Error('Capo registrato. Riapri il lotto per vedere l’entrata.');
+    cloudAccept(snapshot,false);
+   }
    return;
   }catch(error){
    // During rollout the previous path is available until Supabase exposes the RPC.
