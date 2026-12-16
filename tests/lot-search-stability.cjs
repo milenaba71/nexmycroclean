@@ -36,8 +36,11 @@ async function observers(){
 async function search(){
  const dom=fixture(),w=dom.window;
  const garments=Array.from({length:20000},(_,i)=>({id:'P'+i,barcode:'TAG'+i,name:'Utilizzatore '+i,type:'Camice',size:'M'}));
+ Object.assign(garments.at(-1),{name:'D’Ambròsi Anna',barcodeAliases:['VECCHIO-19'],raw:{INIZIALI:'20241960C'}});
  w.db.garments=garments;w.current.rows=garments.slice(-183).map(g=>({code:g.id,state:'Entrato',processingName:'Percorso d\'esempio'}));w.current.rows[0].washed=true;
  Object.assign(w,{floor:{active:true,screen:'lot',phase:'entry',productsOpen:true,productPageSize:100},foldScope:l=>({rows:l.rows}),lotRowStatus:r=>r.state,lotCopyCodeButton:()=>'',flagBadges:()=>'',badge:escape,button:()=>'',arg:JSON.stringify,renderLotRows:()=>{},washBusy:false,productPageSizes:[10,50,100,1000]});w.F=w.floor;
+ const workflow=fs.readFileSync('lot-workflow.js','utf8');
+ w.eval(workflow.slice(workflow.indexOf('function lotProductSearch'),workflow.indexOf('\ndetail=function')));
  const source=fs.readFileSync('operator-view.js','utf8');w.eval(source.slice(source.indexOf('// Coalesce keyboard/scanner bursts'),source.indexOf('\nconst floorRows=')));
  w.eval(fs.readFileSync('lot-wash-list.js','utf8'));w.eval(fs.readFileSync('floor-route-selection.js','utf8'));
  const draw=w.F.drawProducts;let draws=0;w.F.drawProducts=function(...args){draws++;return draw.apply(this,args)};w.F.productList();
@@ -48,6 +51,19 @@ async function search(){
  assert.equal(draws,before,'No synchronous table rebuilding per scanner character');await pause(160);assert.equal(draws,before+1);
  assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,1);assert.match(w.$('#floorProductCount').textContent,/1 capi trovati \/ 183/);assert.equal(w.document.activeElement,input);assert.equal(w.F.productPage,1);
  w.$('#floorRouteAll').click();assert.match(w.$('#floorRouteCount').textContent,/1 capi selezionati/);
+ input.value='20241960C';input.dispatchEvent(new w.Event('input'));await pause(160);
+ assert.equal(w.$('#floorProductCards [data-floor-product-code]')?.dataset.floorProductCode,'P19999','The legacy code kept in Iniziali must find the lot row');
+ w.lotFilters={query:'20241960C',types:[],notes:'',state:'',flag:''};
+ assert.equal(w.filteredLotRows()[0]?.code,'P19999','The office lot uses the same lookup');
+ w.$('#floorRouteAll').click();assert.match(w.$('#floorRouteCount').textContent,/1 capi selezionati/);
+ for(const query of ['VECCHIO 19','  anna d ambrosi  ','2024\u200b1960C']){
+  input.value=query;input.dispatchEvent(new w.Event('input'));await pause(160);
+  assert.equal(w.$('#floorProductCards [data-floor-product-code]')?.dataset.floorProductCode,'P19999');
+ }
+ w.F.setProductStatus('state:Uscito');
+ assert.match(w.$('#floorProductCards').textContent,/esclusi dal filtro di stato/);
+ w.F.setProductStatus('');
+ assert.equal(w.$('#floorProductCards [data-floor-product-code]')?.dataset.floorProductCode,'P19999');
  input.value='Utilizzatore 198';input.dispatchEvent(new w.Event('input'));await pause(160);assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,83);assert.match(w.$('#floorRouteCount').textContent,/0 capi selezionati/);
  input.value='';input.dispatchEvent(new w.Event('input'));await pause(160);w.$('#floorRouteAll').click();assert.match(w.$('#floorRouteCount').textContent,/182 capi selezionati/,'Select all eligible records across both pages');
  w.current.rows[1].state='Uscito';w.F.drawProducts();assert(w.$('#floorProductStatus').textContent.includes('Uscito'),'State options update after data changes');
@@ -71,7 +87,6 @@ async function search(){
  assert.equal(w.document.activeElement,restored,'A redraw must keep focus in the search field');
  assert.equal(restored.selectionStart,3);assert.equal(restored.selectionEnd,5);
  assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,1);
- const workflow=fs.readFileSync('lot-workflow.js','utf8');
  Object.assign(w,{scanTimer:null,scrollTo:()=>{},requestAnimationFrame:()=>{}});
  w.eval(workflow.slice(workflow.indexOf('function redrawLotKeepingScan'),workflow.indexOf('async function lotAtomicRequest')));
  const scanner=w.$('#scan');
