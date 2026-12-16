@@ -35,10 +35,10 @@
  };
  // Collect cart refreshes for a batch instead of locking/reloading them on every scan.
  const dirtyCarts=new Map();
- B.deferCart=function(lotId,batchId,pair){if(batchId&&pair)dirtyCarts.set(batchId,{lotId,pair});};
+ B.deferCart=function(lotId,batchId,pair){if(pair)dirtyCarts.set(batchId||'lot:'+lotId,{lotId,pair,batchId});};
  B.flushCarts=async function(lotId){
   const entries=[...dirtyCarts].filter(([,v])=>v.lotId===lotId);if(!entries.length)return;
-  try{await washRpc('read',{lotId});for(const [id,v] of entries){dirtyCarts.delete(id);if(current?.id===lotId&&stage==='Entrata')washPopupReady(id,v.pair);}}
+  try{await washRpc('read',{lotId});for(const [id,v] of entries){dirtyCarts.delete(id);if(v.batchId&&current?.id===lotId&&stage==='Entrata')washPopupReady(v.batchId,v.pair);}}
   catch(e){notify('Entrate salvate: aggiornare i carrelli. '+(e.message||''));}
  };
  B.mark=function(job,state,error){
@@ -48,15 +48,22 @@
    if(batch?.id!==job.entryBatchId)return false;
    const item=batch.items.find(x=>x.id===job.reviewId);if(!item)return false;
    if(state==='sent'&&item.state!=='queued')return false;
-   item.state=state;item.message=String(error||((state==='confirmed'&&job.transferredFrom)?'Cliente trasferito da '+job.transferredFrom:''));put(batch);return true;
+   item.state=state;item.message=String(error||((state==='confirmed'&&job.transferredFrom)?'Cliente trasferito da '+job.transferredFrom:''));put(batch);progress(batch);return true;
   }catch{return false;}
  };
+ function progress(batch){
+  const host=document.getElementById('entryBatchProgress');if(!host||batch.lotId!==current?.id)return;
+  const confirmed=batch.items.filter(x=>x.state==='confirmed').length,review=batch.items.filter(x=>x.state==='review').length,done=confirmed+review;
+  host.hidden=false;host.textContent='Acquisizione multipla: '+done+' / '+batch.items.length+' elaborati · '+confirmed+' registrati · '+review+' da verificare';
+ }
  function mount(){
   const anchor=document.getElementById('entryNewProduct')||document.getElementById('scan')?.closest('.scan');
   if(!anchor||!valid()||document.getElementById('entryBarcodeBatch'))return;
   const b=document.createElement('button');b.type='button';b.id='entryBarcodeBatch';b.className='btn secondary';
   b.textContent='Acquisizione multipla barcode';b.onclick=open;anchor.after(b);
   const t=document.createElement('button');t.type='button';t.id='entryBatchTransferButton';t.className='btn secondary';t.textContent='Trasferisci cliente';t.onclick=()=>openTransfer();b.after(t);
+  const status=document.createElement('p');status.id='entryBatchProgress';status.setAttribute('role','status');status.hidden=true;t.after(status);
+  try{const batch=get();if(batch)progress(batch)}catch{}
  }
  function summary(batch){
   const n=state=>batch.items.filter(x=>x.state===state).length;
@@ -139,7 +146,7 @@
    if(!batch.choice.existingOnly&&!catalogRows('type').some(t=>t.active&&t.id===batch.choice.typeId))return notify('Tipologia non più attiva.');
    const items=batch.items.filter(x=>x.state==='queued');
    if(!items.length)return notify('Nessun codice non avviato.');
-   put(batch);
+   put(batch);progress(batch);
    scanQueue.push(...items.map(x=>({code:resolveBarcode(x.code),rawCode:x.code,lotId:batch.lotId,phase:'Entrata',processingId:batch.processingId,washChoice:batch.route,reviewId:x.id,entryBatchId:batch.id,batchEntryChoice:batch.choice})));
    cloudPersistPending();
    document.getElementById('modal').close();renderScanFeedback();
