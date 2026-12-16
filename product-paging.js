@@ -89,6 +89,7 @@ checkedProcess=async function(code){
  const matchesJob=job?.code===code&&job.lotId===lotId&&job.phase===phase;
  const lookupCode=matchesJob?job.rawCode||code:code;
  const status=(kind,message)=>{if(sameScreen())window.floor?.scanStatus?.(kind,lookupCode,message)};
+ const failure=message=>{status('error',message);return message;};
  let r=null,earlyChoice=null;
  status('pending');
  try{
@@ -101,7 +102,7 @@ checkedProcess=async function(code){
    if(r.rows.length===0){
     earlyChoice=await chooseNewLotProductType(lookupCode,false);
     if(!sameScreen()||activeScanJob!==job)return 'Schermata cambiata: scansione non registrata.';
-    if(!earlyChoice)return 'Acquisizione annullata: nessun nuovo prodotto registrato.';
+    if(!earlyChoice)return failure('Acquisizione annullata.');
     job.newEntryChoice={...earlyChoice,code:lookupCode,owner};
    }
   }
@@ -111,7 +112,7 @@ checkedProcess=async function(code){
   // lookup authoritative and do not apply a new-product choice to an existing code.
   if(!r||r.revision!==cloudRevision)r=await productsLookupForScan(lookupCode);
   if(!sameScreen())return 'Schermata cambiata: scansione non registrata.';
-  if(earlyChoice&&r.rows.length!==0)return 'Il codice è stato registrato nel frattempo. Ripeti la scansione del capo esistente.';
+  if(earlyChoice&&r.rows.length!==0)return failure('Il codice è stato registrato nel frattempo. Ripeti la scansione del capo esistente.');
   if(phase==='Entrata'&&matchesJob)job.missingAtRevision=r.rows.length===0?r.revision:null;
   if(r.rows.length)productsHydrate(r.rows);
   productRemote.pinned=r.rows.map(g=>g.id);
@@ -119,7 +120,7 @@ checkedProcess=async function(code){
   const error=await checkedBeforePaging(phase==='Entrata'?lookupCode:canonical);
   status(error?'error':'refresh',error);
   return error;
- }catch(e){const message=e.message||'Registrazione non completata.';status('error',message);return message}
+ }catch(e){return failure(e.message||'Registrazione non completata.')}
  finally{if(matchesJob)delete job.newEntryChoice}
 };
 // Legacy aggregate screens are loaded only when requested, with their own scope.
