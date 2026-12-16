@@ -23,7 +23,7 @@
  B.appendCodes=appendCodes;
  B.confirmMismatchTransfer=function(job,product){
   if(!valid()||!userCan('products_manage')||!job.entryBatchId||job.lotId!==current.id||job.batchEntryChoice?.owner!==owner()||activeScanJob!==job)throw Error('Cambio cliente: serve un utente autorizzato alla modifica delle schede prodotto.');
-  if(product.rental!==false)throw Error('Capo di altro cliente: proprietà non definita o noleggio. Trasferimento non consentito.');
+  if(product.rental!==false)throw Error('Capo di altro cliente: per proprietà non definita o noleggio usa la finestra Trasferisci cliente.');
   const from=product.client,to=current.client,dept=String(current.departmentName||'');
   if(!from||!to||from===to)throw Error('Cliente di origine non valido.');
   if(!window.confirm('Il capo '+product.id+' appartiene a '+from+'. Trasferire al cliente '+to+' tutti i capi di proprietà di '+from+' presenti in questa lista? Il cambio cliente può restare salvato se la successiva entrata non riesce.'))throw Error('Trasferimento annullato: capo non registrato.');
@@ -98,8 +98,8 @@
   const canTransfer=userCan('products_manage');
   const clients=canTransfer?ensureClients().filter(c=>c.active!==false&&c.name):[];
   const clientOptions=clients.map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+'</option>').join('');
-  const transferControls=canTransfer?'<fieldset style="margin:14px 0;padding:12px;border:1px solid #dce2ef;border-radius:8px"><legend>Trasferimento proprietà cliente</legend><label><input id="entryBatchTransfer" type="checkbox"> Trasferisci i capi di proprietà di un altro cliente</label><label>Cliente di origine (A)<select id="entryBatchSource" data-native-select disabled><option value="">Scegli cliente di origine…</option>'+clientOptions+'</select></label><label>Cliente di destinazione (B)<select id="entryBatchTarget" data-native-select disabled><option value="">Scegli cliente di destinazione…</option>'+clientOptions+'</select></label><label><input id="entryBatchRegister" type="checkbox" checked> Registra anche in entrata nel lotto corrente</label><p id="entryBatchTransferHint" role="status"></p><p>Solo capi di proprietà del cliente A, non impegnati in lotti o contratti. Il cambio cliente è distinto dall’entrata.</p><label><input id="entryBatchExistingOnly" type="checkbox"> Solo capi già in anagrafica (non creare nuovi prodotti)</label></fieldset>':'<p class="notice"><b>Trasferisci cliente:</b> questa postazione non ha il permesso di modificare le schede prodotto. Per il cambio cliente serve un utente autorizzato.</p>';
-  show('<h2>Acquisizione multipla barcode</h2><p><b>'+esc(lotno(current))+'</b> · '+esc(current.client)+' · '+esc(current.departmentName||'Reparto non indicato')+'</p>'+transferControls+'<p>Scansiona i codici consecutivamente (Invio o Tab), oppure incolla un elenco. Massimo '+MAX+' codici per lista.</p><label>Barcode<input id="entryBatchInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scansiona qui il prossimo codice"></label><button type="button" class="btn secondary" id="entryBatchAdd">Aggiungi codice</button><p id="entryBatchCount" role="status" aria-live="polite"></p><details open><summary>Codici raccolti</summary><ol id="entryBatchList" style="max-height:25vh;overflow:auto"></ol></details><p><b>Solo per i capi nuovi</b> · i capi esistenti mantengono la loro scheda.</p><label>Tipologia<select id="entryBatchType" data-native-select><option value="">Scegli tipologia…</option>'+types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></label><label>Proprietà<select id="entryBatchOwner" data-native-select><option value="">Scegli proprietà…</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio Mycroclean</option></select></label><label><input id="entryBatchRelabel" type="checkbox"> Da etichettare (solo nuovi)</label><p>Cliente e reparto del lotto vengono assegnati ai nuovi capi. Il percorso selezionato viene utilizzato per tutti.</p><div class="tools"><button type="button" class="btn" id="entryBatchSave">Registra tutti</button><button type="button" class="btn secondary" id="entryBatchCancel">Annulla</button></div>');
+  const transferControls=canTransfer?'<fieldset style="margin:14px 0;padding:12px;border:1px solid #dce2ef;border-radius:8px"><legend>Trasferimento proprietà cliente</legend><label><input id="entryBatchTransfer" type="checkbox"> Trasferisci i capi di proprietà di un altro cliente</label><label>Cliente di origine (A)<select id="entryBatchSource" data-native-select disabled><option value="">Scegli cliente di origine…</option>'+clientOptions+'</select></label><label>Cliente di destinazione (B)<select id="entryBatchTarget" data-native-select disabled><option value="">Scegli cliente di destinazione…</option>'+clientOptions+'</select></label><label><input id="entryBatchRegister" type="checkbox" checked> Registra anche in entrata nel lotto corrente</label><p id="entryBatchTransferHint" role="status"></p><p>Solo capi del cliente A non impegnati in lotti o contratti. Se la proprietà non è definita, selezionala. I capi già a noleggio seguono il flusso dedicato. Il cambio cliente è distinto dall’entrata.</p><label><input id="entryBatchExistingOnly" type="checkbox"> Solo capi già in anagrafica (non creare nuovi prodotti)</label></fieldset>':'<p class="notice"><b>Trasferisci cliente:</b> questa postazione non ha il permesso di modificare le schede prodotto. Per il cambio cliente serve un utente autorizzato.</p>';
+  show('<h2>Acquisizione multipla barcode</h2><p><b>'+esc(lotno(current))+'</b> · '+esc(current.client)+' · '+esc(current.departmentName||'Reparto non indicato')+'</p>'+transferControls+'<p>Scansiona i codici consecutivamente (Invio o Tab), oppure incolla un elenco. Massimo '+MAX+' codici per lista.</p><label>Barcode<input id="entryBatchInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scansiona qui il prossimo codice"></label><button type="button" class="btn secondary" id="entryBatchAdd">Aggiungi codice</button><p id="entryBatchCount" role="status" aria-live="polite"></p><details open><summary>Codici raccolti</summary><ol id="entryBatchList" style="max-height:25vh;overflow:auto"></ol></details><p><b>Tipologia e proprietà</b> · per i capi nuovi scegli entrambi i campi. Per i capi trasferiti, i valori scelti si applicano anche alla loro scheda; lascia vuoto per mantenere il valore esistente. Gli altri capi restano invariati.</p><label>Tipologia<select id="entryBatchType" data-native-select><option value="">Mantieni tipologia esistente / scegli per nuovi</option>'+types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></label><label>Proprietà<select id="entryBatchOwner" data-native-select><option value="">Mantieni proprietà esistente / scegli per nuovi</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio Mycroclean</option></select></label><label><input id="entryBatchRelabel" type="checkbox"> Da etichettare (solo nuovi)</label><p>Cliente e reparto del lotto vengono assegnati ai nuovi capi. Il percorso selezionato viene utilizzato per tutti.</p><div class="tools"><button type="button" class="btn" id="entryBatchSave">Registra tutti</button><button type="button" class="btn secondary" id="entryBatchCancel">Annulla</button></div>');
   const el=id=>document.getElementById(id),input=el('entryBatchInput');let repeated=0,overflow=0,invalid=0;
   function refresh(){
    el('entryBatchCount').textContent=codes.length+' codici distinti'+(repeated?' · '+repeated+' duplicati ignorati':'')+(invalid?' · '+invalid+' non validi':'')+(overflow?' · '+overflow+' oltre il limite, da scansionare in una nuova lista':'');
@@ -120,7 +120,7 @@
     if(only)el('entryBatchExistingOnly').checked=true;
     el('entryBatchExistingOnly').disabled=!transfer||only;
     const existingOnly=transfer&&el('entryBatchExistingOnly').checked;
-    for(const id of ['entryBatchType','entryBatchOwner','entryBatchRelabel'])el(id).disabled=existingOnly;
+    el('entryBatchType').disabled=false;el('entryBatchOwner').disabled=false;el('entryBatchRelabel').disabled=existingOnly;
     el('entryBatchTransferHint').textContent=!transfer?'':only?'Solo trasferimento in anagrafica. Nessun ingresso nel lotto corrente; il reparto precedente viene svuotato.':'Destinazione = cliente del lotto. Reparto del lotto assegnato; ingresso eseguito dopo il cambio cliente.';
     el('entryBatchSave').textContent=only?'Trasferisci tutti':'Registra tutti';
    };
@@ -145,8 +145,11 @@
     const from=el('entryBatchSource').value,to=el('entryBatchTarget').value,dept=transferOnly?'':String(current.departmentName||'');
     if(!userCan('products_manage')||!clients.some(c=>c.name===from)||!clients.some(c=>c.name===to)||from===to||!to)return notify('Seleziona due clienti diversi e attivi.');
     const explanation=transferOnly?'Verrà cambiato il cliente in anagrafica e svuotato il reparto precedente, senza registrare entrate.':'Il cambio cliente può restare salvato anche se la successiva entrata non riesce.';
-    if(!window.confirm('Trasferire i capi di proprietà di '+from+' al cliente '+to+'? '+explanation+' Gli altri capi non cambiano cliente.'))return;
-    transfer={from,to,dept};
+    const type=types.find(t=>t.id===typeId);
+    if(typeId&&!type)return notify('Tipologia non valida.');
+    if(rental&&!['client','rental'].includes(rental))return notify('Proprietà non valida.');
+    if(!window.confirm('Trasferire i capi di '+from+' al cliente '+to+'? Tipologia: '+(type?.name||'invariata')+'. Proprietà: '+(rental==='client'?'Proprietà cliente':rental==='rental'?'Noleggio Mycroclean':'invariata')+'. '+explanation+' Gli altri capi non cambiano cliente.'))return;
+    transfer={from,to,dept,...(typeId?{typeId}:{}),...(rental?{rental:rental==='rental'}:{})};
    }
    const batch={id:crypto.randomUUID(),owner:email,lotId,route:transferOnly?null:washChoice,processingId:transferOnly?null:processing.id,mode:transferOnly?'transferOnly':'entry',choice:{typeId,rental:rental==='rental',relabel:el('entryBatchRelabel').checked,owner:email,existingOnly,...(transfer?{transfer}:{})},items:codes.map(code=>({id:crypto.randomUUID(),code,state:'queued',message:''}))};
    void submit(batch,false);
@@ -171,45 +174,28 @@
   let submitted=[];
   try{
    modal.close();progress(batch);await cloudFlush();if(!same())throw Error('Sessione o lotto cambiati.');
-   const items=batch.items.filter(x=>x.state==='queued'),lookups=[];
-   for(let offset=0;offset<items.length;offset+=6){
+   const items=batch.items.filter(x=>x.state==='queued');
+   for(let offset=0;offset<items.length;offset+=20){
     if(!same())throw Error('Sessione o lotto cambiati.');
-    const group=items.slice(offset,offset+6);
-    const results=await Promise.all(group.map(async item=>{try{return {item,result:await productsLookupForScan(item.code)}}catch(e){return {item,error:e.message||'Ricerca non riuscita'}}}));
-    lookups.push(...results);
+    submitted=items.slice(offset,offset+20);
+    for(const item of submitted){item.state='sent';item.message='Esito da verificare';}put(batch);progress(batch);
+    const payload={codes:submitted.map(x=>x.code),source:tr.from,target:tr.to,dept:tr.dept,...(tr.typeId?{type_id:tr.typeId}:{}),...(typeof tr.rental==='boolean'?{rental:tr.rental}:{})};
+    const {data,error}=await appSupabase.rpc('laundry_transfer_scanned_products',{p:payload});
+    if(error){
+     // An explicit SQL rejection rolls back the transaction; transport errors remain uncertain.
+     if(['REVISION_CONFLICT','INVALID_CLIENT','INVALID_PRODUCT_TYPE','INVALID_OWNERSHIP','INVALID_DESTINATION_DEPARTMENT','LOT_DESTINATION_CHANGED','FORBIDDEN','ACCESS_DENIED','UNAUTHORIZED','SESSION_REVOKED'].includes(error.message)){
+      for(const item of submitted){item.state='queued';item.message=error.message;}put(batch);
+     }
+     throw Error(error.message||'Esito non confermato');
+    }
+    if(!Array.isArray(data?.results)||data.results.length!==submitted.length)throw Error('Risposta incompleta: verifica le schede prima di ripetere.');
+    for(let n=0;n<submitted.length;n++){const item=submitted[n],out=data.results[n];if(out?.code!==item.code)throw Error('Risposta non corrispondente alla lista: verifica le schede.');item.state=['updated','already_target'].includes(out.status)?'confirmed':'review';item.message=out.message||'Esito non confermato';}
+    put(batch);progress(batch);
    }
-   if(!same())throw Error('Sessione o lotto cambiati.');
-   const revisions=new Set(lookups.filter(x=>x.result).map(x=>x.result.revision));
-   if(revisions.size>1)throw Error('Dati aggiornati da un’altra postazione durante la verifica. Nessun trasferimento avviato: riprendi la lista.');
-   const revision=[...revisions][0],byId=new Map();
-   for(const x of lookups){
-    const item=x.item,rows=x.result?.rows;
-    if(x.error||rows?.length!==1){item.state='review';item.message=x.error||(!rows?.length?'Codice non in anagrafica':'Associazione non univoca');continue}
-    const g=rows[0];
-    if(g.rental!==false){item.state='review';item.message='Proprietà non definita o noleggio: non trasferito';continue}
-    if(g.client===tr.to){item.state='confirmed';item.message='Già assegnato al cliente di destinazione';continue}
-    if(g.client!==tr.from){item.state='review';item.message='Cliente di origine diverso: non trasferito';continue}
-    if(!g.id){item.state='review';item.message='Identificativo mancante';continue}
-    if(byId.has(g.id)){item.state='review';item.message='Altro barcode dello stesso capo già selezionato';continue}
-    byId.set(g.id,item);
+   if(same()){
+    const fresh=await cloudRequest();
+    if(same()&&fresh.user?.email===batch.owner&&fresh.db){cloudAccept(fresh,false);if(same())redrawLotKeepingScan();}
    }
-   if(!byId.size){put(batch);return;}
-   if(!same()||!Number.isSafeInteger(revision)||!userCan('products_manage'))throw Error('Revisione o autorizzazione non valida.');
-   submitted=[...byId.values()];for(const item of submitted){item.state='sent';item.message='Esito da verificare';}put(batch);progress(batch);
-   const {data,error}=await appSupabase.rpc('laundry_edit_products',{p_ids:[...byId.keys()],p_patch:{client:tr.to,dept:''},p_revision:revision});
-   if(error){
-    if(error.message==='REVISION_CONFLICT'){for(const item of submitted){item.state='queued';item.message='Conflitto: nessuna modifica eseguita';}put(batch);throw Error('Dati cambiati: riprendi la lista per verificare di nuovo.');}
-    throw Error(error.message||'Esito non confermato');
-   }
-   if(!Array.isArray(data?.updated_ids)||!Array.isArray(data?.unchanged_ids)||!Array.isArray(data?.skipped))throw Error('Risposta incompleta: verifica le schede prima di ripetere.');
-   for(const [id,item] of byId){
-    const skipped=data.skipped.find(x=>x.id===id);
-    if(data.updated_ids.includes(id)){item.state='confirmed';item.message='Cliente trasferito da '+tr.from+' a '+tr.to;}
-    else if(data.unchanged_ids.includes(id)){item.state='confirmed';item.message='Cliente già conforme';}
-    else{item.state='review';item.message=skipped?.reason||'Esito non confermato';}
-   }
-   put(batch);
-   if(same()&&data.user?.email===batch.owner&&data.db){cloudAccept(data,false);if(same())redrawLotKeepingScan();}
   }catch(e){notify('Trasferimento cliente: '+(e.message||'esito da verificare')); }
   finally{
    lotActionBusy=false;
