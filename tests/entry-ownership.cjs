@@ -26,7 +26,7 @@ ctx.lotAtomicRequest=async(action,payload)=>{
 ctx.cloudAccept=result=>{ctx.db=result.db;ctx.current=result.db.lots[0]};
 await ctx.acquireLotProductWithType(1,'FAST',{id:'P'});
 assert.equal(calls.length,1);
-assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),['lot_acquire_new',{lot_id:1,code:'FAST',processing_id:'P',type_id:'T',rental:false,relabel:true}]);
+assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),['lot_acquire_new',{lot_id:1,code:'FAST',processing_id:'P',type_id:'T',rental:false,relabel:true,response_scope:'lot'}]);
 assert.equal(ctx.current.rows.length,1);
 assert.equal(ctx.current.rows[0].relabel,true);
 assert(!ctx.pendingTypeFor(1,'FAST'));

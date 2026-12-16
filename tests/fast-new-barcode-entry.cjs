@@ -56,11 +56,21 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
   await pg.exec(`
    create function laundry_private.laundry_authenticated(a text,p jsonb) returns jsonb language sql as
    $$select laundry_private.laundry_core('{"id":"1","email":"test@example.invalid"}',a,p)$$;
+   create function laundry_private.wash_sync_product_phases() returns void language plpgsql as
+   $$declare l record; next_rows jsonb; changed boolean:=false;
+   begin
+    for l in select * from public.laundry_lots where id::text=current_setting('test.wash_sync_lot',true) loop
+     select jsonb_agg(value||'{"mockPhase":true}'::jsonb) into next_rows from jsonb_array_elements(l.data->'rows');
+     if next_rows is distinct from l.data->'rows' then update public.laundry_lots set data=jsonb_set(data,'{rows}',next_rows) where id=l.id;changed:=true;end if;
+    end loop;
+    if changed then update public.laundry_meta set revision=revision+1 where id;end if;
+   end$$;
    create function laundry_private.wash_batch_control(a text,p jsonb) returns jsonb language plpgsql as
    $$begin
     perform laundry_private.laundry_authenticated('lot_acquire',jsonb_build_object(
      'lot_id',p->'lotId','code',p->'code','revision',p->'revision','processing_id','P'));
     insert into public.test_wash_items values(p->>'code',p->>'programId',p->>'machineId');
+    perform laundry_private.wash_sync_product_phases();
     return laundry_private.laundry_authenticated('snapshot','{}');
    end$$;
   `);
@@ -70,6 +80,9 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
   const sql=fs.readFileSync('supabase/migrations/'+migration,'utf8');
   await pg.exec(sql);
   await pg.exec(sql);
+  const scopedSql=fs.readFileSync('supabase/migrations/20261216110000_scan_new_entry_lot_response.sql','utf8');
+  await pg.exec(scopedSql);
+  await pg.exec(scopedSql);
   const revision=async()=> (await pg.query('select revision from laundry_meta')).rows[0].revision;
   const scan=async(code,params={})=>(await pg.query('select public.laundry_scan_new_entry($1) data',[{
    lot_id:1,code,type_id:'T',processing_id:'P',rental:false,revision:await revision(),...params
@@ -109,9 +122,28 @@ const {PGlite}=require(process.env.PGLITE_PATH||'@electric-sql/pglite');
   await assert.rejects(()=>scan('ARCHIVED',{lot_id:2}),/LOT_NOT_WRITABLE/);
   await pg.exec("select set_config('test.denied','yes',false)");
   await assert.rejects(()=>scan('DENIED'),/PERMISSION_DENIED/);
+  await pg.exec("select set_config('test.denied','no',false)");
   assert.equal((await pg.query("select has_function_privilege('anon','public.laundry_scan_new_entry(jsonb)','execute') as allowed")).rows[0].allowed,false);
   const ordinary=(await pg.query("select laundry_private.laundry_authenticated('snapshot','{}') data")).rows[0].data;
   assert.equal(ordinary.db.lots[0].rows.length,2);
+  const snapshotCount=async()=> (await pg.query('select last_value as count from test_snapshots')).rows[0].count;
+  const priorSnapshots=await snapshotCount(),startingRevision=await revision();
+  const scoped=await scan('SMALL',{response_scope:'lot'});
+  assert.equal(scoped.baseRevision,startingRevision);
+  assert.equal(scoped.products[0].id,'SMALL');
+  assert(scoped.lot.rows.some(r=>r.code==='SMALL'));
+  assert.equal(scoped.db,undefined);
+  assert.equal(await snapshotCount(),priorSnapshots,'a scoped response skips the shared snapshot');
+  await pg.exec("select set_config('test.wash_sync_lot','1',false)");
+  const scopedWash=await scan('SMALL-WASH',{...wash,relabel:true,response_scope:'lot'});
+  assert(scopedWash.lot.rows.some(r=>r.code==='SMALL-WASH'&&r.relabel&&r.mockPhase));
+  assert(scopedWash.repairs.some(r=>r.product_code==='SMALL-WASH'&&r.status==='open'));
+  assert.equal(await snapshotCount(),priorSnapshots);
+  await pg.exec(`insert into laundry_lots values(3,'{"id":3,"rows":[{"code":"OTHER","state":"In lavorazione"}]}');select set_config('test.wash_sync_lot','3',false);`);
+  const shared=await scan('OTHER-LOT',{...wash,response_scope:'lot'});
+  assert(shared.db.lots.find(l=>l.id===3).rows[0].mockPhase);
+  assert.equal(await snapshotCount(),priorSnapshots+1,'an additional changed lot forces the full response');
+  assert(Buffer.byteLength(JSON.stringify(scopedWash))<Buffer.byteLength(JSON.stringify(shared)));
   console.log('PASS new barcode entry, optional sewing request, one snapshot, wash routing, rollback, duplicate and permission checks');
  }finally{await pg.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
