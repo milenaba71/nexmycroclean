@@ -11,7 +11,7 @@ function requestClientDeletion(ids){
  const wanted=new Set(ids),rows=ensureClients().filter(c=>wanted.has(c.id));
  if(!rows.length)return notify('Seleziona almeno un cliente.');
  clientDeletionPending=rows.map(c=>({id:c.id,name:c.name}));
- show(`<h2>Cancella ${rows.length===1?'cliente':rows.length+' clienti'}</h2><p>Confermi la cancellazione definitiva dei clienti elencati? I reparti inutilizzati saranno eliminati insieme al cliente. I clienti con prodotti, lotti, contratti, pianificazioni o collegamenti Airtable saranno mantenuti.</p><ul style="max-height:240px;overflow:auto">${rows.map(c=>`<li>${esc(c.id)} · ${esc(c.name)}</li>`).join('')}</ul><p id="clientDeleteProgress" role="status"></p><form onsubmit="confirmClientDeletion(event)"><div class="wide"><button class="btn" type="submit">Conferma cancellazione</button> <button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div></form>`);
+ show(`<h2>Cancella ${rows.length===1?'cliente':rows.length+' clienti'}</h2><p>La cancellazione è definitiva e comprende i reparti inutilizzati, i programmi ricorrenti e i relativi appuntamenti futuri generati automaticamente e mai modificati. I collegamenti a prodotti, lotti, contratti, Airtable o appuntamenti già usati impediscono la cancellazione.</p><ul style="max-height:240px;overflow:auto">${rows.map(c=>`<li>${esc(c.id)} · ${esc(c.name)}</li>`).join('')}</ul><p id="clientDeleteProgress" role="status"></p><form onsubmit="confirmClientDeletion(event)"><div class="wide"><button class="btn" type="submit">Conferma cancellazione</button> <button class="btn secondary" type="button" onclick="$('#modal').close()">Annulla</button></div></form>`);
 }
 async function refreshClientDeletion(owner){
  await cloudFlush();
@@ -28,7 +28,7 @@ async function deleteConfirmedClient(item,owner){
   if(c.name!==item.name)return 'La ragione sociale è cambiata. Verifica e seleziona di nuovo il cliente.';
   if(serviceContracts(c).length||rentalContracts(c).length)return 'Sono presenti contratti di servizio o noleggio.';
   try{
-   const result=await cloudRequest('catalog_delete',{revision:cloudRevision,kind:'client',id:item.id});
+   const result=await cloudRequest('catalog_delete',{revision:cloudRevision,kind:'client',id:item.id,include_unused_schedules:true});
    if(cloudUser?.email!==owner||result.user?.email!==owner)throw Error('Sessione cambiata.');
    cloudAccept(result,false);
    return null;

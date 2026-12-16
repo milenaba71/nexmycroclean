@@ -31,7 +31,7 @@ async function attempt({conflict=false,replaced=false,blocked=false,uncertain=fa
  try{
   w.eval(source.slice(0,source.indexOf("document.addEventListener('change'")));
   w.requestClientDeletion(['C00117']);
-  assert.match(w.$('#modal').textContent,/Confermi la cancellazione definitiva/);
+  assert.match(w.$('#modal').textContent,/programmi ricorrenti/);
   assert.equal(calls.length,0,'opening the confirmation does not send a deletion');
   await w.confirmClientDeletion({preventDefault(){},target:w.$('#modal form')});
   return {calls,summary:w.$('#modal').textContent};
@@ -42,6 +42,7 @@ async function attempt({conflict=false,replaced=false,blocked=false,uncertain=fa
  let result=await attempt({conflict:true});
  assert.deepEqual(result.calls.map(x=>x.action),[undefined,'catalog_delete',undefined,'catalog_delete']);
  assert.deepEqual(result.calls.filter(x=>x.action).map(x=>x.payload.revision),[7,8]);
+ assert(result.calls.filter(x=>x.action).every(x=>x.payload.include_unused_schedules===true));
  assert.match(result.summary,/1 clienti cancellati su 1/);
  result=await attempt({conflict:true,replaced:true});
  assert.equal(result.calls.filter(x=>x.action).length,1);
