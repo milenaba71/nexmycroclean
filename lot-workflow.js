@@ -71,7 +71,7 @@ function bindAutoScanner(input){
 }
 function newEntryLookupIsCurrent(code){
  return stage==='Entrata'&&activeScanJob?.phase===stage&&activeScanJob.lotId===current?.id
-  &&activeScanJob.rawCode===code&&activeScanJob.missingAtRevision===cloudRevision;
+  &&activeScanJob.rawCode===code&&(activeScanJob.missingAtRevision===cloudRevision||(activeScanJob.entryBatchId&&activeScanJob.batchEntryChoice?.owner===cloudUser?.email&&activeScanJob.entryLookupRevision===cloudRevision));
 }
 function enqueueBarcode(value){if(window.floor?.noWashFoldSaving)return notify('Attendi la conferma della piegatura, poi scansiona per l’uscita.');if(!current)return;if(!lotWritable())return notify('Utente in sola lettura.');let code=resolveBarcode(value);if(!code)return;scanQueue.push({code,rawCode:String(value).trim(),lotId:current.id,phase:stage,processingId:chosenProcessing,washChoice:stage==='Entrata'&&typeof washChoice!=='undefined'?washChoice:undefined});if(typeof cloudPersistPending==='function')cloudPersistPending();renderScanFeedback();return drainBarcodeQueue()}
 // Restore keyboard-scanner focus after the final DOM layout of a registered entry.
@@ -119,12 +119,12 @@ function scanReviewRender(){
 }
 async function drainBarcodeQueue(){
  if(scanningBatch||lotActionBusy||cloudStopped)return;
- scanningBatch=true;
+ scanningBatch=true;let batchLot=null,batchOwner=null;
  try{
   while(scanQueue.length){
    if(current?.id!==scanQueue[0].lotId||stage!==scanQueue[0].phase){notify('Scansioni conservate: torna al lotto '+scanQueue[0].lotId+' · '+scanQueue[0].phase+' per riprenderle.');break}
    const job=scanQueue.shift(),owner=cloudUser?.email;let error=null,started=false;
-   activeScanJob=job;
+   activeScanJob=job;if(job.entryBatchId){batchLot=job.lotId;batchOwner=owner;}
    try{started=scanReviewBegin(job)}catch{
     scanQueue.unshift(job);activeScanJob=null;cloudStopped=true;cloudPersistPending();
     cloudPendingNotice(Error('Memoria locale non disponibile. Scansione non inviata, conservata in coda finché la pagina rimane aperta.'));break;
@@ -146,11 +146,15 @@ async function drainBarcodeQueue(){
    scanResults.unshift({code:job.code,error,phase:job.phase});scanResults=scanResults.slice(0,12);lotPicks.delete(job.code);
    activeScanJob=null;cloudPersistPending();
    if(!needsReview)try{scanReviewClear(job)}catch{/* A stale review is safer than silently losing it. */}
-   if(current?.id===job.lotId)redrawLotKeepingScan();renderScanFeedback();
+   if(current?.id===job.lotId&&!job.entryBatchId)redrawLotKeepingScan();renderScanFeedback();
    if(!error&&job.phase==='Entrata')restoreEntryScanFocus(job.lotId);
    if(cloudStopped)break;
   }
- }finally{activeScanJob=null;scanningBatch=false;renderScanFeedback();if(current){if(stage==='Entrata')restoreEntryScanFocus(current.id);else if(!$('#modal')?.open)$('#scan')?.focus({preventScroll:true})}}
+ }finally{
+  activeScanJob=null;
+  try{if(batchLot!==null&&current?.id===batchLot&&stage==='Entrata'&&cloudUser?.email===batchOwner){await window.EntryBarcodeBatch?.flushCarts(batchLot);if(current?.id===batchLot&&stage==='Entrata'&&cloudUser?.email===batchOwner)redrawLotKeepingScan();}}catch(e){notify('Aggiorna il riepilogo del lotto: '+e.message)}
+  scanningBatch=false;renderScanFeedback();if(current){if(stage==='Entrata')restoreEntryScanFocus(current.id);else if(!$('#modal')?.open)$('#scan')?.focus({preventScroll:true})}
+ }
 }
 function renderScanFeedback(){let el=$('#scanFeedback');if(el)el.innerHTML=`<b>${cloudStopped?'Salvataggio in attesa · scansioni in coda conservate':scanQueue.length?scanQueue.length+' scansioni in coda':scanningBatch?'Registrazione in corso…':'Lettura automatica attiva'}</b>${scanErrors.length?`<details style="color:#b52255;margin:7px 0"><summary>${scanErrors.length} scansioni da controllare</summary>${scanErrors.map(e=>`<div>${esc(e.code)} · ${esc(e.error)}</div>`).join('')}<button class="link" onclick="download(JSON.stringify(scanErrors,null,2),'scansioni-da-controllare.json','application/json')">Scarica scansioni da controllare</button></details>`:''}${scanResults.slice(0,4).map(s=>`<div style="margin-top:5px;color:${s.error?'#b52255':'#345b9d'}">${s.error?'⚠':'✓'} ${esc(s.code)} · ${esc(s.error||s.phase+' salvata su Supabase')}</div>`).join('')}`}
 const timedAlertBeforeQueue=timedProductAlert;

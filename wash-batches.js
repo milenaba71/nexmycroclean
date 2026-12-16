@@ -24,8 +24,8 @@ checkedProcess=async function(code){
  if(!err&&phase==='Entrata'&&stage===phase&&current?.id===lotId&&pair){
   try{
    const batchId=current.rows.find(r=>r.code===resolveBarcode(code))?.washBatchId;
-   await washRpc('read',{lotId});
-   if(current?.id===lotId&&stage===phase)washPopupReady(batchId,pair);
+   if(activeScanJob?.entryBatchId&&window.EntryBarcodeBatch){window.EntryBarcodeBatch.deferCart(lotId,batchId,pair);}
+   else{await washRpc('read',{lotId});if(current?.id===lotId&&stage===phase)washPopupReady(batchId,pair);}
   }catch(e){notify('Entrata salvata. Riepilogo carrelli da aggiornare: '+washMessage(e))}
  }
  return err;
