@@ -2,6 +2,7 @@
   'use strict';
 
   const maxInvitees = 5;
+  const inviteDuration = 90000;
   const connectTimeout = 35000;
   const stun = { urls: 'stun:stun.l.google.com:19302' };
   const labels = { invited: 'Invito inviato', joined: 'In collegamento', declined: 'Invito rifiutato', left: 'Uscito', missed: 'Nessuna risposta' };
@@ -14,6 +15,7 @@
   let pendingPoll;
   let picker;
   let invitation;
+  let silencedInvitation;
   let dismissing;
   let owner;
 
@@ -181,12 +183,14 @@
   }
 
   function hideInvitation() {
+    window.ChatSound?.stopCallRing?.();
     invitation = null;
     banner?.remove();
     banner = null;
   }
 
   function renderInvitation(invites) {
+    if (silencedInvitation && !invites.some(item => item.id === silencedInvitation)) silencedInvitation = null;
     const next = invites.find(item => item.id !== dismissing);
     if (!next) return hideInvitation();
     if (invitation?.id === next.id) return;
@@ -198,18 +202,28 @@
     banner.innerHTML = `<p role="status"></p><div class="video-call-actions">
       <button type="button" class="btn primary">Rispondi</button>
       <button type="button" class="btn secondary">Rifiuta</button>
+      <button type="button" class="btn secondary" data-chat-sound data-call-audio-prompt hidden>Attiva audio</button>
     </div>`;
     banner.querySelector('p').textContent = `${next.host_name} ti invita a una videochiamata.`;
-    const [answer, decline] = banner.querySelectorAll('button');
-    answer.onclick = () => void begin({ invite: next });
+    const [answer, decline, audio] = banner.querySelectorAll('button');
+    answer.onclick = () => {
+      silencedInvitation = next.id;
+      void begin({ invite: next });
+    };
+    audio.onclick = () => void window.ChatSound?.toggle();
     decline.onclick = async () => {
       dismissing = next.id;
+      silencedInvitation = next.id;
       hideInvitation();
       try { await rpc('decline', { id: next.id }); }
       catch (error) { notify('Impossibile rifiutare l’invito. Riprova.'); }
       finally { dismissing = null; void poll(); }
     };
     document.body.append(banner);
+    const remaining = Date.parse(next.created_at) + inviteDuration - Date.now();
+    const duration = Number.isFinite(remaining) ? Math.max(0, Math.min(remaining, inviteDuration)) : inviteDuration;
+    if (silencedInvitation !== next.id) window.ChatSound?.startCallRing?.(duration);
+    window.ChatSound?.render();
   }
 
   function tile(name, local = false) {
@@ -524,11 +538,12 @@
     if (currentOwner !== owner) {
       if (room) finish(room);
       picker = null;
+      silencedInvitation = null;
       hideInvitation();
       dialog?.close();
       owner = currentOwner;
     }
-    if (!currentOwner || pendingPoll || (!room && (document.hidden || guestPage))) return;
+    if (!currentOwner || pendingPoll || (!room && (guestPage || (document.hidden && !window.ChatSound?.ready?.())))) return;
     const request = pendingPoll = {};
     const call = room;
     try {
@@ -606,7 +621,7 @@
   }
 
   document.addEventListener('visibilitychange', () => void poll());
-  window.addEventListener('pagehide', () => { if (room) finish(room); dialog?.close(); });
+  window.addEventListener('pagehide', () => { hideInvitation(); if (room) finish(room); dialog?.close(); });
   if (guestPage) {
     void guestLobby();
   } else {
