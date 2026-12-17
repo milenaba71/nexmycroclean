@@ -22,7 +22,7 @@
   if(lotBusy()||washBusy||dryBusy||cloudBusy)return notify('Attendi la registrazione in corso.');
   const id=++generation;context={...selected,email:cloudUser.email};controller=null;
   const lot=selected.lotId?db.lots.find(l=>l.id===selected.lotId):null;if(selected.lotId&&!lot)return;
-  dialog.innerHTML=`<div class="sewing-guide-heading"><div><h2>🤖 Ti aiuto io</h2><p>${esc(selected.department)}${lot?' · '+esc(lotno(lot)+' · '+lot.client):''}</p></div>${button('Chiudi guida','close')}</div>
+  dialog.innerHTML=`<div class="sewing-guide-heading"><div><h2>NEX Assist · Ti aiuto io</h2><p>${esc(selected.department)}${lot?' · '+esc(lotno(lot)+' · '+lot.client):''}</p></div>${button('Chiudi guida','close')}</div>
    <p class="support-intro">Un passo alla volta: ti aiuto nel reparto in cui stai lavorando.</p>
    <div class="sewing-guide-prompts">${button('Da dove inizio?','priority')}${button('Cosa manca?','remaining')}${button('Ho un problema','problem')}</div>
    <section data-maintenance-due aria-live="polite"></section>
@@ -86,7 +86,7 @@
   if(dialog.open&&contextKey(context)!==contextKey(selected))dialog.close();
   if(existing&&existing.dataset.context===contextKey(selected))return;
   existing?.remove();const host=document.createElement('section');host.id='sewingGuidePanel';host.dataset.lot=selected.lotId;host.dataset.context=contextKey(selected);host.className='sewing-guide-panel';
-  host.innerHTML=isHidden()?button('Riapri guida IA','open'):`<div><strong>La tua guida IA · ${esc(selected.department)}</strong><p>Hai bisogno di una mano? Chiedimi da dove iniziare.</p></div>${button('Ti aiuto io','open')}${button('Chiudi guida','hide')}`;
+  host.innerHTML=isHidden()?button('Riapri guida IA','open'):`<div><strong>NEX Assist · ${esc(selected.department)}</strong><p>Hai bisogno di una mano? Chiedimi da dove iniziare.</p></div>${button('Ti aiuto io','open')}${button('Chiudi guida','hide')}`;
   host.addEventListener('click',event=>{const action=event.target.closest('[data-guide-action]')?.dataset.guideAction;if(action==='open')void open();if(action==='hide')hide(true)});
   const title=document.querySelector('#app .floor-title');if(title)title.after(host);else document.getElementById('app').prepend(host);
  }

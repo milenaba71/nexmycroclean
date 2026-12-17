@@ -184,3 +184,16 @@ body.floor-mode{background:#f2f4f8}body.floor-mode>aside,body.floor-mode header:
 
 #floorProducts .floor-folded-label{display:block;color:#c62828;font-size:16px;font-weight:800;letter-spacing:.03em;margin-bottom:6px}
 .phase-quality{--phase:#0f766e;--phase-pale:#effbf9}
+
+/* Accesso ai corsi separato dai comandi del lotto. */
+.floor-top .floor-brand{display:flex;align-items:center;gap:12px}
+.floor-top .floor-brand>span:last-child{margin:0;color:#203b78;font-size:19px;letter-spacing:0;font-weight:750}
+.floor-top .floor-person{min-width:0;overflow-wrap:anywhere}
+.floor-top .nex-courses{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;flex:none;border-radius:12px;color:#fff;background:#bd0061;text-decoration:none;font-size:17px;font-weight:700}
+.floor-top .nex-courses:hover{background:#97014c}
+.floor-top .nex-courses:focus-visible{outline:3px solid #203b78;outline-offset:3px}
+@media(max-width:650px){
+ .floor-top .floor-brand{flex-direction:column;gap:4px}
+ .floor-top .floor-brand>span:last-child{font-size:13px}
+ .floor-top .nex-courses{gap:5px;padding:0 10px;font-size:16px}
+}
