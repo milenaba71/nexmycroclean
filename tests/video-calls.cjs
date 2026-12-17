@@ -148,8 +148,11 @@ async function run() {
   await pg.exec('reset role');
   const cleanup = (await pg.query('select statement from cron.jobs')).rows[0].statement;
   await pg.exec(cleanup);
-  assert.deepEqual((await pg.query('select id from laundry_private.video_rooms order by id')).rows, [{ id: second }, { id: expiring }]);
-  assert.deepEqual((await pg.query('select * from laundry_private.video_signals')).rows, []);
+  assert.deepEqual((await pg.query('select id from laundry_private.video_rooms where host is not null order by id')).rows, [{ id: second }, { id: expiring }]);
+  assert.equal((await pg.query('select count(*)::int as count from laundry_private.video_signals where sdp is not null')).rows[0].count, 0);
+  assert.equal((await pg.query(`select count(*)::int as count from laundry_private.video_participants q
+    join laundry_private.video_rooms r on r.id = q.room_id where r.host is null and
+    (q.email <> q.peer_id::text or q.guest_token_hash is not null or q.guest_session_hash is not null or q.guest_name is not null or q.seen_at is not null)`)).rows[0].count, 0);
   await pg.close();
   console.log('PASS: group invites, private guest access, one use, expiry, scoped signaling, relay credentials, and cleanup');
 }

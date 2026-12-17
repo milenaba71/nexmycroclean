@@ -1,14 +1,14 @@
 -- Rooms and signaling are private. Audio and video travel through WebRTC.
 create table laundry_private.video_rooms (
  id uuid primary key,
- host text not null,
+ host text,
  created_at timestamptz not null default now(),
  expires_at timestamptz not null default now() + interval '4 hours',
  ended_at timestamptz
 );
 
 create table laundry_private.video_participants (
- room_id uuid not null references laundry_private.video_rooms(id) on delete cascade,
+ room_id uuid not null references laundry_private.video_rooms(id),
  email text not null,
  peer_id uuid not null unique default gen_random_uuid(),
  state text not null check (state in ('invited', 'joined', 'declined', 'left')),
@@ -26,10 +26,10 @@ create table laundry_private.video_signals (
  sender text not null,
  recipient text not null,
  kind text not null check (kind in ('offer', 'answer')),
- sdp text not null check (length(sdp) between 4 and 65536),
+ sdp text check (length(sdp) between 4 and 65536),
  primary key (room_id, sender, recipient, kind),
- foreign key (room_id, sender) references laundry_private.video_participants(room_id, email) on delete cascade,
- foreign key (room_id, recipient) references laundry_private.video_participants(room_id, email) on delete cascade
+ foreign key (room_id, sender) references laundry_private.video_participants(room_id, email) on update cascade,
+ foreign key (room_id, recipient) references laundry_private.video_participants(room_id, email) on update cascade
 );
 
 alter table laundry_private.video_rooms enable row level security;
@@ -171,7 +171,8 @@ begin
    update laundry_private.video_rooms set ended_at = now() where id = room.id and ended_at is null;
   end if;
   update laundry_private.video_participants set state = 'left' where room_id = room.id and email = actor and state = 'joined';
-  delete from laundry_private.video_signals where room_id = room.id and (room.host = actor or actor in (sender, recipient));
+  update laundry_private.video_signals set sdp = null
+  where room_id = room.id and sdp is not null and (room.host = actor or actor in (sender, recipient));
   return jsonb_build_object('ok', true);
  end if;
 
@@ -253,7 +254,7 @@ begin
    'signals', coalesce((select jsonb_agg(jsonb_build_object('peer', q.peer_id, 'type', s.kind, 'sdp', s.sdp))
     from laundry_private.video_signals s join laundry_private.video_participants q on q.room_id=s.room_id and q.email=s.sender
     left join public.laundry_members m on m.email = q.email and m.active
-    where s.room_id = room.id and s.recipient = actor and q.state = 'joined'
+    where s.room_id = room.id and s.recipient = actor and s.sdp is not null and q.state = 'joined'
     and (q.guest_session_hash is not null or m.email is not null)
     and q.seen_at > now() - interval '150 seconds'), '[]'::jsonb));
  end if;
@@ -275,9 +276,25 @@ language sql security definer set search_path = '' as $$ select laundry_private.
 revoke all on function public.laundry_video_guest(text,jsonb) from public, anon, authenticated;
 grant execute on function public.laundry_video_guest(text,jsonb) to anon, authenticated;
 
--- Purge only ephemeral call data, including abandoned rooms after their host lease expires.
-select cron.schedule('mycroclean-expire-video-calls', '*/10 * * * *', $job$
- delete from laundry_private.video_rooms r where r.ended_at is not null or r.expires_at <= now()
- or not exists (select 1 from laundry_private.video_participants h
-  where h.room_id = r.id and h.email = r.host and h.state = 'joined' and h.seen_at > now() - interval '150 seconds');
-$job$);
+-- Clear identities, invitation credentials and connection metadata after a room ends.
+create function laundry_private.video_redact_expired() returns void
+language plpgsql set search_path = '' as $$
+declare expired_ids uuid[];
+begin
+ with expired as (
+  update laundry_private.video_rooms r set host = null, ended_at = coalesce(r.ended_at, now())
+  where r.host is not null and (r.ended_at is not null or r.expires_at <= now()
+   or not exists (select 1 from laundry_private.video_participants h
+    where h.room_id = r.id and h.email = r.host and h.state = 'joined'
+    and h.seen_at > now() - interval '150 seconds'))
+  returning id
+ ) select array_agg(id) into expired_ids from expired;
+
+ if expired_ids is null then return; end if;
+ update laundry_private.video_signals set sdp = null where room_id = any(expired_ids) and sdp is not null;
+ update laundry_private.video_participants set email = peer_id::text, state = 'left', seen_at = null,
+ guest_token_hash = null, guest_session_hash = null, guest_name = null where room_id = any(expired_ids);
+end $$;
+
+revoke all on function laundry_private.video_redact_expired() from public, anon, authenticated;
+select cron.schedule('mycroclean-expire-video-calls', '*/10 * * * *', 'select laundry_private.video_redact_expired();');
