@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Videochiamata | Mycroclean</title>
+  <link rel="stylesheet" href="video-calls.css?v=20261217-schermo">
+</head>
+<body class="video-guest-body">
+  <main class="video-guest-card" data-video-guest-page>
+    <p class="video-guest-brand">Mycroclean</p>
+    <h1>Videochiamata</h1>
+    <p data-guest-status role="status">Verifica dell’invito…</p>
+    <form hidden>
+      <label for="guestName">Il tuo nome</label>
+      <input id="guestName" name="guestName" type="text" autocomplete="name" maxlength="60" required>
+      <button class="btn primary" type="submit">Entra nella videochiamata</button>
+    </form>
+  </main>
+  <script src="vendor/supabase-2.57.4.js"></script>
+  <script src="config.js"></script>
+  <script>
+    const appSupabase = window.supabase.createClient(window.MYCRO_CONFIG.url, window.MYCRO_CONFIG.key, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'mycro-video-guest' }
+    });
+  </script>
+  <script src="video-calls.js?v=20261217-schermo"></script>
+</body>
+</html>
