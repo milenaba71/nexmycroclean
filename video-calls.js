@@ -67,9 +67,11 @@
         <div class="video-call-actions">
           <button type="button" class="btn secondary" data-video-mic aria-pressed="false" disabled>Microfono</button>
           <button type="button" class="btn secondary" data-video-camera aria-pressed="false" disabled>Fotocamera</button>
+          <button type="button" class="btn secondary" data-video-screen aria-pressed="false" hidden disabled>Condividi schermo</button>
           <button type="button" class="btn secondary" data-video-play hidden>Attiva l’audio della chiamata</button>
           <button type="button" class="btn video-call-end" data-video-end>Termina chiamata</button>
         </div>
+        <p class="video-call-status" data-video-screen-status role="status"></p>
       </div>`;
     document.body.append(dialog);
     get('close').onclick = get('cancel').onclick = get('end').onclick = () => closeDialog();
@@ -94,6 +96,7 @@
     };
     get('mic').onclick = () => toggleTracks('audio', 'mic');
     get('camera').onclick = () => toggleTracks('video', 'camera');
+    get('screen').onclick = () => { if (room) void toggleScreen(room); };
     get('play').onclick = () => {
       get('play').hidden = true;
       for (const peer of room?.peers.values() || []) playRemote(room, peer.video);
@@ -219,14 +222,29 @@
     const caption = document.createElement('figcaption');
     caption.textContent = name;
     element.append(video, caption);
+    if (!local && (element.requestFullscreen || video.webkitEnterFullscreen)) {
+      const zoom = document.createElement('button');
+      zoom.type = 'button';
+      zoom.className = 'video-call-zoom';
+      zoom.setAttribute('aria-label', `Ingrandisci il video di ${name}`);
+      zoom.textContent = 'Ingrandisci';
+      zoom.onclick = async () => {
+        try {
+          if (document.fullscreenElement === element) await document.exitFullscreen();
+          else if (element.requestFullscreen) await element.requestFullscreen();
+          else video.webkitEnterFullscreen();
+        } catch { get('screen-status').textContent = 'La visualizzazione a schermo intero non è disponibile.'; }
+      };
+      element.append(zoom);
+    }
     get('grid').append(element);
-    return { element, video };
+    return { element, video, caption };
   }
 
   function setMediaButtons(stream) {
     for (const [kind, control] of [['audio', 'mic'], ['video', 'camera']]) {
       const tracks = stream?.getTracks().filter(track => track.kind === kind && track.readyState === 'live') || [];
-      get(control).disabled = tracks.length === 0;
+      get(control).disabled = tracks.length === 0 || (kind === 'video' && !!room?.screen);
       get(control).setAttribute('aria-pressed', String(tracks.some(track => track.enabled)));
     }
   }
@@ -236,6 +254,74 @@
     const enabled = get(control).getAttribute('aria-pressed') !== 'true';
     for (const track of room.stream.getTracks()) if (track.kind === kind) track.enabled = enabled;
     setMediaButtons(room.stream);
+  }
+
+  function updateScreenButton(call) {
+    const button = get('screen');
+    button.hidden = typeof navigator.mediaDevices?.getDisplayMedia !== 'function';
+    button.disabled = !call.ready || call.screenBusy;
+    button.setAttribute('aria-pressed', String(!!call.screen));
+    button.textContent = call.screen ? 'Interrompi condivisione' : 'Condividi schermo';
+  }
+
+  async function replaceVideo(call, track) {
+    await Promise.all([...call.peers.values()].map(async peer => {
+      try { await peer.videoSender?.replaceTrack(track); }
+      catch (error) { if (call.peers.get(peer.id) === peer && peer.pc.signalingState !== 'closed') throw error; }
+    }));
+  }
+
+  async function restoreCamera(call) {
+    const shared = call.screen;
+    if (!shared) return;
+    call.screen = null;
+    for (const track of shared.getTracks()) track.stop();
+    const camera = call.stream.getVideoTracks()[0];
+    if (camera) camera.enabled = call.cameraWasEnabled;
+    call.local.video.srcObject = call.stream;
+    call.local.caption.textContent = 'Tu';
+    setMediaButtons(call.stream);
+    await replaceVideo(call, camera?.readyState === 'live' ? camera : null);
+  }
+
+  async function toggleScreen(call) {
+    if (!active(call) || !call.ready || call.screenBusy) return;
+    call.screenBusy = true;
+    updateScreenButton(call);
+    const status = get('screen-status');
+    status.textContent = '';
+    try {
+      if (call.screen) {
+        await restoreCamera(call);
+        return;
+      }
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 12, max: 15 } }, audio: false
+      });
+      if (!active(call)) { for (const track of stream.getTracks()) track.stop(); return; }
+      const screen = stream.getVideoTracks()[0];
+      if (!screen) throw Error('VIDEO_SCREEN_UNAVAILABLE');
+      const camera = call.stream.getVideoTracks()[0];
+      call.screen = stream;
+      call.cameraWasEnabled = camera?.enabled ?? false;
+      if (camera) camera.enabled = false;
+      setMediaButtons(call.stream);
+      await replaceVideo(call, screen);
+      if (!active(call)) return;
+      if (screen.readyState !== 'live') { await restoreCamera(call); return; }
+      screen.addEventListener('ended', () => {
+        if (active(call) && call.screen === stream) void toggleScreen(call);
+      }, { once: true });
+      call.local.video.srcObject = stream;
+      call.local.caption.textContent = 'Il tuo schermo';
+    } catch (error) {
+      if (!active(call)) return;
+      await restoreCamera(call).catch(() => {});
+      if (error.name !== 'NotAllowedError') status.textContent = 'Impossibile condividere lo schermo. Riprova.';
+    } finally {
+      call.screenBusy = false;
+      if (active(call)) updateScreenButton(call);
+    }
   }
 
   function callError(error) {
@@ -266,6 +352,8 @@
     get('grid').replaceChildren();
     get('roster').replaceChildren();
     get('play').hidden = true;
+    get('screen-status').textContent = '';
+    updateScreenButton(call);
     get('end').textContent = call.host ? 'Termina chiamata' : 'Esci dalla chiamata';
     setMediaButtons(null);
     status('Attendi l’accesso a microfono e fotocamera…');
@@ -278,7 +366,8 @@
       for (const track of stream.getTracks()) track.addEventListener('ended', () => {
         if (active(call)) setMediaButtons(stream);
       });
-      tile('Tu', true).video.srcObject = stream;
+      call.local = tile('Tu', true);
+      call.local.video.srcObject = stream;
       setMediaButtons(stream);
       status('Collegamento…');
       call.requested = true;
@@ -303,6 +392,7 @@
         get('share').hidden = false;
       }
       call.ready = true;
+      updateScreenButton(call);
       void poll();
     } catch (error) {
       if (active(call)) finish(call, callError(error));
@@ -318,7 +408,9 @@
     const remote = tile(person.guest ? `${person.name} (ospite)` : person.name);
     const peer = { ...remote, pc, id: person.id, offers: call.self < person.id, createdAt: Date.now() };
     call.peers.set(person.id, peer);
-    for (const track of call.stream.getTracks()) pc.addTrack(track, call.stream);
+    for (const track of call.stream.getAudioTracks()) pc.addTrack(track, call.stream);
+    const video = call.screen?.getVideoTracks()[0] || call.stream.getVideoTracks()[0];
+    if (video) peer.videoSender = pc.addTrack(video, call.stream);
     pc.ontrack = event => {
       if (!active(call) || call.peers.get(person.id) !== peer) return;
       peer.video.srcObject = event.streams[0];
@@ -415,6 +507,7 @@
     room = null;
     for (const peer of call.peers.values()) dropPeer(peer);
     for (const track of call.stream?.getTracks() || []) track.stop();
+    for (const track of call.screen?.getTracks() || []) track.stop();
     if (call.requested) void rpc('leave', { id: call.id }, call.owner).catch(() => {});
     get('grid').replaceChildren();
     get('link').value = '';
