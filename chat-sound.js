@@ -1,11 +1,142 @@
-/* Audio stays on this device; no message contents are stored. */
-(function(){
- const S=window.ChatSound={owner:null,enabled:true,context:null,known:new Set(),initialized:false};
- S.sync=function(owner){owner=owner||null;if(S.owner===owner)return;S.owner=owner;S.known.clear();S.initialized=false;S.enabled=true;try{S.enabled=localStorage.getItem('mycroclean.chat.sound:'+owner)!=='off'}catch{}S.render()};
- S.render=function(){document.querySelectorAll('[data-chat-sound]').forEach(b=>{const ready=S.context?.state==='running';b.textContent=!S.enabled?'🔇 Suono disattivato':ready?'🔔 Suono attivo':'🔔 Attiva audio';b.setAttribute('aria-pressed',String(S.enabled&&ready));b.title='Avviso sonoro dei nuovi messaggi su questo dispositivo'})};
- S.unlock=async function(){if(!S.owner||!S.enabled)return false;try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return false;if(!S.context||S.context.state==='closed')S.context=new Audio();if(S.context.state==='suspended')await S.context.resume();S.render();return S.context.state==='running'}catch{return false}};
- S.play=function(){if(!S.owner||!S.enabled||S.context?.state!=='running')return false;try{const ctx=S.context,t=ctx.currentTime;[740,988].forEach((frequency,i)=>{const o=ctx.createOscillator(),gain=ctx.createGain(),start=t+i*.16;o.type='sine';o.frequency.value=frequency;gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(.12,start+.015);gain.gain.exponentialRampToValueAtTime(.001,start+.24);o.connect(gain);gain.connect(ctx.destination);o.onended=()=>{o.disconnect();gain.disconnect()};o.start(start);o.stop(start+.25)});return true}catch{return false}};
- S.receive=function(rows){if(!S.owner)return;let fresh=false;for(const m of rows){if(!S.known.has(m.id))fresh=true;S.known.add(m.id)}if(S.initialized&&fresh)S.play();S.initialized=true};
- S.toggle=async function(){if(!S.owner)return;if(S.enabled&&S.context?.state==='running'){S.enabled=false}else{S.enabled=true;if(!await S.unlock())notify('Audio non disponibile. Controlla il volume e le impostazioni audio del browser.');else S.play()}try{localStorage.setItem('mycroclean.chat.sound:'+S.owner,S.enabled?'on':'off')}catch{}S.render()};
- for(const event of ['pointerdown','keydown'])document.addEventListener(event,e=>{if(e.target?.closest?.('[data-chat-sound]'))return;if(S.enabled&&S.context?.state!=='running')void S.unlock()},{capture:true,passive:true});
+/* Audio stays on this device. */
+(() => {
+  const sound = window.ChatSound = { owner: null, enabled: true, context: null, known: new Set(), initialized: false };
+  let ringUntil = 0;
+  let ringTimer;
+  let stopChime;
+
+  sound.ready = () => !!sound.owner && sound.enabled && sound.context?.state === 'running';
+
+  function tones(frequencies, spacing, length, volume) {
+    const ctx = sound.context;
+    const stop = frequencies.map((frequency, index) => {
+      const tone = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = ctx.currentTime + index * spacing;
+      tone.type = 'sine';
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(volume, start + .015);
+      gain.gain.exponentialRampToValueAtTime(.001, start + length - .01);
+      tone.connect(gain);
+      gain.connect(ctx.destination);
+      const disconnect = () => { tone.disconnect(); gain.disconnect(); };
+      tone.onended = disconnect;
+      tone.start(start);
+      tone.stop(start + length);
+      return () => { tone.onended = null; tone.stop(); disconnect(); };
+    });
+    return () => stop.forEach(cancel => cancel());
+  }
+
+  function pauseRing() {
+    if (ringTimer !== undefined) clearTimeout(ringTimer);
+    ringTimer = undefined;
+    stopChime?.();
+    stopChime = null;
+  }
+
+  function ring() {
+    pauseRing();
+    const remaining = ringUntil - Date.now();
+    if (!sound.ready() || remaining <= 0) return;
+    try { stopChime = tones([660, 880], .26, .23, .18); } catch { return; }
+    ringTimer = setTimeout(ring, Math.min(2300, remaining));
+  }
+
+  sound.startCallRing = duration => {
+    ringUntil = Date.now() + duration;
+    ring();
+  };
+
+  sound.stopCallRing = () => {
+    ringUntil = 0;
+    pauseRing();
+  };
+
+  sound.sync = owner => {
+    owner = owner || null;
+    if (sound.owner === owner) return;
+    sound.stopCallRing();
+    sound.owner = owner;
+    sound.known.clear();
+    sound.initialized = false;
+    sound.enabled = true;
+    try { sound.enabled = localStorage.getItem('mycroclean.chat.sound:' + owner) !== 'off'; } catch {}
+    sound.render();
+  };
+
+  sound.render = () => {
+    const ready = sound.ready();
+    document.querySelectorAll('[data-chat-sound]').forEach(button => {
+      if (button.hasAttribute('data-call-audio-prompt')) {
+        button.hidden = ready;
+        return;
+      }
+      button.textContent = !sound.enabled ? '🔇 Suono disattivato' : ready ? '🔔 Suono attivo' : '🔔 Attiva audio';
+      button.setAttribute('aria-pressed', String(ready));
+      button.title = 'Avvisi sonori per messaggi e videochiamate su questo dispositivo';
+    });
+  };
+
+  function audioStateChanged() {
+    if (!sound.ready()) pauseRing();
+    else if (ringTimer === undefined && ringUntil > Date.now()) ring();
+    sound.render();
+  }
+
+  sound.unlock = async () => {
+    if (!sound.owner || !sound.enabled) return false;
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return false;
+      if (!sound.context || sound.context.state === 'closed') {
+        sound.context = new Audio();
+        sound.context.onstatechange = audioStateChanged;
+      }
+      if (sound.context.state !== 'running') await sound.context.resume();
+      audioStateChanged();
+      return sound.ready();
+    } catch { return false; }
+  };
+
+  sound.play = () => {
+    if (!sound.ready()) return false;
+    try { tones([740, 988], .16, .25, .12); return true; } catch { return false; }
+  };
+
+  sound.receive = rows => {
+    if (!sound.owner) return;
+    let fresh = false;
+    for (const row of rows) {
+      if (!sound.known.has(row.id)) fresh = true;
+      sound.known.add(row.id);
+    }
+    if (sound.initialized && fresh) sound.play();
+    sound.initialized = true;
+  };
+
+  sound.toggle = async () => {
+    const owner = sound.owner;
+    if (!owner) return;
+    if (sound.ready()) {
+      sound.enabled = false;
+      pauseRing();
+    } else {
+      sound.enabled = true;
+      const unlocked = await sound.unlock();
+      if (sound.owner !== owner) return;
+      if (!unlocked) notify('Audio non disponibile. Controlla il volume e le impostazioni audio del browser.');
+      else if (ringUntil <= Date.now()) sound.play();
+    }
+    try { localStorage.setItem('mycroclean.chat.sound:' + owner, sound.enabled ? 'on' : 'off'); } catch {}
+    sound.render();
+  };
+
+  for (const event of ['pointerdown', 'click', 'keydown']) {
+    document.addEventListener(event, e => {
+      if (e.target?.closest?.('[data-chat-sound]')) return;
+      if (sound.enabled && !sound.ready()) void sound.unlock();
+    }, { capture: true, passive: true });
+  }
 })();
