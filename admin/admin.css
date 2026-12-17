@@ -1,0 +1,14 @@
+#panel select{font:inherit;color:inherit;display:block;width:100%;margin-top:5px;border:1px solid #aebed2;background:white;border-radius:9px;padding:10px;height:50px}
+#course{max-width:580px}#totals{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:26px 0 15px}
+.metric{background:white;border:1px solid #dde4ee;padding:18px;border-radius:15px;font-size:15px;font-weight:600}
+.metric:first-child{background:#193965;color:white}.metric:last-child{background:#ffe5f1;color:#98004c}
+.metric b{display:block;font-size:36px;line-height:1.2;margin-bottom:6px}
+#panel article{padding:10px 24px 20px}#panel .row label{flex:1;min-width:0}#panel input{height:50px}
+#count,.note,#info{font-size:15px;margin:16px 0}#list{font-size:16px}
+summary,.detail,.head{display:grid;grid-template-columns:2fr 1.2fr 1.1fr 1fr 18px;gap:14px;align-items:center;padding:17px 10px;border-top:1px solid #e1e7f0}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:hover,details[open] summary{background:#f6f9ff}
+summary:after{content:'+';color:#b00054;font-size:22px}details[open] summary:after{content:'−'}
+small{display:block;color:#526682;font-size:14px;font-weight:400}#list span,#list b{overflow-wrap:anywhere;min-width:0}
+.head{font-weight:bold;background:#edf3fb}.detail{grid-template-columns:2fr 1.2fr 1.1fr 1fr;padding-left:28px;background:#fafcff}
+progress{display:block;max-width:100%;width:112px;accent-color:#bd0061;height:9px}
+@media(max-width:800px){#totals{grid-template-columns:repeat(2,1fr);gap:8px}.metric{padding:12px}.metric:first-child{grid-column:span 2}.metric b{font-size:29px}#panel article{padding:6px 12px}.head{display:none}summary,.detail{grid-template-columns:1fr 1fr;gap:10px;padding:12px 4px;position:relative}summary:after{position:absolute;right:4px;top:8px}summary b,.detail b{grid-column:span 2;padding-right:25px}summary span:before,.detail span:before{content:attr(data-label);font-size:13px;font-weight:650;display:block;color:#536987}#panel .row{display:block}#panel .row label{margin:12px 0}}

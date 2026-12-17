@@ -1,36 +1,5 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const courses=[
- ['generale','Guida generale','Orientati in Vista reparto, consulta i prodotti e usa la chat. Include le funzioni per l’ufficio.','11:15',54,'clean-room-operatore'],
- ['entrata','Controllo in entrata','Registra gli arrivi, scegli il percorso e gestisci codici nuovi, carrelli e segnalazioni.','8:41',32,'controllo-entrata'],
- ['uscita','Controllo in uscita','Verifica i mancanti, il controllo qualità e le uscite singole o con lettore RFID.','6:47',25,'uscita-operatore'],
- ['cucito','Reparto cucito','Segui una riparazione, applica le etichette e controlla i tempi nello storico.','4:36',18,'cucito-operatore'],
- ['noleggio','Noleggio e sostituzioni','Dall’entrata alla consegna del sostitutivo. Gestisci scorta, riuso del tag, piegatura, uscita e conferma al cliente.','12:44',46,'piegatura-operatore'],
- ['piegatura','Piegatura','Scegli il reparto, registra i capi e gestisci gli avvisi di scarto e le letture RFID.','3:28',18,'piegatura-acqua'],
- ['qualita','Controllo qualità','Controlla il campione, registra i difetti e ricontrolla il capo dopo la riparazione.','3:34',18,'qualita'],
- ["lavaggio", "Lavaggio e carrelli", "Dalla preparazione del carrello allo storico dei cicli.", "1:21", 8],
- ["acqua", "Reparto acqua", "Leggi le code, scegli la lavatrice e passa all’asciugatura.", "1:01", 6],
- ["asciugatura", "Asciugatura", "Avvia l’essiccatoio e gestisci interruzioni e fine ciclo.", "1:02", 6],
- ["magazzino", "Magazzino e arrivi", "Registra lo sporco ricevuto e apri il lotto collegato.", "1:04", 6],
- ["manutenzioni", "Guasti e manutenzioni", "Distingui i guasti dalle scadenze periodiche e documenta gli interventi.", "0:58", 6],
- ["consulta", "Consulta prodotti", "Identifica un capo fuori lotto e verifica cliente e proprietà.", "1:05", 6],
- ["mascherine", "Mascherine", "Registra imbustati, differenze e scarichi dalla giacenza.", "1:05", 6],
- ["ddt", "DDT fornitori", "Conta i pezzi rientrati e controlla la sincronizzazione.", "1:04", 6],
- ["chat", "Chat tra colleghi", "Invia note di lotto, vocali e allegati e verifica la lettura.", "1:01", 6],
- ["aiuto", "Ti aiuto io", "Consulta scadenze e ordini e formula domande sul lavoro.", "1:00", 6],
- ["finiti", "Lotti finiti e storico", "Distingui lotti chiusi, lavorati e archiviati.", "1:03", 6],
- ["dashboard", "Dashboard e CEO", "Confronta ingressi mensili, scadenze e ordini residui.", "1:00", 6],
- ["pianificazione", "Pianificazione della produzione", "Conferma le presenze, assegna le fasi e controlla il lavoro residuo.", "1:16", 7],
- ["macchine", "Programmi e macchine", "Configura capacità, durata e compatibilità dei programmi.", "1:14", 7],
- ["anagrafiche", "Clienti e anagrafiche", "Crea una scheda cliente e collega reparti, taglie e tipologie.", "1:01", 6],
- ["prodotti", "Gestione prodotti", "Filtra le schede, modifica i dati e prepara le etichette.", "1:04", 6],
- ["codifica", "Codifica prodotti e piegatura", "Registra il codice e verifica il reparto automatico o quello scelto in scheda.", "2:22", 13],
- ["ordini", "Ordini clienti e Airtable", "Abbina il cliente, apri un lotto e verifica i riferimenti.", "1:03", 6],
- ["resi", "Mancanti e resi", "Segnala un mancante, registra un reso e rimetti in servizio un capo.", "1:07", 6],
- ["sacchetti", "Magazzino sacchetti", "Registra movimenti e imposta i consumi per confezione.", "1:14", 7],
- ["report", "Report e statistiche", "Leggi il cruscotto, i riepiloghi di lotto e i dati per la fatturazione.", "1:19", 7],
- ["utenti", "Utenti e permessi", "Configura i profili e controlla le abilitazioni operative.", "1:14", 7]
-];
 let db,serial=0,localURL,transfer,account;
 const topics={"In reparto": "entrata lavaggio acqua asciugatura piegatura qualita uscita cucito manutenzioni finiti", "Magazzino e ordini": "magazzino mascherine ddt sacchetti ordini", "Prodotti e noleggio": "codifica consulta prodotti anagrafiche noleggio resi", "Organizzazione e report": "dashboard pianificazione macchine report utenti", "Guide e comunicazione": "generale chat aiuto"};
 const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -47,14 +16,48 @@ function filterCatalog(){
 for(const key of Object.keys(topics))$('area').add(new Option(key,key));
 $('area').onchange=filterCatalog;$('find').oninput=filterCatalog;
 $('all').onclick=()=>{$('find').value='';$('area').value='';filterCatalog()};
+let finishView;
+async function record(action,extra={}){
+ const user=account;
+ try{
+  const {data,error}=await db.rpc('nex_training',{action,...extra});
+  if(error)throw error;
+  if(user===account&&action==='visit')$('stats').hidden=!data?.admin;
+ }catch{if(user===account)$('syncError').hidden=false}
+}
+function trackMedia(el,asset,version_id,video){
+ const owner=account,detail={item:asset,version_id};
+ if(!video){
+  el.onload=()=>{if(owner===account&&el.src===localURL)record('pdf',detail)};
+  return ()=>{el.onload=null};
+ }
+ let last='',next=0;
+ function save(){
+  if(owner!==account||!account)return;
+  const segments=[];
+  for(let i=0;i<el.played.length;i++){
+   const a=Math.round(el.played.start(i)*1000),b=Math.round(el.played.end(i)*1000);
+   if(b>a)segments.push([a,b]);
+  }
+  const key=JSON.stringify(segments);
+  if(!segments.length||last===key)return;
+  last=key;
+  for(let i=0;i<segments.length;i+=200)record('mp4',{...detail,segments:segments.slice(i,i+200)});
+ }
+ function tick(){if(el.currentTime>0&&Date.now()>=next){save();next=Date.now()+10000}}
+ el.ontimeupdate=tick;el.onpause=el.onended=save;
+ document.addEventListener('visibilitychange',save);
+ return ()=>{save();document.removeEventListener('visibilitychange',save);el.ontimeupdate=el.onpause=el.onended=null};
+}
 function clearMedia(){
+ finishView?.();finishView=null;
  serial++; transfer?.abort(); transfer=null;
  const v=$('stage').querySelector('video');if(v){v.pause();v.removeAttribute('src');v.load()}
  $('stage').replaceChildren();$('save').hidden=true;$('save').removeAttribute('href');
  if(localURL)URL.revokeObjectURL(localURL);localURL=null;
 }
 function reset(){
- account=null;$('area').value='';$('find').value='';clearMedia();$('viewer').close();$('grid').replaceChildren();$('catalog').hidden=true;
+ $('stats').hidden=$('syncError').hidden=true;clearMedia();account=null;$('area').value='';$('find').value='';$('viewer').close();$('grid').replaceChildren();$('catalog').hidden=true;
 }
 function signedOut(message=''){
  reset();$('leave').hidden=true;$('auth').hidden=false;$('error').hidden=true;$('notice').textContent=message;
@@ -82,7 +85,7 @@ async function media(course,ext){
  const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:new TextEncoder().encode(asset)},key,bytes.subarray(12));
  if(stamp!==serial||!viewer.open)return;
  localURL=URL.createObjectURL(new Blob([decoded],{type:video?'video/mp4':'application/pdf'}));
- const el=document.createElement(video?'video':'iframe');el.title=title;el.src=localURL;
+ const el=document.createElement(video?'video':'iframe');el.title=title;finishView=trackMedia(el,asset,row.file_name,video);el.src=localURL;
  if(video){el.controls=true;el.playsInline=true;el.preload='metadata'}
  $('stage').replaceChildren(el);
  const save=$('save');save.href=localURL;save.download='NEX-Mycroclean-'+id+'.'+ext;save.textContent=video?'Scarica video':'Scarica PDF';save.hidden=false;
@@ -110,7 +113,7 @@ async function showCatalog(session){
  }
  $('grid').append(card)
  }
- filterCatalog();$('catalog').hidden=false;$('error').hidden=true;
+ record('visit');filterCatalog();$('catalog').hidden=false;$('error').hidden=true;
  }catch{if(stamp===serial)$('error').textContent='Accesso ai corsi non disponibile. Verifica la connessione o rientra con un account attivo del gestionale.'}
 }
 $('viewer').onclose=clearMedia;$('closeBtn').onclick=()=>$('viewer').close();
@@ -126,7 +129,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 (async()=>{
  try{
  db=window.supabase.createClient(window.MYCRO_CONFIG.url,window.MYCRO_CONFIG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
- db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT')signedOut();else if(event==='SIGNED_IN'&&account&&session?.user.id!==account){reset();setTimeout(()=>showCatalog(session),0)}});
+ db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){account=null;signedOut()}else if(event==='SIGNED_IN'&&account&&session?.user.id!==account){account=null;reset();setTimeout(()=>showCatalog(session),0)}});
  const r=await db.auth.getSession();await showCatalog(r.data.session)
  }catch{$('error').textContent='Impossibile collegarsi al gestionale. Ricarica la pagina.'}
 })();
