@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 const source=require('node:module').stripTypeScriptTypes(fs.readFileSync('supabase/functions/mycroclean-assistant/index.ts','utf8').replace("import './maintenance-core.js';",'').replace("import './airtable-orders-core.js';",''));
-async function run({denied=false,failData=false,badSource=false,cartQuestion=false,dueQuestion=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,ownership=false,canEdit=true,badTool=false,modelFailure=false,incomplete=false}={}){
+async function run({denied=false,failData=false,badSource=false,cartQuestion=false,dueQuestion=false,startQuestion=false,body={question:'Chi sta facendo il controllo in entrata oggi?',history:[]},edit=false,ownership=false,canEdit=true,badTool=false,modelFailure=false,incomplete=false}={}){
  let handler,requests=[],step=0;
  vm.runInNewContext(source,{MaintenanceCore:require("../supabase/functions/mycroclean-assistant/maintenance-core.js"),Response,AbortSignal,Date,JSON,String,Set,Array,Object,Number,Error,console:{warn:()=>{}},Deno:{env:{get:k=>k==='PRODUCT_PHOTO_OPENAI_KEY'?'fake':'https://example.test'},serve:f=>handler=f},fetch:async(url,options)=>{
   const b=JSON.parse(options.body);requests.push({url,body:b});
@@ -9,6 +9,7 @@ async function run({denied=false,failData=false,badSource=false,cartQuestion=fal
    if(url.includes('knowledge'))return Response.json({canTrain:false,total:1});
    if(url.includes('quota'))return Response.json({allowed:true,remaining:null,canEdit});
    if(failData)return Response.json({}, {status:503});
+   if(url.includes('laundry_assistant_work_start'))return Response.json({asOf:'2026-07-14T10:00:00Z',people:[{name:'Nina Test',firstWork:{dateRome:'14/07/2026',timeRome:'08:01:00',lot:100,event:'scan',phase:'fold'}}]});
    if(url.includes('laundry_ordinary_maintenance'))return Response.json({
     today:'2026-12-14',machines:[{id:'m',name:'Lavatrice ad acqua'}],
     plans:[
@@ -25,16 +26,22 @@ async function run({denied=false,failData=false,badSource=false,cartQuestion=fal
   if(incomplete)return Response.json({status:'incomplete',output:[]});
   step++;
   let call;
-  if(step===1&&dueQuestion)call={name:'maintenance_due',arguments:JSON.stringify({query:'acqua',days:7})};
+  if(step===1&&startQuestion)call={name:'recorded_work_start',arguments:JSON.stringify({user:'Nina Test',period:'2026-07-14',phase:'fold',lot:null})};
+  else if(step===1&&dueQuestion)call={name:'maintenance_due',arguments:JSON.stringify({query:'acqua',days:7})};
   else if(step===1&&ownership)call={name:'prepare_lot_customer_ownership',arguments:'{}'};
   else if(step===1)call={name:badTool?'execute_sql':edit?'prepare_edit':'operational_context',arguments:JSON.stringify(badTool?{query:'drop'}:edit?{entity:'product',target:'A',field:'size',value:'XL'}:{scope:cartQuestion?'machines':'activity',query:cartQuestion?'20244720V':'',lot:cartQuestion?117:null,includeArchived:false})};
-  else if(step===2&&!edit&&!ownership&&!cartQuestion&&!dueQuestion)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
-  return Response.json({status:'completed',output:[{type:'reasoning',id:'reason'+step,summary:[],encrypted_content:'test-encrypted'},call?{type:'function_call',call_id:'call'+step,name:call.name,arguments:call.arguments}:{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({answer:failData?'Non posso verificare i dati.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||ownership||failData?[]:cartQuestion||dueQuestion?['source-1']:['source-1','source-2']})}]}]});
+  else if(step===2&&!edit&&!ownership&&!cartQuestion&&!dueQuestion&&!startQuestion)call={name:'recorded_work',arguments:JSON.stringify({user:'',period:'today',phase:'entry',lot:null})};
+  return Response.json({status:'completed',output:[{type:'reasoning',id:'reason'+step,summary:[],encrypted_content:'test-encrypted'},call?{type:'function_call',call_id:'call'+step,name:call.name,arguments:call.arguments}:{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({answer:failData?'Non posso verificare i dati.':startQuestion?'Prima piegatura alle 08:01 nel lotto 100.':'Massimi Maurice: 84 capi registrati. Sessione aperta nel lotto 80; non prova presenza attuale.',sourceIds:badSource?['invented']:edit||ownership||failData?[]:cartQuestion||dueQuestion||startQuestion?['source-1']:['source-1','source-2']})}]}]});
  }});
  const response=await handler(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify(body)}));return {status:response.status,data:await response.json(),requests};
 }
 (async()=>{
  let r=await run();assert.equal(r.status,200);assert.equal(r.data.remaining,null);assert.equal(r.data.sources.length,2);assert(r.requests.some(r=>r.url.includes('assistant_work')));assert(r.requests.some(r=>r.url.includes('assistant_context')));assert.equal(r.requests.filter(r=>r.body.p_consume).length,1);
+ const firstLot=await run({startQuestion:true,body:{question:'A che ora ha iniziato il primo lotto?',history:[{role:'user',content:'Piegatura di Nina Test il 14 luglio 2026'}]}});
+ assert.equal(firstLot.status,200);
+ assert.deepEqual(firstLot.requests.find(r=>r.url.endsWith('/laundry_assistant_work_start')).body,{p_user:'Nina Test',p_period:'2026-07-14',p_phase:'fold',p_lot:null});
+ assert(firstLot.requests.filter(r=>r.url.includes('openai.com')).at(-1).body.input.some(item=>item.type==='function_call_output'&&item.output.includes('08:01:00')));
+ assert.equal(firstLot.data.sources[0].title,'Inizio del lavoro registrato · Nina Test');
  assert(r.requests.filter(r=>!r.url.includes('/rpc/')).every(r=>r.body.store===false));
  const models=r.requests.filter(r=>r.url.includes('openai.com'));assert(models.every(r=>r.url.endsWith('/responses')&&r.body.model==='gpt-6.2-astra'&&r.body.reasoning.effort==='medium'));assert(models[1].body.input.some(i=>i.type==='reasoning'&&i.encrypted_content==='test-encrypted'));assert(models[1].body.input.some(i=>i.type==='function_call_output'&&i.call_id==='call1'));assert(models[0].body.tools.every(t=>t.type==='function'&&t.name&&!t.function));
  r=await run({modelFailure:true});assert.equal(r.status,502);assert.equal(r.requests.filter(r=>r.url.includes('openai.com')).length,1,'no silent fallback to weaker model');
