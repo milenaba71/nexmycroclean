@@ -31,6 +31,6 @@ let resolvePermission;w.navigator.mediaDevices.getUserMedia=()=>new Promise(reso
 const voiceMarkup=C.attachmentHtml({attachments:[{name:'Vocale-test.m4a',path:'private/file',size:5}]},0);assert(voiceMarkup.includes('Ascolta vocale'));assert(voiceMarkup.includes('Scarica'));
 w.HTMLMediaElement.prototype.play=async function(){this.onplay?.()};w.HTMLMediaElement.prototype.pause=function(){};
 const playback=d.createElement('div');playback.innerHTML=voiceMarkup;d.body.append(playback);await C.voice.play(playback.querySelector('[data-audio-path]'));assert(playback.querySelector('audio[controls]'));assert.equal(downloads.at(-1),'private/file');
-w.standaloneLogin();assert(!modal.open);assert.equal(C.messages.length,0);assert.equal(C.voice.urls.size,0);
+w.standaloneLogin();assert(!modal.open);assert.equal(C.messages.length,0);assert.equal(C.voice.urls.size,0);assert(playback.querySelector('[data-audio-path]:not(:disabled)'));assert(!playback.querySelector('audio'));
 await new Promise(r=>setImmediate(r));dom.window.close();console.log('PASS: chat regressions, recording, stop, discard, preview, voice send, denied/cancelled permissions and logout cleanup');
 })().catch(e=>{console.error(e);process.exitCode=1});

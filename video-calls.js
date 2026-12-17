@@ -583,14 +583,18 @@
 
   function mount(root) {
     const toolbar = root?.querySelector('.chat-main-toolbar');
-    if (!toolbar || toolbar.querySelector('[data-video-launch]')) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'floor-button video-call-launch';
-    button.dataset.videoLaunch = '';
-    button.textContent = 'Videochiamata';
+    if (!toolbar) return;
+    let button = toolbar.querySelector('[data-video-launch]');
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'floor-button video-call-launch';
+      button.dataset.videoLaunch = '';
+      button.textContent = 'Videochiamata';
+      toolbar.firstElementChild?.after(button);
+    }
     button.onclick = () => void choosePeople();
-    toolbar.firstElementChild?.after(button);
+    button.hidden = false;
   }
 
   async function guestLobby() {
