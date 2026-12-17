@@ -88,6 +88,19 @@ async function media(course,ext){
  const el=document.createElement(video?'video':'iframe');el.title=title;finishView=trackMedia(el,asset,row.file_name,video);el.src=localURL;
  if(video){el.controls=true;el.playsInline=true;el.preload='metadata'}
  $('stage').replaceChildren(el);
+ if(video && (id==='entrata'||id==='chat')){
+  const chapters=id==='entrata'?[[259.9,'4:20 · Scansione multipla'],[318.8,'5:19 · Trasferisci cliente']]:[[53.9,'0:54 · Invita un ospite']];
+  el.addEventListener('loadedmetadata',()=>{
+   if(stamp!==serial||Math.abs(el.duration-(id==='entrata'?669:88))>1)return;
+   const links=document.createElement('div');links.className='row';
+   for(const [time,label] of chapters){
+    const jump=document.createElement('button');jump.type='button';jump.textContent=label;
+    jump.onclick=()=>{el.currentTime=time;el.play().catch(()=>el.focus())};
+    links.append(jump);
+   }
+   $('stage').append(links);
+  },{once:true});
+ }
  const save=$('save');save.href=localURL;save.download='NEX-Mycroclean-'+id+'.'+ext;save.textContent=video?'Scarica video':'Scarica PDF';save.hidden=false;
  }catch(e){if(stamp===serial)$('stage').textContent=e.message==='access'?'Accesso non disponibile. Ricarica la pagina e verifica la sessione.':'Caricamento non riuscito. Chiudi e riprova.'}
 }
@@ -105,7 +118,7 @@ async function showCatalog(session){
  card.dataset.topic=topic;
  card.dataset.find=normalize([id,title,description,topic].join(' '));
 
- const band='<div class="band"><span>'+topic+'</span><b>'+String(courses.indexOf(course)+1).padStart(2,'0')+'</b></div>';
+ const band='<div class="band"><svg width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="./icone.svg#'+id+'"></use></svg><span>'+topic+'</span><b>'+String(courses.indexOf(course)+1).padStart(2,'0')+'</b></div>';
  card.innerHTML=band+'<div class="copy"><h2>'+title+'</h2><p>'+description+'</p><div class="meta">Video '+time+'　·　PDF '+pages+' pagine</div><div class="row"></div></div>';
  for(const ext of ['mp4','pdf']){
  const b=document.createElement('button');b.textContent=ext==='mp4'?'Guarda video':'Apri PDF';b.setAttribute('aria-label',b.textContent+' · '+title);

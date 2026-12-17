@@ -1,6 +1,6 @@
 const courses=[
  ['generale','Guida generale','Orientati in Vista reparto, consulta i prodotti e usa la chat. Include le funzioni per l’ufficio.','11:15',54,'clean-room-operatore'],
- ['entrata','Controllo in entrata','Registra gli arrivi, scegli il percorso e gestisci codici nuovi, carrelli e segnalazioni.','8:41',32,'controllo-entrata'],
+ ['entrata','Controllo in entrata','Scansione multipla barcode e trasferimento tra clienti, con o senza entrata nel lotto. Guida da pagina 17.','11:09',39,'controllo-entrata'],
  ['uscita','Controllo in uscita','Verifica i mancanti, il controllo qualità e le uscite singole o con lettore RFID.','6:47',25,'uscita-operatore'],
  ['cucito','Reparto cucito','Segui una riparazione, applica le etichette e controlla i tempi nello storico.','4:36',18,'cucito-operatore'],
  ['noleggio','Noleggio e sostituzioni','Dall’entrata alla consegna del sostitutivo. Gestisci scorta, riuso del tag, piegatura, uscita e conferma al cliente.','12:44',46,'piegatura-operatore'],
@@ -14,7 +14,7 @@ const courses=[
  ["consulta", "Consulta prodotti", "Identifica un capo fuori lotto e verifica cliente e proprietà.", "1:05", 6],
  ["mascherine", "Mascherine", "Registra imbustati, differenze e scarichi dalla giacenza.", "1:05", 6],
  ["ddt", "DDT fornitori", "Conta i pezzi rientrati e controlla la sincronizzazione.", "1:04", 6],
- ["chat", "Chat tra colleghi", "Invia note di lotto, vocali e allegati e verifica la lettura.", "1:01", 6],
+ ["chat", "Chat e videochiamate", "Scrivi, invia vocali e allegati, avvia una videochat e invita un ospite esterno con un link.", "1:28", 7],
  ["aiuto", "Ti aiuto io", "Consulta scadenze e ordini e formula domande sul lavoro.", "1:00", 6],
  ["finiti", "Lotti finiti e storico", "Distingui lotti chiusi, lavorati e archiviati.", "1:03", 6],
  ["dashboard", "Dashboard e CEO", "Confronta ingressi mensili, scadenze e ordini residui.", "1:00", 6],
