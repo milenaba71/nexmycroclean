@@ -73,7 +73,9 @@
         button.hidden = ready;
         return;
       }
-      button.textContent = !sound.enabled ? '🔇 Suono disattivato' : ready ? '🔔 Suono attivo' : '🔔 Attiva audio';
+      const caption = button.querySelector('[data-chat-sound-caption]');
+      if (caption) caption.textContent = ready ? 'Suoneria attiva' : sound.enabled ? 'Attiva suoneria' : 'Suoneria spenta';
+      else button.textContent = !sound.enabled ? '🔇 Suono disattivato' : ready ? '🔔 Suono attivo' : '🔔 Attiva audio';
       button.setAttribute('aria-pressed', String(ready));
       button.title = 'Avvisi sonori per messaggi e videochiamate su questo dispositivo';
     });
