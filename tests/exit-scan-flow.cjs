@@ -7,8 +7,8 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
 (async()=>{
  const dom=new JSDOM('<div id="floorScanOutcome"></div><input id="scan"><button id="register" onclick="scanCode()">Registra codice</button><dialog id="modal"></dialog>',{runScripts:'dangerously',url:'https://test.invalid'}),w=dom.window;
  let writes=0,dirty=false,lookupFailure=false,released=true,hang=false,clock=null,acceptSave=true;
- const products=[1,2,3,4].map(i=>({id:'internal-'+i,barcode:'PRINT-'+i,name:'Operatore esempio '+i,wash:81,max:80,raw:{SCARTO:'SI'}}));
- const rows=products.map(g=>({code:g.id,state:'In lavorazione',completed:true,foldedAt:'2026-01-01',washed:true,washBatchId:'batch',discard:true,discardForReturn:true,dryState:'done'}));
+ const products=[1,2,3,4].map(i=>({id:'internal-'+i,barcode:'PRINT-'+i,name:'Operatore esempio '+i,wash:4,max:80,raw:{}}));
+ const rows=products.map(g=>({code:g.id,state:'In lavorazione',completed:true,foldedAt:'2026-01-01',washed:true,washBatchId:'batch',dryState:'done'}));
  const server=JSON.parse(JSON.stringify(rows));
  const cloudUser={email:'operator@example.invalid'},copyRows=()=>JSON.parse(JSON.stringify(server));
  const F={active:true,screen:'lot',phase:'out',feedback:{tone:'done',title:'FATTO',message:'Capo precedente'},ack:0};
@@ -27,7 +27,10 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
  w.eval(workflow.slice(workflow.indexOf('function scanReviewPrefix()'),workflow.indexOf('\nfunction renderScanFeedback()')));
  w.eval(line(operator,'function exitDisplayRows()'));
  w.eval(operator.slice(operator.indexOf('function foldCounterMarkup'),operator.indexOf('const foldDiscardMessage')));
- w.eval(line(operator,'const oldChecked='));
+ const discard=fs.readFileSync('discard.js','utf8');
+ w.eval(discard.slice(0,discard.indexOf('function lotDiscardCell')));
+ w.yes=value=>value==='SI';
+ w.eval(operator.slice(operator.indexOf('function exitRegisteredMessage'),operator.indexOf('const oldEnqueue=')));
  w.eval(quality.slice(quality.indexOf('const beforeQualityScan='),quality.indexOf('const beforeRequest=')));
  w.eval(paging.slice(paging.indexOf('async function productsLookupForScan'),paging.indexOf('// Legacy aggregate')));
  w.bindAutoScanner(w.$('#scan'));
@@ -82,6 +85,32 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
  released=false;input.value='PRINT-1';button.click();await settled();assert.equal(writes,6);assert.equal(server[0].state,'In lavorazione');
  released=true;input.value='PRINT-1';button.click();await settled();assert.equal(writes,7);assert.equal(server[0].state,'Uscito');assert.equal(products[0].wash,beforeWash);
  console.log('PASS exit-row no-wash folding, correct status, current tag, saved operator, phase restoration, duplicate/permission/intervention/concurrency/network guards and subsequent quality-gated exit');
+
+ // A discarded garment with an unrecorded owner needs explicit confirmation.
+ Object.assign(products[0],{rental:null,client:'Cliente esempio',raw:{SCARTO:'SI'}});
+ Object.assign(rows[0],{state:'Entrato',completed:false,foldedAt:null,washed:false,discard:true});
+ server[0]=JSON.parse(JSON.stringify(rows[0]));
+ const modal=w.$('#modal');
+ Object.assign(w,{yes:value=>value==='SI',show:html=>{modal.innerHTML=html;modal.open=true},
+  sewingApplyResult:data=>{Object.assign(rows[0],data.lot.rows[0]);w.cloudBase={lots:[{id:1,rows:copyRows()}]};w.cloudRevision=data.revision},
+  appSupabase:{rpc:async(action,args)=>{
+   assert.equal(action,'laundry_return_discard');assert.equal(args.p_code,'internal-1');assert.equal(args.p_confirm_customer,true);
+   assert.equal(args.p_revision,1);writes++;
+   server[0]={...server[0],state:'Uscito',discardReturnedAt:'2026-12-18T10:00:00Z'};
+   return {data:{lot:{id:1,rows:copyRows()},revision:2}};
+  }}});
+ modal.close=()=>{modal.open=false;modal.dispatchEvent(new w.Event('close'))};
+ const waitForConfirm=async()=>{for(let n=0;n<100;n++){if(modal.open)return;await new Promise(r=>setTimeout(r,5))}throw Error('Missing discard confirmation')};
+ released=false;input.value='PRINT-1';button.click();await waitForConfirm();
+ assert.equal(w.$('#discardConfirmSave').disabled,true);
+ w.$('#discardConfirmCancel').click();await settled();assert.equal(writes,7);
+ input.value='PRINT-1';button.click();await waitForConfirm();
+ w.$('#discardConfirmOwnership').click();assert.equal(w.$('#discardConfirmSave').disabled,false);
+ w.$('#discardConfirmSave').click();await settled();
+ assert.equal(writes,8);assert.equal(server[0].completed,false);assert.equal(products[0].wash,beforeWash);
+ assert.match(w.$('#floorScanOutcome').textContent,/4 \/ 4.*Restituzione come scarto registrata per PRINT-1/);
+ input.value='PRINT-1';button.click();await settled();assert.equal(writes,8);
+ assert.match(w.$('#floorScanOutcome').textContent,/GIÀ USCITO/);
  dom.window.close();
  console.log('PASS actual button, Enter, Tab, uncached barcodes, counts, duplicates, quality rejection, visible network failure, read timeout, retired-tag rejection, successful next scan and listed folding with a replaced tag');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -10,7 +10,11 @@ function timedProductAlert(title,lines,seconds,code){return new Promise(resolve=
 async function warningCheck(code){
  const garment=db.garments.find(g=>g.id===code);
  if(!garment)return null;
- const allowDiscard=stage==='Entrata'&&garment.rental===false;
+ let allowDiscard=stage==='Entrata'&&garment.rental===false;
+ if(stage==='Entrata'&&garment.rental==null&&yes(garment.raw?.SCARTO)){
+  if(!await confirmCustomerDiscard(garment,false))return 'Entrata annullata.';
+  allowDiscard=true;
+ }
  const warnings=productWarnings(garment,allowDiscard);
  if(warnings.length&&!await timedProductAlert('Attenzione prodotto',warnings,5,code))return 'Operazione annullata.';
  const row=current?.rows.find(r=>r.code===code);

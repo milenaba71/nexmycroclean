@@ -85,6 +85,9 @@ const beforeQualityScan=checkedProcess;
 checkedProcess=async function(code){
  if(stage==='Uscita'&&current?.rows.some(r=>r.code===code&&r.state!=='Uscito')){
   if(current.rows.some(r=>r.code===code&&r.held))return qualityScanBlocked(code,'Capo trattenuto. Togli la spunta Trattenuto in Segnalazioni e note prima di registrare l’uscita.');
+  const row=current.rows.find(r=>r.code===code);
+  const garment=db.garments.find(g=>g.id===code);
+  if(customerDiscardReturnCandidate(row,garment))return beforeQualityScan.apply(this,arguments);
   const id=current.id;
   try{await cloudFlush();const q=await Q.rpc('read',{lot_id:id,scan_code:code});
    if(current?.id!==id||stage!=='Uscita')return 'Schermata cambiata: scansione non registrata.';

@@ -7,12 +7,17 @@ const ctx={
  productBarcode:garment=>garment?.id,
 };
 const warnings=[];
+let confirmDiscard=false,discardPrompts=0;
 vm.createContext(ctx);
 const alerts=fs.readFileSync('alerts.js','utf8');
 vm.runInContext(alerts.slice(0,alerts.indexOf('async function checkedProcess')),ctx);
 ctx.timedProductAlert=async(title,items)=>{warnings.push(Array.from(items));return false};
 const discard=fs.readFileSync('discard.js','utf8');
 vm.runInContext(discard.slice(discard.indexOf('function productAtWashLimit'),discard.indexOf('function lotDiscardCell')),ctx);
+ctx.confirmCustomerDiscard=async(garment,returning)=>{
+ assert.equal(garment,owned);assert.equal(returning,false);discardPrompts++;
+ return confirmDiscard;
+};
 const workflow=fs.readFileSync('lot-workflow.js','utf8');
 vm.runInContext(workflow.slice(workflow.indexOf('checkedProcess=async function'),workflow.indexOf('\nfunction bindAutoScanner')),ctx);
 const operator=fs.readFileSync('operator-view.js','utf8');
@@ -42,11 +47,21 @@ ctx.acquireLotProductWithType=async(lotId,code,processing)=>{
  assert.equal(ctx.current.rows.length,1);
 
  ctx.current.rows=[];
- for(const rental of [true,null,undefined]){
+ owned.rental=true;
+ assert.equal(await ctx.checkedProcess(owned.id),'Operazione annullata.');
+ assert.deepEqual(warnings.at(-1),['Prodotto segnato come SCARTO.']);
+ for(const rental of [null,undefined]){
   owned.rental=rental;
-  assert.equal(await ctx.checkedProcess(owned.id),'Operazione annullata.');
-  assert.deepEqual(warnings.at(-1),['Prodotto segnato come SCARTO.']);
+  assert.equal(await ctx.checkedProcess(owned.id),'Entrata annullata.');
+  assert.equal(ctx.current.rows.length,0);
+  confirmDiscard=true;
+  assert.equal(await ctx.checkedProcess(owned.id),null);
+  assert.equal(ctx.current.rows.length,1);
+  assert.equal(owned.rental,rental);
+  assert.equal(owned.raw.SCARTO,'SI');
+  ctx.current.rows=[];confirmDiscard=false;
  }
+ assert.equal(discardPrompts,4);
  owned.rental=false;
  owned.raw.ALLERGICO='SI';
  assert.equal(await ctx.checkedProcess(owned.id),'Operazione annullata.');

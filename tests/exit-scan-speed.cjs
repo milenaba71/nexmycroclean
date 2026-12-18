@@ -5,6 +5,8 @@ const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
  c.activeScanJob=null;vm.createContext(c);const flow=fs.readFileSync('lot-workflow.js','utf8');vm.runInContext(flow.slice(flow.indexOf('function newEntryLookupIsCurrent('),flow.indexOf('function enqueueBarcode(')),c);
  const custodySource=fs.readFileSync('missing-returns.js','utf8');const start=custodySource.indexOf('const checkedProcessBeforeCustody=');vm.runInContext(custodySource.slice(start,custodySource.indexOf('\n',start)),c);
  const mismatch=fs.readFileSync('lot-mismatch-alert.js','utf8');vm.runInContext(mismatch.slice(mismatch.indexOf('const checkedBeforeLotMismatch'),mismatch.indexOf('const lotMismatchStyle')),c);
+ const discard=fs.readFileSync('discard.js','utf8');vm.runInContext(discard.slice(0,discard.indexOf('function lotDiscardCell')),c);
+ c.yes=value=>value==='SI';
  const q=fs.readFileSync('lot-quality.js','utf8');vm.runInContext(q.slice(q.indexOf('const beforeQualityScan='),q.indexOf('const beforeRequest=')),c);
  for(let i=0;i<130;i++)assert.equal(await c.checkedProcess('A'),null);
  assert.equal(writes,130);assert.equal(calls.filter(x=>x==='snapshot').length,0);assert.equal(calls.filter(x=>Array.isArray(x)&&x[2].scan_code==='A').length,130);
