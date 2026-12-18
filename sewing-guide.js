@@ -7,7 +7,7 @@
  const isHidden=()=>{try{return sessionStorage.getItem(key())==='true'}catch{return false}};
  const hide=value=>{try{sessionStorage.setItem(key(),String(value))}catch{};document.getElementById('sewingGuidePanel')?.remove();refresh()};
  const currentContext=()=>{
-  if(!allowed()||!window.floor?.active)return null;
+  if(!allowed()||!window.floor?.active||floor.screen==='home'||(floor.screen==='lots'&&floor.phase==='entry'))return null;
   const screen=floor.screen,phase=floor.phase;
   const department=screen==='repair'||screen==='repairs'?'Reparto cucito':screen==='lot'||screen==='lots'?({entry:'Controllo entrata',fold:'Piegatura · '+({clean:'Clean room',water:'Acqua',site:'Cantieri'}[floor.foldDepartment]||'Indumenti'),out:'Uscita',wash:'Lavaggio'}[phase]||'Produzione'):({water:'Reparto acqua',machines:'Lavaggio e asciugatura',maintenance:'Manutenzione',mask:'Mascherine',labels:'Etichette',ddt:'DDT fornitori',work:'Il mio lavoro',products:'Consulta prodotti',home:'Produzione',chat:'Chat aziendale',instructions:'Istruzioni'}[screen]||'Produzione');
   const lotId=screen==='repair'?Number(repairLotId):screen==='lot'?Number(current?.id):null;
