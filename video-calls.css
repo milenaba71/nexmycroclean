@@ -169,3 +169,37 @@
 .video-guest-body .btn.primary { margin-top: 6px; border-color: #a30060; background: #a30060; color: #fff; }
 .video-guest-body .btn:disabled { opacity: .5; cursor: default; }
 .video-guest-body .btn.video-call-end { background: #b42335; color: #fff; }
+
+/* Lo stesso stato accessibile dei pulsanti governa anche le icone. */
+.video-call-actions .btn.video-device {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 60px;
+  min-width: 108px;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 1.2;
+  border-radius: 14px;
+}
+.video-device svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.video-call-actions .btn.video-device[aria-pressed='false'] {
+  background: #fff0ef;
+  color: #a1202d;
+  border-color: #efbabc;
+}
+.video-device[aria-pressed='true'] .video-device-slash { display: none; }
+.video-device-slash { stroke-width: 2.6; }
+@media (max-width: 540px) {
+  .video-call-actions .btn.video-device { flex: 1 1 40%; }
+}

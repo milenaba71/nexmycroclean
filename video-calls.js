@@ -67,8 +67,22 @@
         <div class="video-call-grid" data-video-grid></div>
         <ul class="video-call-roster" data-video-roster aria-label="Partecipanti e inviti"></ul>
         <div class="video-call-actions">
-          <button type="button" class="btn secondary" data-video-mic aria-pressed="false" disabled>Microfono</button>
-          <button type="button" class="btn secondary" data-video-camera aria-pressed="false" disabled>Fotocamera</button>
+          <button type="button" class="btn secondary video-device" data-video-mic aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="13" rx="3"/>
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/>
+              <path class="video-device-slash" d="M2 2l20 20"/>
+            </svg>
+            Microfono
+          </button>
+          <button type="button" class="btn secondary video-device" data-video-camera aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="5" width="13" height="14" rx="2"/>
+              <path d="M15 10l7-4v12l-7-4"/>
+              <path class="video-device-slash" d="M2 2l20 20"/>
+            </svg>
+            Videocamera
+          </button>
           <button type="button" class="btn secondary" data-video-screen aria-pressed="false" hidden disabled>Condividi schermo</button>
           <button type="button" class="btn secondary" data-video-play hidden>Attiva l’audio della chiamata</button>
           <button type="button" class="btn video-call-end" data-video-end>Termina chiamata</button>
