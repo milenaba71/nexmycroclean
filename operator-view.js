@@ -598,8 +598,8 @@ F.drawLotResults=function(){
  $('#floorLotSearchCount').textContent=visible.length+' lotti trovati su '+all.filter(x=>F.phase==='finished'?lotSignal(x.lot).key==='finished':lotSignal(x.lot).key!=='finished').length;
  host.innerHTML=visible.map(card).join('')||'<div class="floor-empty">'+(F.phase==='finished'?'Nessun lotto finito'+(words.length?' corrisponde alla ricerca.':'.'):words.length?'Nessun lotto attivo corrisponde alla ricerca.':'Nessun lotto in attesa per questa fase.')+'</div>';
 };
-F.openLot=async function(id,phase){const fromFinished=phase==='finished';if(fromFinished)phase='entry';if(!db.lots.some(l=>l.id===Number(id)))return notify('Lotto non disponibile. Aggiorna i dati.');if(busy())return notify('Attendi la registrazione in corso.');if(phase==='out'&&!readyForDispatch(db.lots.find(l=>l.id===Number(id))))return notify('Nessun capo pronto per l’uscita. I capi in attesa restano nel lotto.');if(F.productsLot!==Number(id)||F.phase!==phase){F.productsLot=Number(id);F.productQuery='';F.productStatus='';F.productPage=1}F.finishedReturn=fromFinished;F.phase=phase;F.screen='lot';F.feedback=null;setMode(true);openLot(Number(id));if(!current)return;lotSetStage({entry:'Entrata',fold:'Lavorazione',out:'Uscita',repair:'Riparazioni'}[phase]);
- if(!fromFinished&&!current.archived&&current.id===Number(id)&&userCan('lots_work')&&['entry','fold','out','repair'].includes(phase)){
+F.openLot=async function(id,phase,fromHistory=false){const fromFinished=phase==='finished';if(fromFinished)phase='entry';if(!db.lots.some(l=>l.id===Number(id)))return notify('Lotto non disponibile. Aggiorna i dati.');if(busy())return notify('Attendi la registrazione in corso.');if(phase==='out'&&!readyForDispatch(db.lots.find(l=>l.id===Number(id))))return notify('Nessun capo pronto per l’uscita. I capi in attesa restano nel lotto.');if(F.productsLot!==Number(id)||F.phase!==phase){F.productsLot=Number(id);F.productQuery='';F.productStatus='';F.productPage=1}F.finishedReturn=fromFinished;F.phase=phase;F.screen='lot';F.feedback=null;setMode(true);openLot(Number(id));if(!current)return;lotSetStage({entry:'Entrata',fold:'Lavorazione',out:'Uscita',repair:'Riparazioni'}[phase]);
+ if(!fromHistory&&!fromFinished&&!current.archived&&current.id===Number(id)&&userCan('lots_work')&&['entry','fold','out','repair'].includes(phase)){
   void appSupabase.rpc('laundry_record_lot_work_open',{p_lot:Number(id),p_phase:phase}).then(()=>{},()=>{});
  }
  await F.refresh();F.focus()};
@@ -1192,4 +1192,75 @@ const oldLogin=standaloneLogin;standaloneLogin=function(...args){setMode(false);
 const oldGo=go;go=function(destination){if(F.active){if(destination==='Etichette')return F.labels();if(destination==='Mascherine · Confezionamento')return F.mask();if(destination==='DDT fornitori · Airtable')return F.ddt();if(destination==='Riparazioni')return F.repairs();if(destination==='Istruzioni')return F.instructions();if(destination==='Produzione')return F.work();if(destination==='Lotti')return F.list(F.phase);if(destination!=='Reparto')return F.home()}return oldGo(destination)};
 document.addEventListener('pointerdown',e=>{if(F.active&&F.screen==='lot'&&!e.target.closest('input,select,textarea,button,a,summary,dialog,.floor-products-table,[contenteditable]'))setTimeout(F.focus,0)});
 setInterval(()=>{if(F.active&&['machines','work'].includes(F.screen)&&!$('#modal').open&&!busy())void F.refresh(true)},15000);
+// La cronologia conserva solo un indice. Le destinazioni restano nella
+// scheda corrente e vengono invalidate al cambio di utente.
+if(window.history?.pushState && window.MutationObserver && $('#app')){
+ let owner=null,session='',index=-1;
+ const routes=[];
+ function destination(){
+  if(!F.active)return {screen:'office',page,id:current?.id};
+  const screen=F.screen,route={screen};
+  if(screen==='lot'||screen==='lots'){
+   route.phase=F.finishedReturn&&screen==='lot'?'finished':F.phase;
+   if(F.phase==='fold')route.department=F.foldDepartment;
+   if(screen==='lot')route.id=current?.id;
+  }
+  if(screen==='machines')route.kind=F.machineDepartment;
+  if(screen==='repair'){route.id=repairLotId;route.code=repairProductCode}
+  if(screen==='labels')route.back=F.labelsReturn;
+  return route;
+ }
+ function state(){return {nexSession:session,nexIndex:index}}
+ function remember(){
+  const user=cloudUser?.email;
+  if(!user)return;
+  if(owner!==user){
+   owner=user;session=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);routes.length=0;index=-1;
+  }
+  const route=destination();
+  if(JSON.stringify(route)===JSON.stringify(routes[index]))return;
+  routes.splice(++index,Infinity,route);
+  if(index===0)history.replaceState(state(),'');
+  else history.pushState(state(),'');
+ }
+ function restore(r){
+  if(r.screen==='office'){
+   if(F.active&&!office())return F.home();
+   setMode(false);current=null;
+   if(r.id&&db.lots.some(l=>l.id===r.id))return openLot(r.id);
+   return go(r.page);
+  }
+  if(r.phase==='fold')F.foldDepartment=r.department;
+  switch(r.screen){
+   case 'lots':return F.list(r.phase);
+   case 'lot':
+    if(!db.lots.some(l=>l.id===r.id))return F.list(r.phase);
+    return F.openLot(r.id,r.phase,true);
+   case 'machines':return F.machines(r.kind);
+   case 'repair':
+    F.repairLot(r.id);
+    if(r.code&&F.screen==='repair')repairProductDetail(r.id,r.code);
+    return;
+   case 'labels':F.labels();F.labelsReturn=r.back;return;
+   default:return F[r.screen]();
+  }
+ }
+ new MutationObserver(remember).observe($('#app'),{childList:true});
+ window.addEventListener('popstate',event=>{
+  const target=event.state?.nexIndex;
+  if(!owner||owner!==cloudUser?.email||event.state?.nexSession!==session||!routes[target]||target===index)return;
+  const dialog=document.querySelector('dialog[open]');
+  if(busy()||dialog){
+   history.go(index-target);
+   if(busy())notify('Attendi la registrazione in corso.');
+   else if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();
+   return;
+  }
+  index=target;
+  restore(routes[index]);
+  routes[index]=destination();
+ });
+ const resetLogin=standaloneLogin;
+ standaloneLogin=function(...args){owner=null;routes.length=0;index=-1;return resetLogin(...args)};
+}
 })();
