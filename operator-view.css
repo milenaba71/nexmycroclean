@@ -215,7 +215,7 @@ body.floor-mode #app:has(>.floor-dock){
   padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:4px}
  .floor-dock :is(button,.nex-courses){cursor:pointer;font-weight:700;margin:0;flex:1;max-width:200px;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;position:relative;
   border:0;background:white;color:#445b78;border-radius:10px;font-size:15px;min-height:52px;padding:4px}
- .floor-dock :is(button,.nex-courses):is(:first-child,:hover,:focus-visible){background:#eff5ff;color:#1d4ed8}
+ .floor-dock :is(button,.nex-courses):is([aria-current],:hover,:focus-visible){background:#eff5ff;color:#1d4ed8}
  .floor-dock .nex-courses{text-decoration:none;color:white;background:#bd0061}
  .floor-dock .nex-courses:is(:hover,:focus-visible){color:white;background:#97014c}
  .floor-dock svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
@@ -362,11 +362,11 @@ body.floor-mode #app:has(>.floor-dock){
  body:has(.floor-dock) #mycrocleanAssistantButton small{display:none!important}
 }
 
-/* Rientro dalla lista di controllo entrata anche dopo lo scorrimento. */
-body.floor-mode #app:has(>.floor-dock):has(#floorLotResults){
+/* Navigazione delle pagine interne del reparto. */
+body.floor-mode #app:has(>.floor-dock):not(:has(>.floor-home-grid)){
  .reparto-bar{position:relative;z-index:auto}
  .floor-title{position:sticky;top:0;z-index:13;background:#f2f4f8;border:0;padding:8px 0;gap:12px;justify-content:flex-start;flex-wrap:nowrap}
- .floor-title .floor-eyebrow{display:none}
+ &:not(.floor-lot) .floor-title .floor-eyebrow{display:none}
  .floor-title>div{min-width:0}
  .floor-title>.floor-button:first-child{background:white;color:#243f65;border:1px solid #9cadc5;padding:8px 14px;min-height:44px;font-size:16px;flex:none;margin:0}
  .floor-title .problem{margin-left:auto}
@@ -377,11 +377,10 @@ body.floor-mode #app:has(>.floor-dock):has(#floorLotResults){
  .floor-new-lot button:first-child::before{content:"+";font-size:1.2em;margin-right:8px}
  .floor-new-lot button:last-child{display:none}
  @media(min-width:960px){
-  display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;
-  >*{grid-column:1/-1}
+  &:has(>.floor-new-lot){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px; >*{grid-column:1/-1}}
   .floor-new-lot{grid-column:1;grid-row:4;align-self:center}
   .floor-new-lot p{max-width:290px}
-  .floor-lead{grid-column:2;grid-row:4;align-self:center;margin:26px 0 18px;font-size:18px}
+  .floor-new-lot + .floor-lead{grid-column:2;grid-row:4;align-self:center;margin:26px 0 18px;font-size:18px}
  }
  @media(max-width:650px){
   .floor-title{gap:7px}
@@ -417,5 +416,102 @@ body.floor-mode #app:has(>.floor-dock){
   .floor-step{width:auto;height:auto;min-height:30px;border-radius:9px;padding:4px 10px;font-size:14px;line-height:1.2}
   .floor-home-card:has(.floor-step) h2{margin:0;font-size:clamp(16px,4.5vw,19px)}
   .floor-home-card:has(.floor-step,.floor-maintenance-icon-label) .floor-card-link{display:none}
+ }
+}
+
+/* Viste interne: stessi comandi, dati e stati operativi in evidenza. */
+body.floor-mode #app:has(>.floor-dock):not(:has(>.floor-home-grid)){
+ .reparto-header{display:contents}
+ .floor-top{display:flex}
+ .reparto-bar .floor-tabs button[aria-current]{background:#eff5ff;color:#1d4ed8}
+ .floor-title{max-width:none;margin-inline:0}
+ .floor-title h1{font-size:clamp(18px,2vw,24px);overflow-wrap:anywhere;line-height:1.2}
+ .floor-title .department-symbol{display:none}
+ .floor-title .problem{flex-shrink:0}
+ .floor-title .floor-button:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+ .floor-lead,.floor-explain{color:#53627b;font-size:16px;line-height:1.45;margin:12px 0}
+ .floor-footer{gap:8px;margin-top:18px;padding-top:12px}
+ .floor-footer button,.tools .floor-button,.floor-lot-search button{min-height:44px;font-size:15px;padding:8px 14px}
+ #sewingGuidePanel{background:none;border:0;padding:0;margin:0;max-width:none;display:flex;justify-content:flex-end}
+ #sewingGuidePanel button{min-height:44px;margin:0;font-size:14px}
+ .floor-lot-search,.floor-empty,.floor-counter,.floor-products,.floor-machine,.floor-lot-choice,.floor-fold-lot-context{
+  background:white;border-radius:14px;padding:16px;min-width:0;overflow-wrap:anywhere}
+ .floor-lot-search,.floor-empty,.floor-products,.floor-fold-lot-context{border:1px solid #dbe2eb;margin:12px 0}
+ .floor-lots,.floor-machines{gap:12px}
+ .floor-lot-choice{gap:8px}
+ .floor-lot-choice>strong{font-size:22px}
+ .floor-lot-legend{font-size:15px;gap:12px}
+ .floor-counter{border:1px solid #dbe2eb;border-left:5px solid #1d4ed8}
+ .floor-counter strong{font-size:40px}
+ .floor-counter small{font-size:24px}
+ .floor-fold-departments,.floor-wash-departments{gap:12px;margin:12px 0;align-items:stretch}
+ .floor-wash-departments{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .floor-fold-departments{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .floor-fold-department{--phase:var(--floor-fold)}
+ :is(.floor-wash-department,.floor-fold-department){
+  display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;
+  background:white;color:#19395d;border:1px solid #dbe2eb;border-top:4px solid var(--phase);
+  border-radius:14px;min-height:0;min-width:0;gap:5px;padding:16px;box-shadow:0 2px 6px #17385c08}
+ :is(.floor-wash-department,.floor-fold-department):is(:hover,.selected){background:#f8faff;border-color:var(--phase)}
+ :is(.floor-wash-department,.floor-fold-department).selected{box-shadow:0 0 0 2px var(--phase)}
+ :is(.floor-wash-department,.floor-fold-department) h2{font-size:18px;line-height:1.25;margin:0;color:#163858}
+ :is(.floor-wash-department,.floor-fold-department) img{width:74px;height:48px;display:block;margin:0 0 5px;object-fit:contain}
+ :is(.floor-wash-department,.floor-fold-department) strong{font-size:34px;color:var(--phase);line-height:1}
+ :is(.floor-wash-department,.floor-fold-department)>span{font-size:15px}
+ .floor-wash-department h2{min-height:24px}
+ .floor-machine h2{font-size:20px}
+ .floor-empty{font-size:16px}
+ .floor-title,.floor-lot-search,.floor-lot-choice{scroll-margin-top:94px}
+ @media(max-width:900px){
+  .floor-wash-departments{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .floor-machines{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+ }
+ @media(max-width:650px){
+  .floor-title h1{font-size:16px}
+  .floor-title .floor-eyebrow{font-size:11px;overflow-wrap:anywhere}
+  .floor-lead,.floor-explain{font-size:14px}
+  .floor-fold-departments{grid-template-columns:1fr}
+  .floor-fold-department{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:3px 10px;padding:10px}
+  .floor-fold-department img{width:56px;grid-row:1/3;margin:0}
+  .floor-fold-department strong{grid-column:3;grid-row:1/3}
+  .floor-fold-department>span{grid-column:2}
+  .floor-wash-department{padding:10px;overflow-wrap:anywhere}
+  :is(.floor-wash-department,.floor-fold-department) h2{font-size:15px}
+  :is(.floor-wash-department,.floor-fold-department)>span{font-size:13px}
+  .floor-lot-search,.floor-machine,.floor-lot-choice,.floor-products{padding:12px}
+  .floor-lot-choice>strong{font-size:19px}
+  .floor-lot-legend{font-size:13px;gap:8px}
+  .floor-lot-search input{min-width:0}
+ }
+}
+body.floor-mode #app:has(>.floor-dock):not(:has(>.floor-home-grid)){
+ &:has(>#lotChatRoot)>.floor-top{display:flex}
+ &:has(>#lotChatRoot)>.floor-title h1{font-size:clamp(18px,2vw,24px)}
+ .floor-title>.floor-button:first-child{white-space:nowrap}
+ .floor-title .problem{line-height:1.2}
+ .floor-wash-department h2{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .floor-wash-department h2 img{height:36px;width:50px;margin:0}
+ .floor-wash-department h2:not(:has(img)){min-height:36px}
+ .floor-machine,.floor-lot-choice{box-shadow:0 2px 6px #17385c08}
+ .panel:is(.ddt-panel,.mask-global),.mask-floor-card,.product-consult,.water-queue{
+  border-radius:14px;border:1px solid #dbe2eb;background:white;padding:16px;margin-block:12px}
+ .reparto-header>.floor-button,.reparto-header>.tools button,.ddt-panel .btn,.mask-global .btn{
+  font-size:15px;line-height:1.3;min-height:44px;padding:9px 14px;border-radius:10px}
+ .mask-global .tools .btn:not(.secondary){
+  background:#1d4ed8;color:white;border-color:#1d4ed8}
+ .floor-footer button,.tools .floor-button{border-radius:10px}
+ .floor-lot-search label{font-size:16px}
+ .floor-lot-search input{font-size:16px}
+ .floor-lot-search input,.floor-lot-search button{min-height:44px}
+ .floor-title>div,.floor-machines>*,.floor-lots>*{min-width:0}
+ .floor-lot-search,.floor-lot-choice,.floor-counter,.mask-floor-card,.floor-machine{scroll-margin-block:110px 145px}
+ @media(max-width:650px){
+  .floor-wash-department h2{display:block;min-height:58px}
+  .floor-wash-department h2:not(:has(img)){min-height:58px;display:flex;align-items:flex-end}
+  .floor-wash-department h2 img{margin-bottom:4px}
+  .panel:is(.ddt-panel,.mask-global),.mask-floor-card,.product-consult,.water-queue{padding:12px}
+  .mask-global .tools .btn,.ddt-panel .btn{font-size:14px;padding:8px}
+  .floor-title>.floor-button:first-child{font-size:14px;padding:8px 10px}
+  &:has(>.floor-new-lot) .floor-title>.floor-button:first-child{font-size:16px;padding:8px 14px}
  }
 }

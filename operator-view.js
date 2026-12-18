@@ -16,10 +16,9 @@ function setMode(on){F.active=on;document.body.classList.toggle('floor-mode',on)
 function button(label,fn,kind='secondary',extra=''){return `<button type="button" class="floor-button ${kind}" onclick="${fn}" ${extra}>${label}</button>`}
 function operator(){return prod?.operators?.find(o=>o.email===cloudUser?.email)}
 function station(){const o=operator();if(!o)return 'Postazione da assegnare';return prod.stations?.find(s=>s.id===o.station)?.name||'Postazione da verificare'}
-function chatIcon(){return '<svg class="chatta-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M24 39v6c0 4 3 7 7 7h17l9 7V30c0-4-3-7-7-7h-5" fill="currentColor" opacity=".25"/><path d="M9 8h34c5 0 9 4 9 9v17c0 5-4 9-9 9H23L10 53V43H9c-5 0-9-4-9-9V17c0-5 4-9 9-9Z" transform="translate(3 0)" fill="currentColor"/><circle cx="20" cy="26" r="3" fill="white"/><circle cx="30" cy="26" r="3" fill="white"/><circle cx="40" cy="26" r="3" fill="white"/></svg>'}
 function entryListVisible(){return F.screen==='lots'&&F.phase==='entry'}
-function hasRepartoDock(){return F.screen==='home'||entryListVisible()}
 function repartoBar(){
+ const selected=F.screen==='lots'&&F.phase==='fold'&&F.foldDepartment==='site'?'cantieri':F.screen==='repair'?'repairs':F.screen;
  const links=[
   ...(waterVisible()?[['Acqua','Reparto acqua','floor.water()','M12 2C10 6 5 11 5 15a7 7 0 0 0 14 0C19 11 14 6 12 2Z M9 15q0 3 3 3']]:[]),
   ['Cantieri','Piegatura reparto cantieri','floor.cantieri()','M3 16v-2a9 9 0 0 1 6-8 M15 6a9 9 0 0 1 6 8v2 M9 11V4h6v7 M2 16h20v4H2Z'],
@@ -35,36 +34,59 @@ function repartoBar(){
  return `<div class="reparto-bar">
   ${arrow(-1,'Comandi precedenti')}
   <nav class="floor-tabs" aria-label="Vista reparto">
-   ${links.map(([label,title,action,path])=>`<button type="button" title="${title}" aria-label="${title}${label==='Sostitutivi'?' · '+deliveries+' da confermare':''}" onclick="${action}">
+   ${links.map(([label,title,action,path])=>`<button type="button" title="${title}"${action==="floor."+selected+"()"?' aria-current="page"':''} aria-label="${title}${label==='Sostitutivi'?' · '+deliveries+' da confermare':''}" onclick="${action}">
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${label}${label==='Sostitutivi'?`<strong>${deliveries}</strong>`:''}</button>`).join('')}
   </nav>
   ${arrow(1,'Altri comandi')}
  </div>`;
 }
-function top(title,phase){return `<div class="floor-top"><button type="button" class="floor-brand" onclick="floor.home()" aria-label="NEX Reparto · Mycroclean · Torna alla schermata iniziale"><span class="floor-logo-crop"><img src="assets/microclean-reparto-original.jpeg" alt="Mycroclean" width="1290" height="629"></span><span>NEX Reparto</span></button>${hasRepartoDock()?'':coursesLink()}<div class="floor-person"><b>${esc(cloudUser?.name||'')}</b><span>${esc(station())}</span></div></div>${hasRepartoDock()?repartoBar():`<nav class="floor-tabs" aria-label="Vista reparto">${waterVisible()?button('Reparto acqua','floor.water()',F.screen==='water'?'selected':'secondary'):''}${button('Piegatura reparto cantieri','floor.cantieri()',F.phase==='fold'&&F.foldDepartment==='site'&&['lots','lot'].includes(F.screen)?'selected':'secondary')}<button class="floor-button ${['repairs','repair','ddt','mask','water','chat','products'].includes(F.screen)?'':'selected'}" onclick="floor.home()">Lavoro</button><button class="floor-button ${['repairs','repair'].includes(F.screen)?'selected':''}" onclick="floor.repairs()">Reparto cucito</button><button class="floor-button ${F.screen==='chat'?'selected':''}" onclick="floor.chat()"><span class="chatta-nav-icon">${chatIcon()}</span>Chatta<span data-chat-count></span></button><button class="floor-button ${F.screen==='ddt'?'selected':''}" onclick="floor.ddt()">DDT fornitori</button><button class="floor-button ${F.screen==='mask'?'selected':''}" onclick="floor.mask()">Mascherine</button><button class="floor-button ${F.screen==='products'?'selected':''}" onclick="floor.products()">Consulta prodotti</button>${button('Arrivi e consegne','floor.arrivals()')}${floorQuickLinks()}</nav>`}<div class="floor-title phase-${phase||'entry'}">${F.screen!=='home'?button('← Indietro', 'floor.back()'):''}<div><span class="floor-eyebrow">${current?esc(lotno(current)+' · '+current.client):'UNA COSA ALLA VOLTA'}</span><h1>${title}</h1>${lotOrderMarkup(current)}</div>${F.screen==='chat'?'':button('Segnala un problema','floor.problem()','problem')}</div>`}
-function floorQuickLinks(){
- const activeLots=db.lots.filter(lot=>!lot.archived);
- const deliveries=activeLots.reduce((total,lot)=>total+lot.rows.filter(row=>row.substituteFor&&row.state==='Uscito'&&!row.deliveryReceipt).length,0);
- const finished=activeLots.filter(lot=>lotSignal(lot).key==='finished').length;
- const finishedPage=F.screen==='lots'&&F.phase==='finished'?' aria-current="page"':'';
- return `<div class="floor-quick-links">
-  <button type="button" class="floor-button floor-quick-link" onclick="ReplacementDispatch.list()" aria-label="Consegne sostitutivi · ${deliveries} da confermare"><span>Consegne sostitutivi</span><strong aria-hidden="true">${deliveries}</strong></button>
-  <button type="button" class="floor-button floor-quick-link" onclick="floor.list('finished')"${finishedPage} aria-label="Lotti finiti · ${finished} completati"><span>Lotti finiti</span><strong aria-hidden="true">${finished}</strong></button>
- </div>`;
-}
+function top(title,phase){return `<div class="floor-top"><button type="button" class="floor-brand" onclick="floor.home()" aria-label="NEX Reparto · Mycroclean · Torna alla schermata iniziale"><span class="floor-logo-crop"><img src="assets/microclean-reparto-original.jpeg" alt="Mycroclean" width="1290" height="629"></span><span>NEX Reparto</span></button><div class="floor-person"><b>${esc(cloudUser?.name||'')}</b><span>${esc(station())}</span></div></div>${repartoBar()}<div class="floor-title phase-${phase||'entry'}">${F.screen!=='home'?button('← Indietro', 'floor.back()'):''}<div><span class="floor-eyebrow">${current?esc(lotno(current)+' · '+current.client):'UNA COSA ALLA VOLTA'}</span><h1>${title}</h1>${lotOrderMarkup(current)}</div>${F.screen==='chat'?'':button('Segnala un problema','floor.problem()','problem')}</div>`}
 function coursesLink(){return `<a class="nex-courses" href="/corsi/" target="_blank" rel="noopener" title="Apri NEX Academy in una nuova scheda"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Corsi</a>`}
-function homeDock(){
- const item=(label,action,path,extra='')=>`<button type="button" onclick="${action}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${label}${extra}</button>`;
+function repartoDock(){
+ const active=F.screen==='home'?'Home':F.screen==='chat'?'Chat':F.screen==='lots'&&F.phase==='finished'?'Lotti finiti':'';
+ const item=(label,action,path,extra='')=>`<button type="button"${label===active?' aria-current="page"':''} onclick="${action}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${label}${extra}</button>`;
  const finished=db.lots.filter(l=>!l.archived&&lotSignal(l).key==='finished').length;
  return `<div role="navigation" class="floor-dock" aria-label="Scorciatoie reparto">
- ${item('Home',entryListVisible()?'floor.home()':"window.scrollTo({top:0,behavior:'instant'})",'M3 10 12 3 21 10V21H15V14H9V21H3Z')}
+ ${item('Home',F.screen!=='home'?'floor.home()':"window.scrollTo({top:0,behavior:'instant'})",'M3 10 12 3 21 10V21H15V14H9V21H3Z')}
  ${item('Chat','floor.chat()','M3 4H21V17H9L3 21Z M7 9H17 M7 13H14','<span data-chat-count></span>')}
  ${office()?item('Ufficio','floor.office()','M5 21V3H19V21 M3 21H21 M9 7H10 M14 7H15 M9 11H10 M14 11H15 M10 21V16H14V21') : ''}
  ${item('Lotti finiti',"floor.list('finished')",'M3 7 12 3 21 7V17L12 21 3 17Z M3 7 12 11 21 7 M12 11V21',`<strong>${finished}</strong>`)}
  ${coursesLink()}
  </div>`;
 }
-function shell(content,title,phase){$('#app').classList.remove('floor-lot','floor-repairs');$('#app').innerHTML=top(title,phase)+content+`<footer class="floor-footer">${button('Il mio lavoro','floor.work()')}${hasRepartoDock()?'':button('Istruzioni','floor.instructions()')}${button('Esempi e guida alla vista','floor.guide()')}${office()&&!hasRepartoDock()?button('Gestionale ufficio','floor.office()'):''}${button('Esci','standaloneLogout()')}<a href="assets/department-icons-credits.txt" target="_blank" rel="noopener" style="font-size:12px;align-self:center">Crediti icone</a></footer>${hasRepartoDock()?homeDock():''}`}
+// Un aggiornamento della stessa vista conserva lo scorrimento e il focus.
+function positionRepartoPage(app){
+ const view=[F.screen,F.phase,F.machineDepartment,current?.id].join('|');
+ if(app.dataset.repartoView!==view){
+  app.dataset.repartoView=view;
+  window.scrollTo({top:0,behavior:'instant'});
+ }
+ const tabs=app.querySelector('.reparto-bar nav');
+ const active=tabs?.querySelector('[aria-current]');
+ if(active&&tabs.scrollWidth>tabs.clientWidth){
+  tabs.scrollLeft=active.getBoundingClientRect().left-tabs.getBoundingClientRect().left;
+ }
+}
+// Alcune viste hanno un proprio renderer. Mantieni i controlli locali e aggiungi
+// la stessa navigazione senza ricreare moduli, campi di scansione o iframe.
+function mountRepartoHeader(header){
+ const app=$('#app');
+ app.querySelector(':scope > .reparto-header')?.remove();
+ app.querySelector(':scope > .floor-dock')?.remove();
+ header.classList.add('reparto-header');
+ app.prepend(header);
+ app.insertAdjacentHTML('beforeend',repartoDock());
+ positionRepartoPage(app);
+}
+function shell(content,title,phase){
+ const app=$('#app');
+ app.classList.remove('floor-lot','floor-repairs');
+ app.innerHTML=top(title,phase)+content+`<footer class="floor-footer">
+  ${button('Il mio lavoro','floor.work()')}${button('Esempi e guida alla vista','floor.guide()')}${button('Esci','standaloneLogout()')}
+  <a href="assets/department-icons-credits.txt" target="_blank" rel="noopener" style="font-size:12px;align-self:center">Crediti icone</a>
+ </footer>${repartoDock()}`;
+ positionRepartoPage(app);
+}
 function floorCalendarWeek(appointments,start){
  const days=Array.from({length:7},(_,index)=>PC.dateAdd(start,index));
  const buckets=new Map(days.map(day=>[day,{arrivals:[],deliveries:[]}]));
@@ -356,13 +378,13 @@ F.drawLabels=function(){
  if($('#floorLabelsHeader')&&$('#app iframe'))return;
  labelsView();$('#app').classList.remove('floor-lot','floor-repairs');
  $('#app .heading')?.remove();
- const header=document.createElement('div');header.id='floorLabelsHeader';header.innerHTML=top('Etichette','repair');$('#app').prepend(header);
+ const header=document.createElement('div');header.id='floorLabelsHeader';header.innerHTML=top('Etichette','repair');mountRepartoHeader(header);
  const select=$('#app button[onclick="go(\'Prodotti\')"]');
  if(select){select.textContent=F.labelsReturn?'← Torna al lotto':'← Torna al reparto';select.onclick=()=>F.back();}
 };
 F.mask=function(){if(busy())return notify('Attendi la registrazione in corso.');if(!window.MaskStock)return notify('Ricarica la pagina per aprire le mascherine.');setMode(true);F.screen='mask';F.feedback=null;current=null;page='Mascherine · Confezionamento';MaskStock.view()};
-F.decorateMask=function(){if(!F.active||F.screen!=='mask')return;const app=$('#app');app.querySelector('.heading')?.remove();const header=document.createElement('div');header.id='floorMaskHeader';header.innerHTML=top('Mascherine · Carico e scarico','entry')+'<div class="tools"><button class="floor-button" onclick="MaskStock.load()">Aggiorna giacenza</button><button class="floor-button" onclick="floor.instructions()">Come si usa</button></div>';app.prepend(header)};
-F.decorateDdt=function(){if(!F.active||F.screen!=='ddt')return;const app=$('#app');app.classList.remove('floor-lot','floor-repairs');app.querySelector('.heading')?.remove();const header=document.createElement('div');header.id='floorDdtHeader';header.innerHTML=top('DDT fornitori · Rientri','entry')+'<p>Conta i pezzi ricevuti, scegli fornitore e DDT, poi premi Registra rientro.</p><button class="floor-button" onclick="DdtReturns.load()">Aggiorna elenco DDT</button>';app.prepend(header)};
+F.decorateMask=function(){if(!F.active||F.screen!=='mask')return;const app=$('#app');app.classList.remove('floor-lot','floor-repairs');app.querySelector('.heading')?.remove();const header=document.createElement('div');header.id='floorMaskHeader';header.innerHTML=top('Mascherine · Carico e scarico','entry')+'<div class="tools"><button class="floor-button" onclick="MaskStock.load()">Aggiorna giacenza</button><button class="floor-button" onclick="floor.instructions()">Come si usa</button></div>';mountRepartoHeader(header)};
+F.decorateDdt=function(){if(!F.active||F.screen!=='ddt')return;const app=$('#app');app.classList.remove('floor-lot','floor-repairs');app.querySelector('.heading')?.remove();const header=document.createElement('div');header.id='floorDdtHeader';header.innerHTML=top('DDT fornitori · Rientri','entry')+'<p>Conta i pezzi ricevuti, scegli fornitore e DDT, poi premi Registra rientro.</p><button class="floor-button" onclick="DdtReturns.load()">Aggiorna elenco DDT</button>';mountRepartoHeader(header)};
 F.back=function(){if(busy())return notify('Attendi la registrazione in corso.');if(F.screen==='labels'){const back=F.labelsReturn;F.labelsReturn=null;if(back)return F.openLot(back.id,back.phase);return F.home()}if(F.screen==='repair'){if(repairProductCode)repairDetail(repairLotId);else F.repairs()}else if(F.screen==='lot')F.list(F.finishedReturn?'finished':F.phase);else if(F.screen==='machines'&&F.machineDepartment)F.machines();else F.home()};
 F.office=function(){if(busy())return notify('Attendi la registrazione in corso.');setMode(false);current=null;go('Dashboard')};
 F.refresh=async function(background=false){
@@ -394,7 +416,7 @@ F.draw=function(){if(!F.active||!cloudUser)return;if(F.screen==='products')retur
  <span>lotti aperti con capi</span><span class="floor-card-link">Apri →</span>
  </button><button type="button" class="floor-home-card phase-repair" onclick="floor.maintenance()"><span class="floor-fold-icon-label floor-maintenance-icon-label"><img src="assets/reparto-guasti-manutenzioni.jpeg" alt="" width="96" height="64"><span>Guasti e manutenzioni</span></span><strong>${prod?(prod.tickets||[]).filter(t=>t.status!=='closed').length:'—'}</strong><span>segnalazioni aperte</span><span class="floor-card-link">Apri →</span></button><button class="floor-home-card phase-entry" onclick="floor.ddt()"><span class="floor-step">DDT</span><h2>DDT fornitori</h2><span>Conta e registra i rientri manuali</span><span class="floor-card-link">Apri →</span></button><button class="floor-home-card phase-entry" onclick="floor.mask()"><span class="floor-step">MASK</span><h2>Mascherine</h2><span>Carica gli imbustati · Scarica 250 pezzi</span><span class="floor-card-link">Apri →</span></button></div>${F.error?`<div class="floor-warning" role="alert">Dati da aggiornare: ${esc(F.error)} ${button('Riprova','floor.refresh()')}</div>`:''}<p class="floor-updated">${F.loading?'Aggiornamento in corso…':'Dati condivisi del reparto. Verifica sempre il lotto prima di lavorare.'} ${button('Aggiorna','floor.refresh()')}</p>`,'Il tuo lavoro, da qui','entry');
 };
-F.list=function(phase){if(busy())return notify('Attendi la registrazione in corso.');if(phase!==F.phase&&(phase==='quality'||F.phase==='quality'))F.lotQuery='';F.phase=phase;F.finishedReturn=false;F.screen='lots';F.feedback=null;current=null;page='Reparto';setMode(true);drawLots();if(entryListVisible())window.scrollTo({top:0,behavior:'instant'})};
+F.list=function(phase){if(busy())return notify('Attendi la registrazione in corso.');if(phase!==F.phase&&(phase==='quality'||F.phase==='quality'))F.lotQuery='';F.phase=phase;F.finishedReturn=false;F.screen='lots';F.feedback=null;current=null;page='Reparto';setMode(true);drawLots()};
 function lotSignal(l){const rows=l.rows||[];if(lotStatus(l)==='Chiuso')return {key:'finished',label:'Finito'};if(lotStatus(l)==='In lavorazione'||rows.some(r=>r.washed||r.foldedAt||['running','blocked','done'].includes(r.dryState)||r.state==='Dismesso'))return {key:'working',label:'In lavorazione'};return {key:'open',label:'Aperto'}}
 const lotSearchText=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('it-IT');
 function lotSearchIndex(l,products){
@@ -640,7 +662,7 @@ function foldingLotContext(lot){
  const notes=String(lot.notes||'');
  return '<section class="floor-fold-lot-context" aria-label="Dati e note del lotto"><div class="floor-fold-lot-identity"><span>Cliente</span><strong>'+esc(lot.client||'Cliente non indicato')+'</strong><span>Reparto</span><strong>'+esc(lot.departmentName||'Reparto non indicato')+'</strong></div><div class="floor-fold-lot-notes"><h2>Note del lotto</h2><p dir="auto">'+esc(notes.trim()?notes:'Nessuna nota per questo lotto.')+'</p></div></section>';
 }
-F.decorate=function(){if(!F.active||F.screen!=='lot'||!current)return;const scanWasFocused=document.activeElement===$('#scan'),scanLot=current.id,scanPhase=F.phase,scanX=window.scrollX,scanY=window.scrollY;const app=$('#app');app.classList.add('floor-lot');app.dataset.floorPhase=F.phase;app.querySelector('#floorLotHeader')?.remove();const header=document.createElement('div');header.id='floorLotHeader';header.innerHTML=top(lotSignal(current).key==='finished'?'Lotto finito':phaseNames[F.phase],F.phase)+(lotSignal(current).key==='finished'?'<p class="notice">Tutti i capi sono usciti o dismessi. Questo lotto è nella sezione Lotti finiti. '+button('Vai ai lotti finiti',"floor.list('finished')")+'</p>':'')+(F.phase==='fold'?foldingLotContext(current):'')+(window.ReplacementDispatch?.summary(current)||'');app.prepend(header);
+F.decorate=function(){if(!F.active||F.screen!=='lot'||!current)return;const scanWasFocused=document.activeElement===$('#scan'),scanLot=current.id,scanPhase=F.phase,scanX=window.scrollX,scanY=window.scrollY;const app=$('#app');app.classList.add('floor-lot');app.dataset.floorPhase=F.phase;app.querySelector('#floorLotHeader')?.remove();const header=document.createElement('div');header.id='floorLotHeader';header.innerHTML=top(lotSignal(current).key==='finished'?'Lotto finito':phaseNames[F.phase],F.phase)+(lotSignal(current).key==='finished'?'<p class="notice">Tutti i capi sono usciti o dismessi. Questo lotto è nella sezione Lotti finiti. '+button('Vai ai lotti finiti',"floor.list('finished')")+'</p>':'')+(F.phase==='fold'?foldingLotContext(current):'')+(window.ReplacementDispatch?.summary(current)||'');mountRepartoHeader(header);
  const scan=$('#scan'),scanRow=scan?.closest('.scan');if(scan){scan.placeholder='Scansiona qui il codice';scan.setAttribute('aria-label','Scansiona il codice del capo');scan.autocomplete='off';scan.disabled=F.stopped||!userCan('lots_work')||(F.phase==='entry'&&!F.entryReady());scanRow?.classList.add('floor-scan-row');mountPhaseRfid(scanRow);const section=scanRow?.closest('.lot-work-section'),panel=section?.closest('.lot-workspace');if(F.phase!=='entry'&&section&&panel&&panel.firstElementChild!==section)panel.prepend(section);}
  app.querySelector('.floor-missing')?.remove();const summary=app.querySelector('#floorLotSummary')||document.createElement('section');summary.id='floorLotSummary';const summaryMarkup=F.phase==='entry'?progress():F.phase==='out'?'<div id="floorExitTotals">'+exitSummary()+'</div>':`<p class="floor-lead">${F.foldDepartment==='clean'?'Clean Room · ':F.foldDepartment==='water'?'Rep. Acqua · ':F.foldDepartment==='site'?'Piegatura reparto cantieri · ':''}Controlla e piega il capo. Poi scansiona il tag.</p>${foldingLabels(current)}`;if(summary.innerHTML!==summaryMarkup)summary.innerHTML=summaryMarkup;if(F.phase!=='entry'||!summary.isConnected)header.after(summary);if(['fold','out'].includes(F.phase)){const counts=document.createElement('section');counts.id='floorPhaseProgress';counts.className='panel';counts.style.padding='12px';summary.prepend(counts);updatePhaseProgress();}
  app.querySelector('#floorScanOutcome')?.remove();
@@ -894,7 +916,7 @@ F.problem=function(){if(userCan('tickets_manage')){if(!prod)return notify('Caric
 F.work=function(){if(busy())return;setMode(true);current=null;page='Reparto';F.screen='work';drawWork();void F.refresh()};
 function drawWork(){const tasks=pVisibleTasks().filter(t=>{const assigned=t.status==='pending'&&t.assignee?t.assignee:prod?.plan?.allocations?.find(a=>a.taskId===t.id)?.email||t.assignee;return assigned===cloudUser.email&&!['completed','cancelled'].includes(t.status)}).sort(pTaskPriorityOrder);shell(`<p class="floor-lead">Apri il lavoro assegnato. Il timer personale misura il tuo lavoro; il timer macchina parte con Avvia lavaggio o Avvia asciugatura.</p><div class="floor-work">${tasks.map(t=>pTaskCard(t,true)).join('')||'<p class="floor-empty">Non hai attività assegnate.</p>'}</div>${pUnassignedWork()}`,'Il mio lavoro','entry');document.querySelectorAll('.floor-work [data-prod-action="lot"],.floor-work [data-prod-action="repairLot"]').forEach(b=>{const t=pVisibleTasks().find(t=>t.id===b.closest('[data-task-id]')?.dataset.taskId);b.onclick=e=>{e.stopPropagation();const type=pType(t?.typeId);if(type?.mode==='machine')return F.machines();if(pTaskLotAction(t)==='repairLot')return F.repairLot(Number(b.dataset.prodId));return F.openLot(Number(b.dataset.prodId),pStationKind(type?.station)==='entry'?'entry':pStationKind(type?.station)==='out'?'out':'fold')}})}
 F.repairLot=function(id){if(busy())return;setMode(true);current=null;page='Riparazioni';F.screen='repair';repairDetail(id)};
-function repairHeader(title){if(!F.active||F.screen!=='repair')return;$('#app').classList.remove('floor-lot','floor-repairs');$('#app .heading')?.remove();const h=document.createElement('div');h.innerHTML=top(title,'fold');$('#app').prepend(h);$('#app').classList.add('floor-repairs');}
+function repairHeader(title){if(!F.active||F.screen!=='repair')return;$('#app').classList.remove('floor-lot','floor-repairs');$('#app .heading')?.remove();const h=document.createElement('div');h.innerHTML=top(title,'fold');mountRepartoHeader(h);$('#app').classList.add('floor-repairs');}
 const floorOldRepairDetail=repairDetail;repairDetail=function(...args){if(F.active&&F.screen==='repair')return drawRepairLot(...args);const r=floorOldRepairDetail(...args);repairHeader('Interventi del lotto');return r};
 const floorOldRepairProduct=repairProductDetail;repairProductDetail=function(...args){if(F.active&&F.screen==='repair')return drawRepairProduct(...args);const r=floorOldRepairProduct(...args);repairHeader('Intervento sul capo');return r};
 const floorProductionAction=pAction;pAction=async function(action,id){
@@ -910,7 +932,7 @@ const floorProductionAction=pAction;pAction=async function(action,id){
 };
 const floorOldPDraw=pDraw;pDraw=function(...args){if(F.active&&F.screen==='maintenance')return drawMaintenance();if(F.active&&F.screen==='water')return drawWater();if(F.active&&F.screen==='work')return drawWork();return floorOldPDraw(...args)};
 F.instructions=function(){if(busy())return;setMode(true);current=null;F.screen='instructions';page='Istruzioni';window.drawOperatingInstructions()};
-F.decorateInstructions=function(){if(!F.active||F.screen!=='instructions')return;$('#app').classList.remove('floor-lot','floor-repairs');$('#app .heading')?.remove();const h=document.createElement('div');h.innerHTML=top('Istruzioni','entry');$('#app').prepend(h);};
+F.decorateInstructions=function(){if(!F.active||F.screen!=='instructions')return;$('#app').classList.remove('floor-lot','floor-repairs');$('#app .heading')?.remove();const h=document.createElement('div');h.innerHTML=top('Istruzioni','entry');mountRepartoHeader(h);};
 
 // Every intervention keeps its original lot, garment identity and server controls.
 const flagLabels={repair:'Da riparare',relabel:'Da etichettare',verify:'Da verificare',replacement:'Sostituzione richiesta',discardReview:'Scarto da verificare',rewash:'Rilavaggio'};

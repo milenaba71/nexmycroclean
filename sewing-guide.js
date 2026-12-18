@@ -3,9 +3,6 @@
  const allowed=()=>!!cloudUser;
  const conversations=new Map();let generation=0,controller=null,context=null,lastOwner='';
  const dialog=document.createElement('dialog');dialog.id='sewingGuideDialog';dialog.setAttribute('aria-label','La tua guida IA');document.body.append(dialog);
- const key=()=> 'mycroclean-guide-hidden:'+cloudUser?.email;
- const isHidden=()=>{try{return sessionStorage.getItem(key())==='true'}catch{return false}};
- const hide=value=>{try{sessionStorage.setItem(key(),String(value))}catch{};document.getElementById('sewingGuidePanel')?.remove();refresh()};
  const currentContext=()=>{
   if(!allowed()||!window.floor?.active||floor.screen==='home'||(floor.screen==='lots'&&floor.phase==='entry'))return null;
   const screen=floor.screen,phase=floor.phase;
@@ -53,7 +50,7 @@
  let actionBusy=false;
  dialog.addEventListener('click',async event=>{
   const action=event.target.closest('[data-guide-action]')?.dataset.guideAction;if(!action)return;
-  if(action==='close'){dialog.close();hide(true);return}
+  if(action==='close'){dialog.close();return}
   if(!valid()||actionBusy)return;
   const prompts={priority:'Quale lavoro dovrei fare prima? Verifica consegne, priorità e assegnazioni prima di propormi di cambiare lotto.',remaining:'Cosa manca per completare il lavoro in '+context.department+'? Rileggi i dati aggiornati.',problem:'Ho un problema su questo lotto. Aiutami a capire cosa verificare: chiedimi che cosa mi impedisce di procedere.'};
   if(prompts[action]){controller?.ask(prompts[action]);return}
@@ -86,9 +83,11 @@
   if(dialog.open&&contextKey(context)!==contextKey(selected))dialog.close();
   if(existing&&existing.dataset.context===contextKey(selected))return;
   existing?.remove();const host=document.createElement('section');host.id='sewingGuidePanel';host.dataset.lot=selected.lotId;host.dataset.context=contextKey(selected);host.className='sewing-guide-panel';
-  host.innerHTML=isHidden()?button('Riapri guida IA','open'):`<div><strong>NEX Assist · ${esc(selected.department)}</strong><p>Hai bisogno di una mano? Chiedimi da dove iniziare.</p></div>${button('Ti aiuto io','open')}${button('Chiudi guida','hide')}`;
-  host.addEventListener('click',event=>{const action=event.target.closest('[data-guide-action]')?.dataset.guideAction;if(action==='open')void open();if(action==='hide')hide(true)});
-  const title=document.querySelector('#app .floor-title');if(title)title.after(host);else document.getElementById('app').prepend(host);
+  host.innerHTML=button('Guida del reparto','open');
+  host.addEventListener('click',event=>{if(event.target.closest('[data-guide-action="open"]'))void open()});
+  const app=document.getElementById('app');
+  (app.querySelector('.floor-footer')||app).append(host);
+
  }
  const decorate=cloudDecorate;cloudDecorate=function(...args){try{return decorate.apply(this,args)}finally{refresh()}};
  new MutationObserver(refresh).observe(document.getElementById('app'),{childList:true,subtree:true});

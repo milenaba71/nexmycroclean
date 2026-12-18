@@ -1,13 +1,15 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('operator-view.js','utf8');
 let allowed=true,busyFlag=false,draws=0,home=0,back=null,header=null,iframe=null,select={};
-const app={classList:{remove(){}},prepend(el){header=el;iframe={}}};
-const ctx={F:{active:true,screen:'lot',phase:'entry',home(){home++},openLot(id,phase){back={id,phase}}},current:{id:45},page:'Reparto',busy:()=>busyFlag,userCan:()=>allowed,notify:()=>{},setMode:()=>{},labelsView:()=>{draws++},top:()=>'<h1>Etichette</h1>',document:{createElement:()=>({})},$:q=>q==='#app'?app:q==='#floorLabelsHeader'?header:q==='#app iframe'?iframe:q.startsWith('#app button')?select:null};
+let docks=0;
+const app={querySelector(){return null},insertAdjacentHTML(position,html){assert.equal(position,'beforeend');assert.equal(html,'<nav>Reparto</nav>');docks++},classList:{remove(){}},prepend(el){header=el;iframe={}}};
+const ctx={F:{active:true,screen:'lot',phase:'entry',home(){home++},openLot(id,phase){back={id,phase}}},current:{id:45},page:'Reparto',busy:()=>busyFlag,userCan:()=>allowed,notify:()=>{},setMode:()=>{},labelsView:()=>{draws++},top:()=>'<h1>Etichette</h1>',repartoDock:()=>'<nav>Reparto</nav>',positionRepartoPage(){},document:{createElement:()=>({classList:{add(){}}})},$:q=>q==='#app'?app:q==='#floorLabelsHeader'?header:q==='#app iframe'?iframe:q.startsWith('#app button')?select:null};
 vm.createContext(ctx);
+vm.runInContext(source.slice(source.indexOf('function mountRepartoHeader('),source.indexOf('function shell(')),ctx);
 vm.runInContext(source.slice(source.indexOf('F.labels=function'),source.indexOf('F.mask=function')),ctx);
 vm.runInContext(source.slice(source.indexOf('F.back=function'),source.indexOf('F.office=function')),ctx);
 ctx.F.labels();assert.equal(ctx.F.screen,'labels');assert.equal(ctx.current,null);assert.equal(ctx.page,'Etichette');assert.equal(draws,1);assert.equal(select.textContent,'← Torna al lotto');
-ctx.F.drawLabels();assert.equal(draws,1,'background render must preserve editor');
+ctx.F.drawLabels();assert.equal(docks,1);assert.equal(draws,1,'background render must preserve editor');
 ctx.F.back();assert.equal(back.id,45);assert.equal(back.phase,'entry');
 ctx.F.screen='lot';allowed=false;ctx.F.labels();assert.equal(ctx.F.screen,'lot');
 allowed=true;busyFlag=true;ctx.F.labels();assert.equal(ctx.F.screen,'lot');
