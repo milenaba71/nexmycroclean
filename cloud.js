@@ -247,7 +247,7 @@ function cloudViewCanRefresh(){
  return cloudUser&&!document.hidden&&!cloudBusy&&!cloudStopped&&!cloudQueue.length&&
   !(typeof scanningBatch!=='undefined'&&scanningBatch)&&!(typeof scanQueue!=='undefined'&&scanQueue.length)&&!(typeof lotActionBusy!=='undefined'&&lotActionBusy)&&
   !(typeof washBusy!=='undefined'&&washBusy)&&!(typeof dryBusy!=='undefined'&&dryBusy)&&!(typeof prodBusy!=='undefined'&&prodBusy)&&
-  !$('#modal')?.open&&(!field?.matches('input,textarea,select,[contenteditable="true"]')||(field.id==='scan'&&!field.value));
+  !$('#modal')?.open&&!$('#lotReportDialog')?.open&&(!field?.matches('input,textarea,select,[contenteditable="true"]')||(field.id==='scan'&&!field.value));
 }
 async function cloudCheckView(){
  if(cloudUpdatePending)cloudSyncUpdateNotice();
