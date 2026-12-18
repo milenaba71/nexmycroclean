@@ -515,3 +515,49 @@ body.floor-mode #app:has(>.floor-dock):not(:has(>.floor-home-grid)){
   &:has(>.floor-new-lot) .floor-title>.floor-button:first-child{font-size:16px;padding:8px 14px}
  }
 }
+
+/* Editor etichette: barra di ritorno compatta, un solo marchio nell'editor. */
+body.floor-mode #app:has(>#floorLabelsHeader){
+ max-width:none;padding:8px 14px 12px!important;
+ #floorLabelsHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+ #floorLabelsHeader>button,.labels-nav summary{
+  display:flex;align-items:center;min-height:44px;background:white;color:#243f65;
+  border:1px solid #b5c5d8;border-radius:10px;padding:8px 14px;font-size:15px;font-weight:700;cursor:pointer}
+ .labels-nav summary{list-style:none;gap:8px}
+ .labels-nav summary::-webkit-details-marker{display:none}
+ .labels-nav summary:after{content:'⌄';line-height:1}
+ .labels-nav[open] summary:after{transform:rotate(180deg)}
+ #floorLabelsHeader:has(details[open]){display:block}
+ .labels-nav[open] summary{width:fit-content;margin:-44px 0 10px auto}
+ .labels-nav[open]{padding-bottom:8px}
+ .labels-nav .floor-tabs,.labels-nav .floor-dock{display:flex;flex-flow:row wrap;gap:6px;margin:6px 0}
+ .labels-nav .reparto-arrow,.labels-nav .department-symbol{display:none}
+ .labels-nav :is(button,a){display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:44px;font-size:14px;flex:1 1 124px;padding:6px;background:white;color:#243f65;
+  border:1px solid #d5dfed;border-radius:9px;cursor:pointer;text-decoration:none;margin:0}
+ .labels-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75}
+ .labels-nav .nex-courses{background:#bd0061;color:white}
+ .labels-nav .problem{color:#ab3029}
+ >.panel{padding:0;overflow:hidden}
+ >.panel>.tools{display:none}
+ >.panel>iframe{height:calc(100dvh - 74px)!important;min-height:320px!important}
+ @media(max-width:540px){
+  padding:6px!important;
+  #floorLabelsHeader>button,.labels-nav summary{font-size:13px;padding:6px 9px}
+ }
+}
+
+/* Nei lotti con il comando chat in testata, riservare spazio ai dati del lotto. */
+body.floor-mode #app #floorLotHeader .floor-title:not(.phase-entry):has(>#lotChatSendNote){
+ >div{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+ >#lotChatSendNote{margin:0;flex:none}
+ @media(max-width:960px){
+  position:static;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);
+  gap:8px;align-items:center;
+  >div{grid-column:1/-1;grid-row:1;line-height:1.35}
+  >.floor-button:first-child{grid-row:2;grid-column:1;justify-self:start}
+  >.problem{grid-column:2;grid-row:2}
+  >#lotChatSendNote{grid-column:1/-1}
+  >.problem,>#lotChatSendNote{width:100%;margin:0;min-height:44px;font-size:14px;white-space:normal;padding:6px}
+ }
+}

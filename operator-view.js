@@ -378,9 +378,18 @@ F.drawLabels=function(){
  if($('#floorLabelsHeader')&&$('#app iframe'))return;
  labelsView();$('#app').classList.remove('floor-lot','floor-repairs');
  $('#app .heading')?.remove();
- const header=document.createElement('div');header.id='floorLabelsHeader';header.innerHTML=top('Etichette','repair');mountRepartoHeader(header);
+ // L'editor incorpora già la propria intestazione. Non spostare l'iframe:
+ // il browser lo ricaricherebbe, perdendo le modifiche locali al layout.
+ const app=$('#app'),header=document.createElement('div');
+ header.id='floorLabelsHeader';
+ header.innerHTML=`<details class="labels-nav"><summary>Menu reparto</summary>
+  ${repartoBar()}${repartoDock()}
+  ${button('Segnala un problema','floor.problem()','problem')}
+ </details>`;
  const select=$('#app button[onclick="go(\'Prodotti\')"]');
- if(select){select.textContent=F.labelsReturn?'← Torna al lotto':'← Torna al reparto';select.onclick=()=>F.back();}
+ if(select){select.textContent=F.labelsReturn?'← Torna al lotto':'← Torna al reparto';select.onclick=()=>F.back();header.prepend(select);}
+ app.prepend(header);
+ positionRepartoPage(app);
 };
 F.mask=function(){if(busy())return notify('Attendi la registrazione in corso.');if(!window.MaskStock)return notify('Ricarica la pagina per aprire le mascherine.');setMode(true);F.screen='mask';F.feedback=null;current=null;page='Mascherine · Confezionamento';MaskStock.view()};
 F.decorateMask=function(){if(!F.active||F.screen!=='mask')return;const app=$('#app');app.classList.remove('floor-lot','floor-repairs');app.querySelector('.heading')?.remove();const header=document.createElement('div');header.id='floorMaskHeader';header.innerHTML=top('Mascherine · Carico e scarico','entry')+'<div class="tools"><button class="floor-button" onclick="MaskStock.load()">Aggiorna giacenza</button><button class="floor-button" onclick="floor.instructions()">Come si usa</button></div>';mountRepartoHeader(header)};
