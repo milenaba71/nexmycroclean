@@ -3,7 +3,9 @@ const source=fs.readFileSync('operator-view.js','utf8'),alerts=[],ctx={db:{garme
 vm.createContext(ctx);const discard=fs.readFileSync('discard.js','utf8');vm.runInContext(discard.slice(discard.indexOf('function productAtWashLimit'),discard.indexOf('function productIsDiscard')),ctx);
 vm.runInContext(source.slice(source.indexOf('const foldDiscardMessage='),source.indexOf('function acknowledge(')),ctx);
 vm.runInContext(source.slice(source.indexOf('const oldAlert='),source.indexOf('// Existing mismatch checks')),ctx);
-for(const prefix of ['const oldWarning=','const oldChecked='])vm.runInContext(source.split('\n').find(l=>l.startsWith(prefix)),ctx);
+ctx.resolveBarcode=code=>code;
+ctx.productBarcode=g=>g?.id;
+vm.runInContext(source.slice(source.indexOf('const oldWarning='),source.indexOf('const oldEnqueue=')),ctx);
 vm.runInContext(source.slice(source.indexOf('const previousDiscardPending='),source.indexOf('function pendingFlags(')),ctx);
 vm.runInContext(source.split('\n').find(l=>l.startsWith('function garmentLine(')),ctx);
 (async()=>{

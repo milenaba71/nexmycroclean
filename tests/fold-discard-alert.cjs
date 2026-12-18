@@ -6,7 +6,7 @@ vm.createContext(ctx);
 const discard=fs.readFileSync('discard.js','utf8');vm.runInContext(discard.slice(discard.indexOf('function productAtWashLimit'),discard.indexOf('function productIsDiscard')),ctx);
 vm.runInContext(s.slice(s.indexOf('const foldDiscardMessage='),s.indexOf('function acknowledge(')),ctx);
 vm.runInContext(s.split('\n').find(l=>l.startsWith('const oldWarning=')),ctx);
-vm.runInContext(s.split('\n').find(l=>l.startsWith('const oldChecked=')),ctx);
+vm.runInContext(s.slice(s.indexOf('function exitRegisteredMessage'),s.indexOf('const oldEnqueue=')),ctx);
 (async()=>{
  ctx.db.garments=[{id:'A',raw:{SCARTO:'SI'}}];ctx.current.rows=[{code:'A',discard:true}];
  assert.equal(await ctx.warningCheck('A'),'DEVI IMBUSTARE CON SACCHETTO BOLLO ROSSO');assert.equal(alerts[0][0],'ATTENZIONE SCARTO');
