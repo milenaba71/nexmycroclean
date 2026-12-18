@@ -24,12 +24,12 @@
   }
   .toolbar-header {
     display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
-    background:#163456; color:#fff; padding:16px clamp(12px, 2.6vw, 28px);
-    border-bottom:3px solid #6bbbd6;
+    background:#fff; color:var(--toolbar-ink); padding:12px clamp(12px, 2.6vw, 28px);
+    border-bottom:1px solid var(--toolbar-line);
   }
   .toolbar-heading { display:grid; gap:4px; min-width:0; }
-  .toolbar-heading h1 { margin:0; font-size:clamp(20px, 3.2vw, 26px); font-weight:700; letter-spacing:-.025em; }
-  #count { font-size:13px; color:#d5e7f5; }
+  .toolbar-heading h1 { margin:0; font-size:clamp(17px, 2vw, 21px); font-weight:600; letter-spacing:-.025em; }
+  #count { font-size:13px; color:var(--toolbar-muted); }
   #count:empty, #logoName:empty { display:none; }
   .toolbar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
   .toolbar-content {
@@ -84,11 +84,8 @@
   #toolbar :focus-visible { outline:2px solid #267eb4; outline-offset:2px; }
   #toolbar button:disabled { opacity:.55; cursor:default; }
   #toolbar button[hidden] { display:none; }
-  #toolbar #btnPrint { background:#e4f4ff; color:#13365c; border-color:#e4f4ff; }
-  #toolbar #btnNew { background:transparent; color:#fff; border-color:#7492ad; }
-  #toolbar #btnNew:hover { background:#2b4d70; }
-  #toolbar #btnSavePreset { background:var(--toolbar-accent); color:#fff; border-color:var(--toolbar-accent); }
-  #toolbar #btnSavePreset:hover { background:#11385f; }
+  #toolbar #btnPrint, #toolbar #btnSavePreset { background:#edf4fb; color:#174978; border-color:#c3d6e8; }
+  #toolbar :is(#btnPrint,#btnSavePreset):hover:not(:disabled) { background:#daeafa; }
   #toolbar #btnEdit { color:#143f6b; background:#eaf3fb; border-color:#afcde5; }
   #toolbar #btnEdit.on, #toolbar #btnData.on { color:#115345; background:#e2f5ee; border-color:#9acab9; }
   #toolbar #btnDelPreset.action-destructive { color:#9e2525!important; background:#fff!important; border-color:#ebbbbb!important; }
@@ -96,7 +93,8 @@
 
   @media (max-width:650px) {
     .toolbar-content { grid-template-columns:minmax(0,1fr); }
-    .toolbar-header { padding:12px; }
+    .toolbar-header { padding:10px; gap:8px; }
+    #toolbar .toolbar-header button { padding-inline:8px; font-size:13px; }
     .toolbar-section { padding:10px; }
     #toolbar :is(select,input:not([type=checkbox],[type=file])) { min-height:42px; font-size:16px; }
     #toolbar button, #carePicker summary { min-height:42px; }
@@ -189,7 +187,7 @@
 <div id="toolbar">
   <header class="toolbar-header">
     <div class="toolbar-heading">
-      <h1><img src="assets/nex-mycroclean.png" width="24" height="24" style="vertical-align:middle" alt=""> NEX · Editor etichette</h1>
+      <h1>Editor etichette</h1>
       <span id="count" aria-live="polite"></span>
     </div>
     <div class="toolbar-actions">
