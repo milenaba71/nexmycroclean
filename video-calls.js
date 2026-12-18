@@ -3,7 +3,7 @@
 
   const maxInvitees = 5;
   const inviteDuration = 90000;
-  const connectTimeout = 35000;
+  const connectTimeout = 45000;
   const stun = { urls: 'stun:stun.l.google.com:19302' };
   const labels = { invited: 'Invito inviato', joined: 'In collegamento', declined: 'Invito rifiutato', left: 'Uscito', missed: 'Nessuna risposta' };
   const guestPage = document.querySelector('[data-video-guest-page]');
@@ -373,7 +373,6 @@
     status('Attendi l’accesso a microfono e fotocamera…');
     try {
       if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) throw Error('VIDEO_UNSUPPORTED');
-      const relay = guestJoin ? null : rpc('ice', {}, currentOwner).catch(() => []);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: { ideal: 640 }, height: { ideal: 360 } } });
       if (!active(call)) { for (const track of stream.getTracks()) track.stop(); return; }
       call.stream = stream;
@@ -395,7 +394,7 @@
         guestPage.querySelector('form').hidden = true;
         guestPage.querySelector('[data-guest-status]').textContent = 'Hai risposto all’invito.';
       }
-      const relayServers = await (relay || rpc('ice', {}, currentOwner).catch(() => []));
+      const relayServers = await requestRelay(call, !!guestJoin);
       if (!active(call)) return;
       call.iceServers = [stun, ...(Array.isArray(relayServers) ? relayServers : [])];
       if (guestToken) {
@@ -413,6 +412,17 @@
     }
   }
 
+  async function requestRelay(call, guest) {
+    try {
+      const { data, error } = await appSupabase.functions.invoke('mycroclean-video-turn', {
+        body: guest ? { guest: true, session: guestSession } : { id: call.id }
+      });
+      if (!error && Array.isArray(data?.iceServers) && data.iceServers.some(server => server.username && server.credential)) return data.iceServers;
+    } catch { /* Existing direct/legacy relay remains available if Cloudflare is temporarily unavailable. */ }
+    if (!active(call)) return [];
+    return rpc('ice', guest ? {} : { id: call.id }, call.owner).catch(() => []);
+  }
+
   function playRemote(call, video) {
     void video.play().catch(() => { if (active(call) && video.isConnected) get('play').hidden = false; });
   }
@@ -420,14 +430,15 @@
   function makePeer(call, person) {
     const pc = new RTCPeerConnection({ iceServers: call.iceServers });
     const remote = tile(person.guest ? `${person.name} (ospite)` : person.name);
-    const peer = { ...remote, pc, id: person.id, offers: call.self < person.id, createdAt: Date.now() };
+    const peer = { ...remote, pc, stream: new MediaStream(), id: person.id, offers: call.self < person.id, createdAt: Date.now() };
     call.peers.set(person.id, peer);
     for (const track of call.stream.getAudioTracks()) pc.addTrack(track, call.stream);
     const video = call.screen?.getVideoTracks()[0] || call.stream.getVideoTracks()[0];
     if (video) peer.videoSender = pc.addTrack(video, call.stream);
     pc.ontrack = event => {
       if (!active(call) || call.peers.get(person.id) !== peer) return;
-      peer.video.srcObject = event.streams[0];
+      if (!peer.stream.getTracks().some(track => track.id === event.track.id)) peer.stream.addTrack(event.track);
+      if (peer.video.srcObject !== peer.stream) peer.video.srcObject = peer.stream;
       playRemote(call, peer.video);
     };
     pc.onconnectionstatechange = () => { if (active(call)) updateMeeting(call); };
@@ -443,7 +454,7 @@
         resolve();
       }
       function onChange() { if (pc.iceGatheringState === 'complete') complete(); }
-      const timeout = setTimeout(complete, 7000);
+      const timeout = setTimeout(complete, 12000);
       pc.addEventListener('icegatheringstatechange', onChange);
     });
   }
@@ -485,7 +496,7 @@
 
   function failedConnection(peer) {
     const state = peer.pc.connectionState;
-    return peer.failed || state === 'failed' || (state === 'new' && Date.now() - peer.createdAt > connectTimeout);
+    return peer.failed || state === 'failed' || ((state === 'new' || state === 'connecting') && Date.now() - peer.createdAt > connectTimeout);
   }
 
   function updateMeeting(call) {
