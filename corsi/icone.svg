@@ -126,4 +126,5 @@
   <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
   <circle cx="9" cy="7" r="4" /></symbol>
 <symbol id="verbali" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 14l2 2 4-4"/></symbol>
+<symbol id="caricanoleggi" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h4M9 14h6m-3-3v6"/></symbol>
 </svg>

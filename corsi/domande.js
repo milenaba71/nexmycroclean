@@ -26,6 +26,13 @@ const domande = {
   ['Quando puoi dichiarare recuperato un tag?', 'Dopo averlo recuperato fisicamente', 'Alla richiesta del sostitutivo', 'Quando il capo viene dichiarato smarrito'],
   ['Un tag recuperato supera la verifica. Quale stato registri?', 'Libero', 'Distrutto', 'Da verificare']
  ],
+ caricanoleggi: [
+  ['Dove inserisci un contratto di noleggio per un cliente?', 'In Noleggi e dotazioni, con Nuovo contratto per cliente', 'Nella schermata Uscita di un lotto', 'Nel filtro Stato scorta dei prodotti'],
+  ['Dove registri tipo e quantità concordati?', 'In Dotazioni, con Aggiungi dotazione prevista', 'Nella scheda di un solo capo', 'Nello storico dei lavaggi'],
+  ['Come assegni capi già censiti alla dotazione?', 'Apri la riga della dotazione, scegli Assegna prodotti e conferma Assegna selezionati', 'Aumenti la quantità prevista per ogni capo già presente', 'Generi un nuovo codice per tutti i capi esistenti'],
+  ['Dove spunti Metti in scorta per un capo nuovo?', 'Nella scheda Nuovo prodotto, prima di salvare', 'Nella schermata Nuovo contratto', 'Nella riga della dotazione prevista'],
+  ['La dotazione prevede 10 capi e ne risultano assegnati 8 utilizzabili. Quanti sono mancanti?', '2', '8', '10'],
+ ],
  piegatura: [
   ['Prima di registrare i capi, quale destinazione verifichi?', 'Il reparto di piegatura', 'Il magazzino dei sacchetti', 'L’essiccatoio di provenienza'],
   ['Durante la lettura appare un avviso di scarto. Come procedi?', 'Verifico il capo e la segnalazione prima di proseguire', 'Lo conto tra i conformi', 'Cambio il codice per evitare l’avviso'],

@@ -4,6 +4,7 @@ const courses=[
  ["uscita", "Controllo in uscita", "Verifica i mancanti e le uscite con lettore. Registra la restituzione degli scarti del cliente da pagina 20.", "7:22", 27, "uscita-operatore"],
  ['cucito','Reparto cucito','Apri Riparazioni in Vista reparto, verifica codice e utilizzatore, applica le etichette e registra il lavoro per lo storico dei tempi.','4:36',18,'cucito-operatore'],
  ["noleggio", "Noleggio e sostituzioni", "Dall’entrata alla consegna del sostitutivo. Gestisci scorta, riuso del tag, piegatura, uscita e conferma al cliente.", "12:44", 46, "piegatura-operatore"],
+ ["caricanoleggi", "Come caricare contratti di noleggio, dotazioni e scorte", "Crea il contratto, inserisci le quantità concordate, collega i capi e prepara la scorta per le sostituzioni.", "4 min"],
  ['piegatura','Piegatura','Scegli il reparto, registra i capi e gestisci gli avvisi di scarto e le letture RFID.','3:28',18,'piegatura-acqua'],
  ['qualita','Controllo qualità','Seleziona il codice del capo controllato, completa la checklist e registra i difetti. Dopo la riparazione ricontrolla il capo.','3:34',18,'qualita'],
  ["lavaggio", "Lavaggio e carrelli", "In Carrelli e macchinate verifica la capacità, avvia anche carrelli parziali e consulta lo storico dei cicli.", "1:21", 8],
@@ -32,6 +33,14 @@ const courses=[
 ];
 
 const schede={
+ caricanoleggi:[
+  ['1. Crea il contratto del cliente', 'In Gestione ufficio → Noleggi e dotazioni, premi Nuovo contratto per cliente. Cerca il cliente per nome o codice, poi scegli Crea contratto. Inserisci il riferimento, la data di inizio, l’eventuale data di fine e lo stato. Completa il tipo di canone, gli importi e le condizioni concordate, quindi premi Salva contratto. Per assegnare i capi, verifica che il contratto risulti Attivo nelle date attuali.'],
+  ['2. Carica le dotazioni previste', 'Nel contratto apri Dotazioni e premi Aggiungi dotazione prevista. Scegli il tipo di prodotto e inserisci la quantità concordata. Compila reparto, utilizzatore, taglia e colore quando fanno parte dell’accordo, poi premi Salva dotazione prevista. Se esiste già una previsione per lo stesso gruppo di capi, aprila con Modifica dotazione.'],
+  ['3. Registra e assegna i capi reali', 'In Gestione ufficio → Prodotti, cerca prima il codice o tag per verificare se il capo è già censito. Per un capo nuovo, apri Nuovo prodotto, registra il codice o tag e compila cliente, tipo e gli altri dati della scheda. Seleziona Mycroclean · Noleggio e, quando disponibile, il Contratto di noleggio. In alternativa torna alla riga di Dotazioni, premi Assegna prodotti, seleziona i capi idonei del cliente e premi Assegna selezionati.'],
+  ['4. Carica un capo nuovo in scorta', 'Apri Gestione ufficio → Prodotti → Nuovo prodotto. Identifica il capo, compila la scheda, spunta Metti in scorta e premi Salva prodotto. Il capo risulta in scorta e sarà selezionabile per una sostituzione compatibile.'],
+  ['5. Metti in scorta un capo già censito', 'Cerca il prodotto e apri Stato scorta, oppure usa Metti in scorta dalla scheda. Scegli Scorta e conferma che il capo è fisicamente a magazzino e destinato alle sostituzioni. La messa in scorta rimuove l’eventuale collegamento al contratto. Per un capo in servizio, registra prima il rientro e il ricondizionamento.'],
+  ['6. Verifica i conteggi e le condizioni', 'Torna in Dotazioni e confronta Previsti, Assegnati utilizzabili, Mancanti ed Eccedenze. Con 10 capi previsti e 8 assegnati utilizzabili, il gestionale mostra 2 mancanti. Usa Listini per verificare canone e lavaggi del contratto. Per il singolo capo consulta Dati del capo e, alla messa in servizio, usa la data e i lavaggi documentati e la tabella di ammortamento prevista.'],
+ ],
  verbali:[
   ['1. Registra la riunione', 'Apri Chatta, avvia la videochiamata e premi Registra riunione. I partecipanti vedono l’avviso di registrazione audio. Per mostrare una schermata in diretta usa Condividi schermo.'],
   ['2. Prepara e distribuisci il verbale', 'Premi Termina registrazione. L’assistente elabora l’audio e salva il PDF in Verbali e riunioni. Quando il verbale è pronto, i partecipanti interni lo ricevono nella chat.'],
