@@ -15,6 +15,14 @@ await C.newMessage(null,'',['one@test.invalid']);C.addFiles([{name:'big.pdf',siz
 C.addFiles([new w.File(['abc'],'test.pdf',{type:'application/pdf'})]);assert.equal(C.compose.files.length,1);uploadFail=true;const before=sends.length;await C.send({preventDefault(){}});assert(modal.open);assert.equal(sends.length,before);uploadFail=false;fail=true;await C.send({preventDefault(){}});assert(modal.open);const uploadCount=uploads.length;fail=false;await C.send({preventDefault(){}});assert(!modal.open);assert.equal(uploads.length,uploadCount);assert.equal(sends.at(-1).body,'📎 Allegato');assert.equal(sends.at(-1).attachments[0].name,'test.pdf');
 await new Promise(r=>setImmediate(r));message.attachments=sends.at(-1).attachments;list={messages:[message],unread:1,alerts:[]};await C.poll();C.renderList();assert(d.querySelector('.chat-attachments button'));await C.download(0,0);assert.equal(w.downloadedName,'test.pdf');assert.equal(downloads[0],message.attachments[0].path);
 await C.archive(0);assert.equal(actions.at(-1),'archive');assert.equal(C.messages.length,0);C.box='archived';list={messages:[message],unread:0,alerts:[]};await C.poll();assert(d.getElementById('chatMessages').textContent.includes('Ripristina'));assert(d.getElementById('chatMessages').textContent.includes('test.pdf'));await C.archive(0);assert.equal(actions.at(-1),'restore');
+const meetingId='20261219-0000-0000-0000-000000000001';
+const minutes={...message,meeting_id:meetingId,attachments:[],read_at:null,body:'Riunione · Verbale disponibile'};
+w.MeetingMinutes={downloadPdf(id){assert.equal(id,meetingId)}};
+C.box='inbox';list={messages:[minutes],unread:1,alerts:[]};await C.poll();
+assert(d.getElementById('chatMessages').textContent.includes('Scarica verbale PDF'));
+assert(d.getElementById('chatMessages').textContent.includes('Conferma lettura'));
+C.downloadMeeting(0);assert.equal(C.messages[0].read_at,null);
+await C.read(0);assert(d.getElementById('chatMessages').textContent.includes('Lettura confermata'));
 await C.newMessage();w.standaloneLogin();assert(!modal.open);assert.equal(C.messages.length,0);assert(!d.getElementById('chatAlert'));
 dom.window.close();console.log('PASS: recipient selection, attachment-only send, upload failure/retry, private download, archive/restore UI, safe rendering, notifications and logout cleanup');
 })().catch(e=>{console.error(e);process.exitCode=1});

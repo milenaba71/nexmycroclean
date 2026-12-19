@@ -125,4 +125,5 @@
   <path d="M16 3.128a4 4 0 0 1 0 7.744" />
   <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
   <circle cx="9" cy="7" r="4" /></symbol>
+<symbol id="verbali" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 14l2 2 4-4"/></symbol>
 </svg>

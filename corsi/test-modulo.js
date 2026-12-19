@@ -61,14 +61,14 @@ function apriTest([id, titolo], pulsante) {
  dialog.scrollTop = 0;
 }
 
-function aggiungiTest(card, course, ids) {
+function aggiungiTest(card, course, ids, scheda = false) {
  const [id, titolo] = course;
  if (!domande[id]) return;
  const button = document.createElement('button');
  button.className = 'apriTest';
  button.textContent = 'Test di apprendimento';
  button.setAttribute('aria-description', titolo);
- button.disabled = !ids.has(id + 'mp4') && !ids.has(id + 'pdf');
+ button.disabled = !scheda && !ids.has(id + 'mp4') && !ids.has(id + 'pdf');
  button.onclick = () => apriTest(course, button);
  card.querySelector('.copy').append(button);
 }

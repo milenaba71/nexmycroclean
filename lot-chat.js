@@ -54,18 +54,19 @@
  function messageCard(m,i){
   const unread=C.box==='inbox'&&!m.read_at,voice=C.voice?.isVoice?.(m);
   const attachmentOnly=m.attachments?.length&&m.body==='📎 Allegato';
-  const kind=voice?'Vocale':attachmentOnly?'Allegato':'Scritto';
+  const kind=m.meeting_id?'Verbale':voice?'Vocale':attachmentOnly?'Allegato':'Scritto';
+  const recipient=C.box==='inbox'||(m.meeting_id&&C.box==='archived'&&m.sender_email!==C.owner);
   const at=new Date(m.created_at),validDate=Number.isFinite(at.getTime());
   const placeholder=attachmentOnly||(voice&&m.body==='🎙 Messaggio vocale');
   const text=placeholder?'':m.body;
   return `<article class="chat-message${unread?' unread':''}">
    <div class="chat-message-heading">
-    <div class="chat-message-author"><span class="chat-message-kind${voice?' is-voice':''}">${C.icon(voice?'voice':kind==='Allegato'?'attach':'write')}${kind}</span><b>${html(m.sender_name)}</b></div>
+    <div class="chat-message-author"><span class="chat-message-kind${voice?' is-voice':''}">${C.icon(voice?'voice':(kind==='Allegato'||kind==='Verbale')?'attach':'write')}${kind}</span><b>${html(m.sender_name)}</b></div>
     <div class="chat-message-meta">${unread?'<span class="chat-unread-dot" aria-label="Da leggere" role="img"></span>':''}${validDate?`<time datetime="${html(m.created_at)}">${html(displayTime.format(at))}</time>`:''}</div>
    </div>
    <div class="chat-message-context"><p class="chat-recipients">A: ${m.recipients.map(r=>'@'+html(r.name)+(C.box==='sent'?(r.read_at?' · letto':' · da leggere'):'')).join(', ')}</p>${m.lot_label?`<button type="button" class="chat-lot-link" onclick="LotChat.openLot(${i})">${html(m.lot_label)}</button>`:''}</div>
-   ${text?`<p class="chat-body">${html(text)}</p>`:''}${C.attachmentHtml(m,i)}
-   <div class="chat-message-actions">${C.box==='inbox'?`<button type="button" class="chat-tool chat-reply" onclick="LotChat.reply(${i})">Rispondi</button>${unread?`<button type="button" class="chat-tool" onclick="LotChat.read(${i},this)">Segna come letto</button>`:'<span class="chat-read-status">Letto</span>'}`:''}<button type="button" class="chat-tool chat-archive" onclick="LotChat.archive(${i},this)">${C.box==='archived'?'Ripristina':'Archivia'}</button></div>
+   ${text?`<p class="chat-body">${html(text)}</p>`:''}${C.attachmentHtml(m,i)}${m.meeting_id?`<button type="button" class="btn secondary" onclick="LotChat.downloadMeeting(${i},this)">Scarica verbale PDF</button>`:''}
+   <div class="chat-message-actions">${recipient?`<button type="button" class="chat-tool chat-reply" onclick="LotChat.reply(${i})">Rispondi</button>${!m.read_at?`<button type="button" class="chat-tool" onclick="LotChat.read(${i},this)">${m.meeting_id?'Conferma lettura':'Segna come letto'}</button>`:`<span class="chat-read-status">${m.meeting_id?'Lettura confermata':'Letto'}</span>`}`:''}<button type="button" class="chat-tool chat-archive" onclick="LotChat.archive(${i},this)">${C.box==='archived'?'Ripristina':'Archivia'}</button></div>
   </article>`;
  }
  C.renderList=function(){
@@ -88,6 +89,7 @@
  C.setBox=function(box){C.box=box;C.offset=0;C.messages=[];C.request++;C.loading=false;C.loaded=false;C.error='';C.renderList();void C.poll()};
  C.page=function(delta){C.offset=Math.max(0,C.offset+delta*50);C.messages=[];C.request++;C.loading=false;C.loaded=false;C.error='';C.renderList();void C.poll()};
  C.read=async function(index,button){const m=C.messages[index];if(!m)return;if(button)button.disabled=true;try{await C.rpc('read',{id:m.id});m.read_at=new Date().toISOString();await C.poll()}catch(e){notify(errorText(e));if(button)button.disabled=false}};
+ C.downloadMeeting=function(index,button){const id=C.messages[index]?.meeting_id;if(id)void window.MeetingMinutes?.downloadPdf(id,button)};
  C.openLot=function(index){const m=C.messages[index];if(!m?.lot_id)return;if(!db.lots.some(l=>Number(l.id)===Number(m.lot_id)))return notify('Lotto non disponibile nell’elenco attuale. Aggiorna i dati.');floor.openLot(Number(m.lot_id),'entry')};
  C.reply=function(index){const m=C.messages[index];if(m)C.newMessage(m.lot_id,'',[m.sender_email])};
  C.newMessage=async function(lotId=null,body='',selected=[],mode='text'){
