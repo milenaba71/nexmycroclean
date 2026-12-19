@@ -15,6 +15,7 @@ const courses=[
  ["mascherine", "Mascherine", "Verifica i rientri in DDT fornitori. In Carica imbustati inserisci solo i nuovi pezzi, contando le singole mascherine. Gestisci differenze e scarichi.", "1:05", 6],
  ["ddt", "DDT fornitori", "Conta i pezzi rientrati e controlla la sincronizzazione.", "1:04", 6],
  ["chat", "Chat e videochiamate", "Apri Chat, invia messaggi e vocali, invita un ospite e controlla microfono e videocamera.", "1:42", 8],
+ ["verbali", "Verbali di riunione e conferma di lettura", "Registra una riunione, distribuisci il PDF e verifica le conferme dei destinatari.", "2 min"],
  ["aiuto", "Ti aiuto io", "Chiedi a NEX Assist la prima attività registrata e controlla le proposte sulla proprietà dei capi.", "2:21", 10],
  ["finiti", "Lotti finiti e storico", "Distingui lotti finiti, consegne da confermare e archivio. Consulta lo storico dei lavaggi.", "1:15", 7],
  ["dashboard", "Dashboard e CEO", "Confronta ingressi mensili, scadenze e ordini residui.", "1:00", 6],
@@ -29,3 +30,12 @@ const courses=[
  ["report", "Report e statistiche", "Controlla i dati del lotto, stampa con o senza note e rientra dal report nel gestionale.", "1:35", 8],
  ["utenti", "Utenti e permessi", "Configura i profili e controlla le abilitazioni operative.", "1:14", 7]
 ];
+
+const schede={
+ verbali:[
+  ['1. Registra la riunione', 'Apri Chatta, avvia la videochiamata e premi Registra riunione. I partecipanti vedono l’avviso di registrazione audio. Per mostrare una schermata in diretta usa Condividi schermo.'],
+  ['2. Prepara e distribuisci il verbale', 'Premi Termina registrazione. L’assistente elabora l’audio e salva il PDF in Verbali e riunioni. Quando il verbale è pronto, i partecipanti interni lo ricevono nella chat.'],
+  ['3. Aggiungi i colleghi interessati', 'In Chatta → Verbali e riunioni, apri Destinatari e conferme. Cerca e seleziona i colleghi interessati. Usa Salva destinatari se il PDF è in preparazione, oppure Invia verbale se è già pronto.'],
+  ['4. Conferma e verifica la lettura', 'In Chatta → Ricevuti, premi Scarica verbale PDF. Dopo averlo letto, premi Conferma lettura. L’organizzatore vede lo stato e l’orario in Destinatari e conferme.'],
+ ],
+};

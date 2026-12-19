@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let db,serial=0,localURL,transfer,account;
-const topics={"In reparto": "entrata lavaggio acqua asciugatura piegatura qualita uscita cucito manutenzioni finiti", "Magazzino e ordini": "magazzino mascherine ddt sacchetti ordini", "Prodotti e noleggio": "codifica consulta prodotti anagrafiche noleggio resi", "Organizzazione e report": "dashboard pianificazione macchine report utenti", "Guide e comunicazione": "generale chat aiuto"};
+const topics={"In reparto": "entrata lavaggio acqua asciugatura piegatura qualita uscita cucito manutenzioni finiti", "Magazzino e ordini": "magazzino mascherine ddt sacchetti ordini", "Prodotti e noleggio": "codifica consulta prodotti anagrafiche noleggio resi", "Organizzazione e report": "dashboard pianificazione macchine report utenti", "Guide e comunicazione": "generale chat verbali aiuto"};
 const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function filterCatalog(){
  const query=normalize($('find').value).trim().split(/\s+/);
@@ -148,6 +148,17 @@ async function media(course,ext){
  const save=$('save');save.href=localURL;save.download='NEX-Mycroclean-'+id+'.'+ext;save.textContent=video?'Scarica video':'Scarica PDF';save.hidden=false;
  }catch(e){if(stamp===serial)$('stage').textContent=e.message==='access'?'Accesso non disponibile. Ricarica la pagina e verifica la sessione.':'Caricamento non riuscito. Chiudi e riprova.'}
 }
+function apriScheda([id,title]){
+ clearMedia();
+ $('heading').textContent=title;
+ const section=document.createElement('section');section.className='scheda-corso';
+ for(const [label,text] of schede[id]){
+  const heading=document.createElement('h3'),paragraph=document.createElement('p');
+  heading.textContent=label;paragraph.textContent=text;section.append(heading,paragraph);
+ }
+ $('stage').append(section);
+ $('viewer').showModal();
+}
 async function showCatalog(session){
  reset();const stamp=serial;
  if(!session){signedOut();return}
@@ -157,18 +168,24 @@ async function showCatalog(session){
  const ids=new Set(rows.map(r=>r.asset_id));
  for(const course of courses){
  const [id,title,description,time,pages]=course;
+ const scheda=Object.hasOwn(schede,id);
  const card=document.createElement('article');
  const topic=Object.keys(topics).find(key=>topics[key].split(' ').includes(id))||'';
  card.dataset.topic=topic;
  card.dataset.find=normalize([id,title,description,topic].join(' '));
 
  const band='<div class="band"><svg width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="./icone.svg#'+id+'"></use></svg><span>'+topic+'</span><b>'+String(courses.indexOf(course)+1).padStart(2,'0')+'</b></div>';
- card.innerHTML=band+'<div class="copy"><h2>'+title+'</h2><p>'+description+'</p><div class="meta">Video '+time+'　·　PDF '+pages+' pagine</div><div class="row"></div></div>';
- for(const ext of ['mp4','pdf']){
+ const meta=scheda?'Scheda operativa · '+time:'Video '+time+'　·　PDF '+pages+' pagine';
+ card.innerHTML=band+'<div class="copy"><h2>'+title+'</h2><p>'+description+'</p><div class="meta">'+meta+'</div><div class="row"></div></div>';
+ if(scheda){
+  const button=document.createElement('button');button.className='primary';button.textContent='Apri scheda';
+  button.setAttribute('aria-label','Apri scheda · '+title);button.onclick=()=>apriScheda(course);
+  card.querySelector('.row').append(button);
+ }else for(const ext of ['mp4','pdf']){
  const b=document.createElement('button');b.textContent=ext==='mp4'?'Guarda video':'Apri PDF';b.setAttribute('aria-label',b.textContent+' · '+title);
  if(ext==='mp4')b.className='primary';b.disabled=!ids.has(id+ext);b.onclick=()=>media(course,ext);card.querySelector('.row').append(b)
  }
- aggiungiTest(card,course,ids);
+ aggiungiTest(card,course,ids,scheda);
  $('grid').append(card)
  }
  record('visit');filterCatalog();$('catalog').hidden=false;$('error').hidden=true;

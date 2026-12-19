@@ -81,6 +81,12 @@ const domande = {
   ['Senti gli altri ma loro non ti sentono. Quale controllo fai sul tuo dispositivo?', 'Microfono selezionato, permessi e stato audio', 'Volume degli altoparlanti', 'Permesso della videocamera'],
   ['Vuoi lasciare un messaggio audio senza avviare una chiamata. Cosa usi?', 'Un vocale nella conversazione', 'Un invito video', 'La selezione della videocamera']
  ],
+ verbali: [
+  ['Quale comando avvia la registrazione audio?', 'Registra riunione', 'Condividi schermo', 'Attiva videocamera'],
+  ['Come includi un collega interessato che non era in chiamata?', 'Lo aggiungo da Destinatari e conferme', 'Lo cerco tra gli ospiti del link', 'Gli assegno lo stesso reparto'],
+  ['Come segnali di aver letto il PDF?', 'Premo Conferma lettura dopo averlo letto', 'Lo scarico e basta', 'Archivio il messaggio'],
+  ['Dove verifica l’organizzatore chi ha letto?', 'In Destinatari e conferme', 'Nel calendario degli arrivi', 'Nelle impostazioni del microfono'],
+ ],
  aiuto: [
   ['Quale richiesta aiuta a ricostruire l’inizio delle attività in NEX?', 'Qual è la prima attività registrata oggi?', 'Qual è la prossima consegna?', 'Qual è l’ultima attività di ieri?'],
   ['NEX Assist propone di cambiare la proprietà di un capo. Cosa controlli?', 'Codice, cliente e proprietà prevista', 'Solo la taglia', 'Solo l’orario della proposta'],
