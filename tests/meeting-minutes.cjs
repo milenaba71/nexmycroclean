@@ -4,28 +4,33 @@ const {setup,emails,uid}=require('./video-calls.cjs');
 
 (async()=>{
  const pg=await setup();
- const [host,attendee,outsider]=emails;
+ const [host,attendee,outsider,interested,lateRecipient]=emails;
  const room='10000000-0000-0000-0000-000000000022';
  const user=email=>pg.query("select set_config('test.uid',$1,false)",[uid(emails.indexOf(email))]);
  const api=async(name,action,p={})=>(await pg.query('select public.'+name+'($1,$2) data',[action,JSON.stringify(p)])).rows[0].data;
  const call=(action,p)=>api('laundry_video_call',action,p);
  const minutes=(action,p)=>api('laundry_meeting_minutes',action,p);
  const worker=(action,p)=>api('laundry_meeting_worker',action,p);
+ const chat=(action,p)=>api('laundry_chat',action,p);
+ const delivery=(action,p)=>api('laundry_meeting_delivery',action,p);
  await pg.exec(`
   create role service_role;
   create schema storage;
   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
-  create table storage.objects(bucket_id text,name text);
+  create table storage.objects(bucket_id text,name text,metadata jsonb);
   alter table storage.objects enable row level security;
   grant usage on schema storage to authenticated;
   grant insert,select on storage.objects to authenticated;
+  create table public.laundry_lots(id bigint,data jsonb);
   create function laundry_private.laundry_authenticated(text,jsonb) returns jsonb language sql as $$
    select jsonb_build_object('user',jsonb_build_object('email',m.email))
    from auth.users u join public.laundry_members m on m.email=u.email and m.active where u.id=auth.uid()
   $$;
  `);
- const migration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_meeting_minutes.sql'));
- await pg.exec(fs.readFileSync('supabase/migrations/'+migration,'utf8'));
+ for(const suffix of ['_meeting_minutes.sql','_lot_chat.sql','_chat_attachments.sql','_meeting_delivery.sql']){
+  const migration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith(suffix));
+  await pg.exec(fs.readFileSync('supabase/migrations/'+migration,'utf8'));
+ }
  await pg.exec('set role authenticated');
  await user(host);
  await call('start',{id:room,recipients:[attendee,outsider],guest_token:'12'.repeat(16)});
@@ -34,6 +39,7 @@ const {setup,emails,uid}=require('./video-calls.cjs');
  await assert.rejects(()=>minutes('start',{room_id:room}),/MEETING_FORBIDDEN/);
  await user(host);
  const {id}=await minutes('start',{room_id:room});
+ assert.equal((await delivery('send',{id,recipients:[interested,interested]})).sent,0);
  assert.equal((await call('poll',{id:room})).recording,true);
  await assert.rejects(()=>minutes('start',{room_id:room}),/unique/);
  await pg.exec('set role anon');
@@ -43,6 +49,7 @@ const {setup,emails,uid}=require('./video-calls.cjs');
  await pg.exec('set role authenticated');
  await user(attendee);
  assert.equal((await call('poll',{id:room})).recording,true);
+ await assert.rejects(()=>delivery('send',{id,recipients:[outsider]}),/MEETING_FORBIDDEN/);
  await assert.rejects(()=>minutes('stop',{id,format:'webm'}),/MEETING_FORBIDDEN/);
  assert.deepEqual(await minutes('list'),[]);
  await user(host);
@@ -75,9 +82,28 @@ const {setup,emails,uid}=require('./video-calls.cjs');
  assert.equal(visible.length,1);assert.equal(visible[0].state,'ready');
  assert.equal(visible[0].audio_path,null);
  assert.deepEqual((await pg.query('select name from storage.objects')).rows,[{name:id+'/verbale.pdf'}]);
+ const [automaticMessage]=(await chat('list',{box:'inbox'})).messages;
+ assert.equal(automaticMessage.meeting_id,id);
+ assert.equal(automaticMessage.read_at,null);
+ await chat('read',{id:automaticMessage.id});
+ const received=(await chat('list',{box:'inbox'})).messages;
+ assert.equal(received.length,1);assert(received[0].read_at);
+ await user(interested);
+ assert.equal((await minutes('list'))[0].id,id);
+ assert.equal((await chat('list',{box:'inbox'})).messages[0].id,automaticMessage.id);
+ assert.deepEqual((await pg.query('select name from storage.objects')).rows,[{name:id+'/verbale.pdf'}]);
  await user(outsider);assert.deepEqual(await minutes('list'),[]);
  assert.deepEqual((await pg.query('select name from storage.objects')).rows,[]);
+ assert.deepEqual((await chat('list',{box:'inbox'})).messages,[]);
  await user(host);assert.equal((await minutes('list'))[0].audio_path,path);
+ const receipts=(await delivery('details',{id})).recipients;
+ assert.equal(receipts.length,2);
+ assert(receipts.find(r=>r.email===attendee).read_at);
+ assert.equal(receipts.find(r=>r.email===interested).read_at,null);
+ assert.equal((await delivery('send',{id,recipients:[attendee,lateRecipient]})).sent,1);
+ assert.equal((await delivery('send',{id,recipients:[lateRecipient]})).sent,0);
+ await user(lateRecipient);
+ assert.equal((await chat('list',{box:'inbox'})).messages[0].meeting_id,id);
  await pg.close();
  console.log('PASS private meeting archive, host recording, guest notice, permissions, retry and PDF access after room cleanup');
 })().catch(error=>{console.error(error);process.exit(1)});

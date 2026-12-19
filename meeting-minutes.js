@@ -9,6 +9,7 @@
  const pending = new Map();
  const saving = new Set();
  let archive;
+ let distribution;
  let database;
  let listing = 0;
  let refreshTimer;
@@ -23,6 +24,13 @@
   const {data,error} = await appSupabase.rpc('laundry_meeting_minutes',{p_action:action,p});
   if (owner() !== user) throw Error('MEETING_FORBIDDEN');
   if (error) throw Error(error.message);
+  return data;
+ }
+
+ async function delivery(action,p,user) {
+  if (owner()!==user) throw Error('MEETING_FORBIDDEN');
+  const {data,error}=await appSupabase.rpc('laundry_meeting_delivery',{p_action:action,p});
+  if (owner()!==user||error) throw Error(error?.message||'MEETING_FORBIDDEN');
   return data;
  }
 
@@ -214,7 +222,106 @@
   } finally { trigger.disabled=false; }
  }
 
+ function downloadPdf(id,trigger) {
+  const user=owner();
+  if (user&&id) return download(id+'/verbale.pdf','Verbale - '+id.slice(0,8)+'.pdf',trigger,user);
+ }
+
+ async function openDistribution(meeting,opener) {
+  const user=owner();
+  if (!user||distribution?.open) return;
+  const dialog=distribution=document.createElement('dialog');
+  dialog.className='meeting-archive meeting-delivery';
+  dialog.setAttribute('aria-labelledby','meetingDeliveryTitle');
+  dialog.innerHTML=`<div class="meeting-archive-bar"><h2 id="meetingDeliveryTitle">Destinatari e conferme</h2>
+   <button type="button" class="btn secondary" data-return autofocus>← Torna ai verbali</button></div>
+   <div class="meeting-archive-body"><p role="status">Caricamento…</p><ul data-receipts></ul>
+   <form hidden><label>Cerca colleghi interessati<input type="search" placeholder="Nome o indirizzo email"></label>
+   <div class="meeting-delivery-people" data-choices></div><button type="submit" class="btn">Salva destinatari</button></form></div>`;
+  const form=dialog.querySelector('form'),status=dialog.querySelector('[role=status]');
+  const list=dialog.querySelector('[data-receipts]'),choices=dialog.querySelector('[data-choices]');
+  const search=form.querySelector('input'),submit=form.querySelector('button');
+  const current=()=>dialog===distribution&&dialog.open&&owner()===user;
+  const selected=new Set();
+  let colleagues=[],details;
+  const returned=dialog.querySelector('[data-return]');
+  returned.onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{
+   if (distribution===dialog) distribution=null;
+   dialog.remove();
+   if (opener?.isConnected) opener.focus({preventScroll:true});
+  },{once:true});
+  document.body.prepend(dialog);
+  dialog.showModal();
+
+  function renderChoices() {
+   const assigned=new Set(details.recipients.map(recipient=>recipient.email));
+   const query=search.value.trim().toLocaleLowerCase('it');
+   choices.replaceChildren();
+   for (const colleague of colleagues) {
+    if (assigned.has(colleague.email)) continue;
+    if (!selected.has(colleague.email)&&!(colleague.name+' '+colleague.email).toLocaleLowerCase('it').includes(query)) continue;
+    const label=document.createElement('label'),check=document.createElement('input');
+    check.type='checkbox';check.checked=selected.has(colleague.email);
+    check.onchange=()=>{
+     if (check.checked&&selected.size>=20) {
+      check.checked=false;status.textContent='Puoi aggiungere al massimo 20 colleghi per invio.';return;
+     }
+     if (check.checked) selected.add(colleague.email); else selected.delete(colleague.email);
+    };
+    label.append(check,document.createTextNode(colleague.name||colleague.email));
+    choices.append(label);
+   }
+   if (!choices.children.length) choices.textContent='Nessun collega da aggiungere.';
+  }
+
+  function renderDetails() {
+   list.replaceChildren();
+   for (const recipient of details.recipients) {
+    const row=document.createElement('li'),name=document.createElement('strong'),read=document.createElement('small');
+    name.textContent=recipient.name+(recipient.attended?' · Partecipante':' · Interessato');
+    read.textContent=recipient.read_at?'Lettura confermata · '+new Date(recipient.read_at).toLocaleString('it-IT')
+     :recipient.sent_at?'Inviato · Da confermare':!recipient.active?'Utente disattivato':'Da inviare';
+    row.append(name,read);list.append(row);
+   }
+   submit.textContent=details.state==='ready'?'Invia verbale':'Salva destinatari';
+   renderChoices();
+  }
+
+  search.oninput=renderChoices;
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   submit.disabled=search.disabled=true;
+   for (const check of choices.querySelectorAll('input')) check.disabled=true;
+   try {
+    const result=await delivery('send',{id:meeting.id,recipients:[...selected]},user);
+    if (!current()) return;
+    selected.clear();details=result;renderDetails();
+    status.textContent=result.state==='ready'
+     ?result.sent?'Verbale inviato in chat. Le conferme compariranno in questo elenco.':'Tutti i destinatari selezionati hanno già ricevuto il verbale.'
+     :'Destinatari salvati. Riceveranno il verbale quando il PDF sarà pronto.';
+    void window.LotChat?.poll();
+   } catch {
+    if (current()) status.textContent='Invio non riuscito. Verifica che i destinatari siano attivi e riprova.';
+   } finally {
+    if (current()) {
+     submit.disabled=search.disabled=false;
+     for (const check of choices.querySelectorAll('input')) check.disabled=false;
+    }
+   }
+  };
+  try {
+   [details,colleagues]=await Promise.all([delivery('details',{id:meeting.id},user),window.LotChat.rpc('users')]);
+   if (!current()) return;
+   renderDetails();form.hidden=false;
+   status.textContent='Il PDF viene inviato in chat ai partecipanti interni. Qui puoi aggiungere colleghi interessati e vedere le conferme.';
+  } catch {
+   if (current()) status.textContent='Impossibile caricare i destinatari. Riapri la finestra per riprovare.';
+  }
+ }
+
  async function refreshArchive() {
+  if (distribution?.open) return;
   const ticket=++listing,user=owner();
   const dialog=archive;
   const sameView=()=>dialog===archive&&dialog.open&&listing===ticket&&owner()===user;
@@ -234,8 +341,9 @@
     const actions=document.createElement('div');
     actions.className='meeting-archive-actions';
     if (meeting.state==='ready') {
-     actions.append(button('Scarica PDF',event=>void download(meeting.id+'/verbale.pdf','Verbale - '+meeting.id.slice(0,8)+'.pdf',event.currentTarget,user)));
+     actions.append(button('Scarica PDF',event=>void downloadPdf(meeting.id,event.currentTarget)));
     }
+    if (meeting.can_manage&&meeting.state!=='interrupted') actions.append(button('Destinatari e conferme',event=>void openDistribution(meeting,event.currentTarget)));
     const audio=pending.get(meeting.id);
     // A completed local recording remains recoverable on this device after a network error.
     if (meeting.can_manage&&audio?.user===user&&!saving.has(meeting.id)) {
@@ -287,7 +395,7 @@
   refreshTimer=setInterval(()=>{
    if (owner()===user) {
     if (!dialog.contains(document.activeElement)||document.activeElement?.matches('[data-meeting-close],[data-meeting-refresh]')) void refreshArchive();
-   } else { dialog.close(); }
+   } else { distribution?.close();dialog.close(); }
   },8000);
   void refreshArchive();
  }
@@ -300,5 +408,5 @@
   toolbar.append(link);
  }
 
- window.MeetingMinutes={supported,start,stop,sync,mount};
+ window.MeetingMinutes={supported,start,stop,sync,mount,downloadPdf};
 })();

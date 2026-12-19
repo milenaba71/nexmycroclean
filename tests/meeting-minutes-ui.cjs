@@ -16,7 +16,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH);
    const id='00000000-0000-0000-0000-000000000022';
    window.cloudUser={email:'host@test.invalid'};
    window.standaloneLogin=()=>{};
-   window.LotChat={rpc:async()=>[{email:'other@test.invalid',name:'Collega'}]};
+   window.LotChat={rpc:async()=>[{email:'other@test.invalid',name:'Collega'},{email:'added@test.invalid',name:'Interessato'}],poll:async()=>{}};
    window.notice='';
    window.notify=text=>{notice=text;};
    window.actions=[];
@@ -28,6 +28,14 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH);
       if(action==='invites')return {data:[]};
       if(action==='poll')return {data:{self:'host',people:[],signals:[]}};
       return {data:{ok:true}};
+     }
+     if(name==='laundry_meeting_delivery'){
+      const recipients=[{email:'other@test.invalid',name:'Collega',attended:true,active:true,sent_at:'2026-12-19',read_at:'2026-12-19'}];
+      if(action==='send'){
+       window.distributed=request.p.recipients;
+       recipients.push({email:'added@test.invalid',name:'Interessato',active:true,sent_at:'2026-12-19'});
+      }
+      return {data:{state:'ready',sent:action==='send'?1:0,recipients}};
      }
      actions.push(action);
      if(action==='start')return {data:{id}};
@@ -90,6 +98,16 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH);
   const pdf=page.waitForEvent('download');
   await page.getByRole('button',{name:'Scarica PDF'}).click();
   assert.match((await pdf).suggestedFilename(),/\.pdf$/);
+  await archive.getByRole('button',{name:'Destinatari e conferme'}).click();
+  const distribution=page.getByRole('dialog',{name:'Destinatari e conferme'});
+  await distribution.getByText(/^Lettura confermata/).waitFor();
+  await distribution.getByLabel('Cerca colleghi interessati').fill('inter');
+  await distribution.getByRole('checkbox',{name:'Interessato'}).check();
+  await distribution.getByRole('button',{name:'Invia verbale'}).click();
+  await distribution.getByText(/Verbale inviato in chat/).waitFor();
+  assert.deepEqual(await page.evaluate(()=>distributed),['added@test.invalid']);
+  await distribution.getByText('Inviato · Da confermare').waitFor();
+  await distribution.getByRole('button',{name:'Torna ai verbali'}).click();
   await back.click();
   await archive.waitFor({state:'detached'});
   assert(await archiveButton.evaluate(button=>document.activeElement===button));
