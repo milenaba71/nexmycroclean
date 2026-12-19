@@ -84,10 +84,12 @@
             Videocamera
           </button>
           <button type="button" class="btn secondary" data-video-screen aria-pressed="false" hidden disabled>Condividi schermo</button>
+          <button type="button" class="btn secondary" data-video-record aria-pressed="false" hidden disabled>Registra riunione</button>
           <button type="button" class="btn secondary" data-video-play hidden>Attiva l’audio della chiamata</button>
           <button type="button" class="btn video-call-end" data-video-end>Termina chiamata</button>
         </div>
         <p class="video-call-status" data-video-screen-status role="status"></p>
+        <p class="video-call-recording" data-video-recording role="status" hidden></p>
       </div>`;
     document.body.append(dialog);
     get('close').onclick = get('cancel').onclick = get('end').onclick = () => closeDialog();
@@ -113,6 +115,12 @@
     get('mic').onclick = () => toggleTracks('audio', 'mic');
     get('camera').onclick = () => toggleTracks('video', 'camera');
     get('screen').onclick = () => { if (room) void toggleScreen(room); };
+    get('record').onclick = () => {
+      const call=room;
+      if (!call||guestPage||!call.host) return;
+      if (call.minutes?.state==='recording')window.MeetingMinutes?.stop(call);
+      else if (!call.minutes)void window.MeetingMinutes?.start(call,()=>{if(active(call))updateRecording(call);});
+    };
     get('play').onclick = () => {
       get('play').hidden = true;
       for (const peer of room?.peers.values() || []) playRemote(room, peer.video);
@@ -294,6 +302,18 @@
     if (!supported && call.ready) get('screen-status').textContent = 'Da questo dispositivo puoi vedere lo schermo degli altri. Per condividere il tuo, usa un browser che supporta la condivisione.';
   }
 
+  function updateRecording(call) {
+    const control=get('record'),badge=get('recording');
+    const state=call.minutes?.state;
+    const recording=call.host?state==='recording':call.remoteRecording===true;
+    control.hidden=!!guestPage||!call.host||!window.MeetingMinutes?.supported();
+    control.disabled=!call.ready||state==='starting'||state==='stopping';
+    control.setAttribute('aria-pressed',String(recording));
+    control.textContent=state==='starting'?'Avvio registrazione…':state==='stopping'?'Salvataggio audio…':recording?'Termina registrazione':'Registra riunione';
+    badge.hidden=!recording;
+    badge.textContent=recording?'Registrazione audio in corso · verrà preparato un verbale.':'';
+  }
+
   async function replaceVideo(call, track) {
     await Promise.all([...call.peers.values()].map(async peer => {
       try { await peer.videoSender?.replaceTrack(track); }
@@ -387,6 +407,7 @@
     get('play').hidden = true;
     get('screen-status').textContent = '';
     updateScreenButton(call);
+    updateRecording(call);
     get('end').textContent = call.host ? 'Termina chiamata' : 'Esci dalla chiamata';
     setMediaButtons(null);
     status('Attendi l’accesso a microfono e fotocamera…');
@@ -425,6 +446,7 @@
       }
       call.ready = true;
       updateScreenButton(call);
+      updateRecording(call);
       void poll();
     } catch (error) {
       if (active(call)) finish(call, callError(error));
@@ -457,6 +479,7 @@
     pc.ontrack = event => {
       if (!active(call) || call.peers.get(person.id) !== peer) return;
       if (!peer.stream.getTracks().some(track => track.id === event.track.id)) peer.stream.addTrack(event.track);
+      if (event.track.kind==='audio')window.MeetingMinutes?.sync(call);
       if (peer.video.srcObject !== peer.stream) peer.video.srcObject = peer.stream;
       playRemote(call, peer.video);
     };
@@ -548,6 +571,8 @@
 
   function finish(call, message = '') {
     if (room !== call) return;
+    call.ending=true;
+    window.MeetingMinutes?.stop(call);
     room = null;
     for (const peer of call.peers.values()) dropPeer(peer);
     for (const track of call.stream?.getTracks() || []) track.stop();
@@ -555,6 +580,7 @@
     if (call.requested) void rpc('leave', { id: call.id }, call.owner).catch(() => {});
     get('grid').replaceChildren();
     get('link').value = '';
+    get('recording').hidden=true;
     if (guestPage?.querySelector('form').hidden) guestPage.querySelector('[data-guest-status]').textContent = 'Videochiamata terminata.';
     if (message) {
       get('meeting').hidden = true;
@@ -586,6 +612,8 @@
         if (result.ended) return finish(call, 'Videochiamata terminata.');
         call.self = result.self;
         call.people = result.people;
+        call.remoteRecording=result.recording===true;
+        updateRecording(call);
         if (call.people.some(person => person.guest && person.state !== 'invited')) {
           get('share').hidden = true;
           get('link').value = '';
@@ -601,6 +629,7 @@
           const incomingType = peer.offers ? 'answer' : 'offer';
           void connectPeer(call, peer, result.signals.find(signal => signal.peer === person.id && signal.type === incomingType));
         }
+        window.MeetingMinutes?.sync(call);
         updateMeeting(call);
       }
     } catch (error) {
@@ -625,6 +654,7 @@
     }
     button.onclick = () => void choosePeople();
     button.hidden = false;
+    window.MeetingMinutes?.mount(toolbar);
   }
 
   async function guestLobby() {

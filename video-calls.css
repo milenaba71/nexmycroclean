@@ -203,3 +203,41 @@
 @media (max-width: 540px) {
   .video-call-actions .btn.video-device { flex: 1 1 40%; }
 }
+
+.video-call-recording {
+  margin: 8px 0 0;
+  color: #962342;
+  background: #fff0f4;
+  border: 1px solid #edc0ce;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-weight: 700;
+}
+[data-video-record][aria-pressed="true"] { color: #962342; border-color: #b74561; }
+.meeting-archive {
+  width: min(660px, calc(100% - 24px));
+  max-width: none;
+  max-height: min(86dvh, 760px);
+  padding: 0;
+  color: #20334c;
+  background: #fff;
+}
+.meeting-archive header {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  padding: 12px 16px;
+  background: #fff;
+  border-bottom: 1px solid #dce5ef;
+}
+.meeting-archive h2 { margin: 0; font-size: 1.15rem; }
+.meeting-archive-body { padding: 10px 16px 16px; }
+.meeting-archive ul { list-style: none; padding: 0; margin: 0 0 12px; }
+.meeting-archive li { padding: 12px 0; border-bottom: 1px solid #dce5ef; }
+.meeting-archive small { display: block; margin: 3px 0; color: #465e78; }
+.meeting-archive-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chat-main-toolbar [data-meeting-archive] { grid-column: 1 / -1; }
