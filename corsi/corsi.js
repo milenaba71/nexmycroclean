@@ -89,9 +89,9 @@ async function media(course,ext){
  if(video){el.controls=true;el.playsInline=true;el.preload='metadata'}
  $('stage').replaceChildren(el);
  if(video && (id==='entrata'||id==='chat')){
-  const chapters=id==='entrata'?[[259.9,'4:20 · Scansione multipla'],[318.8,'5:19 · Trasferisci cliente']]:[[53.9,'0:54 · Invita un ospite']];
+  const chapters=id==='entrata'?[[259.9,'4:20 · Scansione multipla'],[318.8,'5:19 · Trasferisci cliente']]:[[53.2,'0:53 · Invita un ospite']];
   el.addEventListener('loadedmetadata',()=>{
-   if(stamp!==serial||Math.abs(el.duration-(id==='entrata'?669:88))>1)return;
+   if(stamp!==serial||Math.abs(el.duration-(id==='entrata'?688:102))>1)return;
    const links=document.createElement('div');links.className='row';
    for(const [time,label] of chapters){
     const jump=document.createElement('button');jump.type='button';jump.textContent=label;
