@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let db,serial=0,localURL,transfer,account;
-const topics={"In reparto": "entrata lavaggio acqua asciugatura piegatura qualita uscita cucito manutenzioni finiti", "Magazzino e ordini": "magazzino mascherine ddt sacchetti ordini", "Prodotti e noleggio": "codifica consulta prodotti anagrafiche noleggio resi", "Organizzazione e report": "dashboard pianificazione macchine report utenti", "Guide e comunicazione": "generale chat verbali aiuto"};
+const topics={"In reparto": "entrata lavaggio acqua asciugatura piegatura qualita uscita cucito manutenzioni finiti", "Magazzino e ordini": "magazzino mascherine ddt sacchetti ordini", "Prodotti e noleggio": "codifica consulta prodotti anagrafiche noleggio caricanoleggi resi", "Organizzazione e report": "dashboard pianificazione macchine report utenti", "Guide e comunicazione": "generale chat verbali aiuto"};
 const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function filterCatalog(){
  const query=normalize($('find').value).trim().split(/\s+/);
