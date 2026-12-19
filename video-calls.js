@@ -286,10 +286,12 @@
 
   function updateScreenButton(call) {
     const button = get('screen');
-    button.hidden = typeof navigator.mediaDevices?.getDisplayMedia !== 'function';
-    button.disabled = !call.ready || call.screenBusy;
+    const supported = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+    button.hidden = false;
+    button.disabled = !supported || !call.ready || call.screenBusy;
     button.setAttribute('aria-pressed', String(!!call.screen));
     button.textContent = call.screen ? 'Interrompi condivisione' : 'Condividi schermo';
+    if (!supported && call.ready) get('screen-status').textContent = 'Da questo dispositivo puoi vedere lo schermo degli altri. Per condividere il tuo, usa un browser che supporta la condivisione.';
   }
 
   async function replaceVideo(call, track) {
@@ -321,12 +323,14 @@
     try {
       if (call.screen) {
         await restoreCamera(call);
+        status.textContent = 'Condivisione terminata.';
         return;
       }
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 12, max: 15 } }, audio: false
       });
       if (!active(call)) { for (const track of stream.getTracks()) track.stop(); return; }
+      for (const track of stream.getAudioTracks()) track.stop();
       const screen = stream.getVideoTracks()[0];
       if (!screen) throw Error('VIDEO_SCREEN_UNAVAILABLE');
       const camera = call.stream.getVideoTracks()[0];
@@ -342,6 +346,7 @@
       }, { once: true });
       call.local.video.srcObject = stream;
       call.local.caption.textContent = 'Il tuo schermo';
+      status.textContent = 'Schermo condiviso in diretta.';
     } catch (error) {
       if (!active(call)) return;
       await restoreCamera(call).catch(() => {});
