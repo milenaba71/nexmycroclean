@@ -15,7 +15,7 @@
  const viewerStyles=`
  #lotReportDialog{position:fixed;inset:0;box-sizing:border-box;width:min(1200px,calc(100% - 24px));height:calc(100% - 24px);max-width:none;max-height:none;padding:0;overflow:hidden;color:#20334c;background:#fff}
  #lotReportDialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
- #lotReportDialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid #d7dfe9;background:#fff}
+ #lotReportDialog .report-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid #d7dfe9;background:#fff}
  #lotReportDialog h2{margin:0;font-size:1.04rem;line-height:1.2}
  #lotReportDialog .report-back{flex:none;min-height:44px;padding:8px 12px;color:#fff;background:#203b78;border:0;border-radius:8px;font:inherit;font-weight:700;cursor:pointer}
  #lotReportDialog .report-body{min-height:0;overflow:hidden}
@@ -24,7 +24,7 @@
  #lotReportDialog [hidden]{display:none}
  @media(max-width:640px){
   #lotReportDialog{width:100%;height:100%;height:100dvh;margin:0;border-radius:0}
-  #lotReportDialog header{padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+  #lotReportDialog .report-bar{padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
   #lotReportDialog .report-body{padding-bottom:env(safe-area-inset-bottom)}
  }
  `;
@@ -51,7 +51,7 @@
    const dialog=document.createElement('dialog');
    dialog.id='lotReportDialog';
    dialog.setAttribute('aria-labelledby','lotReportTitle');
-   dialog.innerHTML=`<header><h2 id="lotReportTitle">${esc(title)}</h2><button type="button" class="report-back">← Torna indietro</button></header>
+   dialog.innerHTML=`<div class="report-bar"><h2 id="lotReportTitle">${esc(title)}</h2><button type="button" class="report-back">← Torna indietro</button></div>
      <div class="report-body"><p class="report-status" role="status">Preparazione del report…</p><iframe title="${esc(title)}" hidden></iframe></div>`;
    const close=dialog.querySelector('.report-back'),frame=dialog.querySelector('iframe'),status=dialog.querySelector('.report-status');
    const sessionChanged=new MutationObserver(()=>{if(cloudUser?.email!==owner&&dialog.open)dialog.close()});

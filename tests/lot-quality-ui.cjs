@@ -10,7 +10,9 @@ const report=await page.evaluate(()=>LotQuality.reportHtml(window.reportFixture=
 const repairs=await page.evaluate(()=>{reportFixture.lot.rows.push({code:'LABEL',state:'In lavorazione',relabel:true,verify:true},{code:'SWAP',state:'Dismesso',lifecycleClosed:true,disposition:'replace',discardReason:'size_change',replacedBy:'NEW',replacement:true});reportFixture.lot.rows[0].repairWork=[{kind:'relabel',name:'Etichetta cucita',unit:'minute',quantity:1,minutesHundredths:200}];reportFixture.lot.events.push({action:'Etichettatura completata senza consuntivo',code:'LABEL',actor:'Test'});return LotQuality.reportHtml(reportFixture,'repairs')});assert.ok(repairs.includes('Etichettatura · Etichetta cucita'));assert.ok(repairs.includes('Cambio taglia'));assert.ok(repairs.includes('Etichettatura completata senza consuntivo'));assert.ok(repairs.includes('Etichettatura · Verifica'));assert.ok(!repairs.includes('Sostituzione richiesta</td>'));assert.ok(repairs.includes('Report reparto cucito del lotto'));assert.ok(repairs.includes('Utilizzatore esempio'));assert.ok(repairs.includes('1,250 €'));assert.ok(repairs.includes('Sostituzioni e dismissioni registrate nel lotto'));assert.ok(!repairs.includes('4. Controlli qualità'));assert.ok(repairs.includes('Attività ancora aperte del reparto cucito'));assert.equal(await page.locator('#repairPdf').count(),1);
 // Open reports over the original screen and verify the exit remains available on a phone.
 await page.setViewportSize({width:390,height:844});
+await page.addStyleTag({path:'operator-view.css'});
 await page.evaluate(()=>{
+ document.body.classList.add('floor-mode');
  window.open=()=>{throw Error('The report must stay in the app')};
  window.lotTypeSummary=()=>'<h2>Riepilogo per tipo di prodotto</h2>';
  window.sewingProductLabel=code=>code;
