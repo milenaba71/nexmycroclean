@@ -68,6 +68,45 @@ async function available(id){
  if(id)q=q.eq('asset_id',id);
  const r=await q;if(r.error||!r.data?.length)throw Error('access');return r.data;
 }
+async function readVideo(response,stamp){
+ const total=Number(response.headers.get('content-length'));
+ if(!total || !response.body || response.headers.has('content-encoding'))return new Uint8Array(await response.arrayBuffer());
+ const reader=response.body.getReader(),bytes=new Uint8Array(total);
+ let offset=0,previous=-1;
+ while(true){
+  const {done,value}=await reader.read();
+  if(done)break;
+  if(stamp!==serial)throw new Error('cancelled');
+  bytes.set(value,offset);offset+=value.length;
+  const percent=Math.floor(offset*100/total);
+  if(percent!==previous)$('stage').textContent='Caricamento video · '+percent+'%';
+  previous=percent;
+ }
+ if(offset!==total)throw new Error('incomplete');
+ return bytes;
+}
+function startVideo(el,stamp){
+ const play=document.createElement('button');
+ play.textContent='Avvia video';play.className='primary';play.hidden=true;
+ const message=document.createElement('p');message.hidden=true;
+ $('stage').prepend(message,play);
+ function failed(){
+  if(stamp!==serial)return;
+  message.textContent='Riproduzione non riuscita. Scarica il video per aprirlo sul dispositivo.';
+  message.hidden=false;play.hidden=true;
+ }
+ el.onerror=failed;
+ el.onplaying=()=>{play.hidden=true;message.hidden=true};
+ function start(){
+  el.play().catch(error=>{
+   if(stamp!==serial || error.name==='AbortError')return;
+   if(el.error || error.name==='NotSupportedError')failed();
+   else play.hidden=false;
+  });
+ }
+ play.onclick=start;
+ start();
+}
 async function media(course,ext){
  const [id,title]=course,video=ext==='mp4',viewer=$('viewer');
  clearMedia();const stamp=serial;transfer=new AbortController();
@@ -80,15 +119,19 @@ async function media(course,ext){
  if(!/^[a-f0-9]{26}[.]bin$/.test(row.file_name))throw Error();
  const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(row.key_b64),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt']);
  if(stamp!==serial)return;
+ if(video)$('stage').textContent='Caricamento video…';
  const r=await fetch('./files/'+row.file_name,{signal:transfer.signal,credentials:'omit'});
  if(!r.ok)throw Error();
- const bytes=new Uint8Array(await r.arrayBuffer());
+ const bytes=video?await readVideo(r,stamp):new Uint8Array(await r.arrayBuffer());
+ if(stamp!==serial)return;
+ if(video)$('stage').textContent='Preparazione video…';
  const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:new TextEncoder().encode(asset)},key,bytes.subarray(12));
  if(stamp!==serial||!viewer.open)return;
  localURL=URL.createObjectURL(new Blob([decoded],{type:video?'video/mp4':'application/pdf'}));
  const el=document.createElement(video?'video':'iframe');el.title=title;finishView=trackMedia(el,asset,row.file_name,video);el.src=localURL;
  if(video){el.controls=true;el.playsInline=true;el.preload='metadata'}
  $('stage').replaceChildren(el);
+ if(video)startVideo(el,stamp);
  if(video && (id==='entrata'||id==='chat')){
   const chapters=id==='entrata'?[[259.9,'4:20 · Scansione multipla'],[318.8,'5:19 · Trasferisci cliente']]:[[53.2,'0:53 · Invita un ospite']];
   el.addEventListener('loadedmetadata',()=>{
