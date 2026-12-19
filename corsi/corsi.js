@@ -57,6 +57,7 @@ function clearMedia(){
  if(localURL)URL.revokeObjectURL(localURL);localURL=null;
 }
 function reset(){
+ $('testModulo').close();
  $('stats').hidden=$('syncError').hidden=true;clearMedia();account=null;$('area').value='';$('find').value='';$('viewer').close();$('grid').replaceChildren();$('catalog').hidden=true;
 }
 function signedOut(message=''){
@@ -124,6 +125,7 @@ async function showCatalog(session){
  const b=document.createElement('button');b.textContent=ext==='mp4'?'Guarda video':'Apri PDF';b.setAttribute('aria-label',b.textContent+' · '+title);
  if(ext==='mp4')b.className='primary';b.disabled=!ids.has(id+ext);b.onclick=()=>media(course,ext);card.querySelector('.row').append(b)
  }
+ aggiungiTest(card,course,ids);
  $('grid').append(card)
  }
  record('visit');filterCatalog();$('catalog').hidden=false;$('error').hidden=true;
