@@ -1,14 +1,16 @@
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
 const {chromium}=require(process.env.PLAYWRIGHT_PATH);
 
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
  const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});
+ page.setDefaultTimeout(7500);
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  try {
   await page.route('https://meeting.test.invalid/',route=>route.fulfill({contentType:'text/html',body:
-   '<div id="lotChatRoot"><div class="chat-main-toolbar"><button>Scrivi</button></div></div>'}));
+   '<body class="floor-mode"><div id="lotChatRoot"><div class="chat-main-toolbar"><button>Scrivi</button></div></div></body>'}));
   await page.goto('https://meeting.test.invalid/');
   await page.evaluate(()=>{
    const id='00000000-0000-0000-0000-000000000022';
@@ -31,7 +33,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH);
      if(action==='start')return {data:{id}};
      if(action==='stop'){job.state='uploading';return {data:{path:job.audio_path,state:job.state}};}
      if(action==='submit'){if(job.state==='uploading')job.state='queued';return {data:{state:job.state,id}};}
-     if(action==='list')return {data:[job]};
+     if(action==='list')return {data:window.archiveItems??[job]};
      throw Error(action);
     },
     storage:{from:()=>({
@@ -58,6 +60,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH);
     return canvas.captureStream();
    };
   });
+  await page.addStyleTag({path:'operator-view.css'});
+  const mobileStyles=fs.readFileSync('mobile-ui.js','utf8').match(/mobileStyle\.textContent=\x60([\s\S]*?)\x60;/)[1];
+  await page.addStyleTag({content:mobileStyles});
   await page.addStyleTag({path:'video-calls.css'});
   await page.addScriptTag({path:'meeting-minutes.js'});
   await page.addScriptTag({path:'video-calls.js'});
@@ -77,13 +82,38 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH);
   try { await page.waitForFunction(()=>actions.includes('IA')&&savedBlob?.size>0,undefined,{timeout:8000}); }
   catch { throw Error(JSON.stringify(await page.evaluate(()=>({actions,notice,bytes:window.savedBlob?.size})))); }
   assert.match(await page.evaluate(()=>savedBlob.type),/^audio\//);
-  await page.getByRole('button',{name:'Verbali e riunioni'}).click();
+  const archiveButton=page.getByRole('button',{name:'Verbali e riunioni'});
+  const archive=page.getByRole('dialog',{name:'Verbali e riunioni'});
+  const back=archive.getByRole('button',{name:'Torna alla chat'});
+  await archiveButton.click();
   await page.getByText('Verbale pronto').waitFor();
   const pdf=page.waitForEvent('download');
   await page.getByRole('button',{name:'Scarica PDF'}).click();
   assert.match((await pdf).suggestedFilename(),/\.pdf$/);
-  await page.getByRole('button',{name:'Torna alla chat'}).click();
+  await back.click();
+  await archive.waitFor({state:'detached'});
+  assert(await archiveButton.evaluate(button=>document.activeElement===button));
+  await page.evaluate(()=>{window.archiveItems=[];});
+  await archiveButton.click();
+  await archive.getByText('Nessun verbale disponibile.').waitFor();
+  assert(await back.isVisible());
+  await back.click();
+  await archive.waitFor({state:'detached'});
+  await page.evaluate(()=>{
+   window.archiveItems=Array.from({length:35},(_,i)=>({...job,id:job.id+i,title:'Riunione '+i}));
+  });
+  await archiveButton.click();
+  await archive.locator('li').first().waitFor();
+  const backY=(await back.boundingBox()).y;
+  const scrollTop=await archive.locator('.meeting-archive-body').evaluate(body=>{
+   body.scrollTop=body.scrollHeight;
+   return body.scrollTop;
+  });
+  assert(scrollTop>0);
+  assert.equal((await back.boundingBox()).y,backY);
+  await back.click();
+  await archive.waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
-  console.log('PASS screen sharing does not generate audio; meeting records and saves audio; PDF download in archive');
+  console.log('PASS meeting recording, PDF download and visible return button in department view for empty and scrollable archives');
  } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1)});

@@ -267,7 +267,13 @@
   const dialog=archive=document.createElement('dialog');
   dialog.className='meeting-archive';
   dialog.setAttribute('aria-labelledby','meetingArchiveTitle');
-  dialog.innerHTML='<header><h2 id="meetingArchiveTitle">Verbali e riunioni</h2><button type="button" class="btn secondary" data-meeting-close>← Torna alla chat</button></header><div class="meeting-archive-body"><p role="status">Caricamento…</p><ul data-meeting-list></ul><button type="button" class="btn secondary" data-meeting-refresh>Aggiorna</button></div>';
+  dialog.innerHTML=`<div class="meeting-archive-bar">
+   <h2 id="meetingArchiveTitle">Verbali e riunioni</h2>
+   <button type="button" class="btn secondary" data-meeting-close autofocus>← Torna alla chat</button>
+  </div><div class="meeting-archive-body">
+   <p role="status">Caricamento…</p><ul data-meeting-list></ul>
+   <button type="button" class="btn secondary" data-meeting-refresh>Aggiorna</button>
+  </div>`;
   dialog.querySelector('[data-meeting-close]').onclick=()=>dialog.close();
   dialog.querySelector('[data-meeting-refresh]').onclick=()=>void refreshArchive();
   dialog.addEventListener('close',()=>{
