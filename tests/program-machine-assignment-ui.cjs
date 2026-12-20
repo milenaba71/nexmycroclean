@@ -12,7 +12,7 @@ Object.assign(w,{$:s=>w.document.querySelector(s),esc:x=>String(x??''),clone:cop
  pCommit:async data=>{w.saved=copy(data);w.prod=copy(data)},washCartNumberMarkup:()=>'',washCartPrograms:()=>w.washState.types,
  washPrograms:()=>w.washState.types,ensureProcessing:()=>[{id:'proc',active:true,wash:true}],
  heading:()=>'',pBtn:()=>'',unifiedCanRemoveProgram:()=>false,unifiedShowInactive:false,
- dryAllowedPrograms:()=>w.dryState.types,dryMachineBusy:()=>false,
+ dryAllowedPrograms:()=>w.dryState.types,washTime:()=>'19:55',
 });
 w.$('#modal').close=()=>{};w.eval(source('machine-load-exception.js'));
 const t={id:'dec4',name:'Programma DEC 4',mode:'machine',machineKind:'decon',machineId:'d4',station:'entry',value:45,setup:0,active:true};
@@ -21,7 +21,7 @@ w.prod={types:[copy(t),{...t,id:'generic',name:'Generico',machineId:undefined}],
 include('production.js',['pOptions','pField','pSelect','pForm','pNumber','pTypeMachineOptions','pEditType']);
 include('wash-batches.js',['washKey','washOptions','washStartPrograms','washStartMachines','washStartDuration','washStartCapacity','washStartDialog','washStart','washCartProgramMachines','washCartProgramIssue']);
 include('unified-programs.js',['unifiedProgramsView','unifiedDuplicateProgram']);
-include('dryer-phase.js',['dryStartDialog','dryProgramChanged','dryValidateStart']);
+include('dryer-phase.js',['dryStartDialog','dryRenderPrograms','dryMachineChoices','dryProgramChanged','dryValidateStart','dryRefreshStartAvailability']);
 const production=source('production.js');const submit=acorn.parse(production,{ecmaVersion:'latest'}).body.find(n=>n.type==='ExpressionStatement'&&n.expression.type==='CallExpression'&&n.expression.callee.object?.name==='document'&&n.expression.callee.property?.name==='addEventListener'&&n.expression.arguments[0]?.value==='submit').expression.arguments[1];
 w.submit=w.eval('('+production.slice(submit.start,submit.end)+')');
 const values=selector=>Array.from(w.$(selector).options,o=>o.value);
@@ -44,6 +44,29 @@ const change=(selector,value)=>{const s=w.$(selector);s.value=value;s.dispatchEv
  w.washState.machines.find(m=>m.id==='d4').capacity=50;w.washState.machines.find(m=>m.id==='d4').active=false;assert.equal(w.washOptions().filter(o=>o.t.id==='dec4').length,0);
  w.dryState={types:[{id:'dry4',name:'Asciuga 4',value:45,machineId:'e4'},{id:'all',name:'Generico',value:30}],machines:[{id:'e1',name:'Essiccatoio 1',capacity:50},{id:'e4',name:'Essiccatoio 4',capacity:50}],carts:[{batchId:'cart',quantity:20}]};
  w.dryStartDialog('cart');change('#dryProgram','dry4');assert.equal(w.$('#dryMachine').value,'e4');assert.equal(w.$('#dryMachine option[value=e1]').disabled,true);assert(w.dryValidateStart());change('#dryMachine','e1');assert(!w.dryValidateStart());change('#dryProgram','all');assert.equal(w.$('#dryMachine option[value=e1]').disabled,false);assert(w.dryValidateStart());
+ // The program selection cannot reopen a busy or faulted dryer. Refresh can make a dryer available without losing the selection.
+ w.dryState.types.push({id:'missing',name:'Senza durata',value:null});
+ w.dryState.carts.push({batchId:'other',cycle:{state:'running',machine_id:'e4',expected_end:'2026-12-20T18:55:00Z'}});
+ w.dryState.tickets=[{machineId:'e1',blocking:true,status:'open'}];
+ w.dryStartDialog('cart');w.$('#modal').setAttribute('open','');
+ assert(w.$('#dryProgram option[value=missing]').disabled);
+ change('#dryProgram','all');
+ assert(w.$('#dryMachine option[value=e1]').disabled);
+ assert(w.$('#dryMachine option[value=e4]').disabled);
+ assert(w.$('#dryStartButton').disabled);
+ assert.match(w.$('#dryAvailability').textContent,/Guasto bloccante/);
+ assert.match(w.$('#dryAvailability').textContent,/fine prevista alle 19:55/);
+ w.pRpc=async action=>assert.equal(action,'read');
+ w.dryRpc=async action=>{
+  assert.equal(action,'read');
+  assert(w.$('#dryStartButton').disabled);
+  w.dryState.carts[1].cycle.state='estimated';
+ };
+ await w.dryRefreshStartAvailability();
+ assert.equal(w.$('#dryProgram').value,'all');
+ assert.equal(w.$('#dryMachine').value,'e4');
+ assert.equal(w.$('#dryStartButton').disabled,false);
+ assert(w.$('#dryMachine option[value=e1]').disabled);
  w.pEditType('dec4');w.HTMLElement.prototype.scrollIntoView=function(){};w.eval(source('searchable-selects.js'));await new Promise(r=>setTimeout(r,10));assert(w.$('[name=dedicatedMachineId]').nextElementSibling.value.includes('DEC 4'));change('[name=machineKind]','water');await new Promise(r=>setTimeout(r,10));assert.equal(w.$('[name=dedicatedMachineId]').nextElementSibling.value,'');
  dom.window.close();console.log('PASS: save, duplicate, type changes, searchable selectors, program list, entry/cart choices, start/restart eligibility, busy/capacity/inactive machines and dryer choices');
 })().catch(e=>{dom.window.close();console.error(e);process.exit(1)});
