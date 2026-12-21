@@ -43,9 +43,17 @@ await p.evaluate(()=>{
  window.beforeConsult=JSON.stringify(testDb);cloudAccept(snapshot());
 });
 await p.waitForFunction(()=>!!prod&&!floor.loading);
+const consult=p.getByRole('button',{name:'Consulta prodotti',exact:true});
+for(const width of [320,390,1440]){
+ await p.setViewportSize({width,height:844});
+ assert(await consult.evaluate(button=>{
+  const bounds=button.getBoundingClientRect(),nav=button.closest('nav').getBoundingClientRect();
+  return button.textContent.trim()==='Consulta prodotti'&&bounds.left>=nav.left-1&&bounds.right<=nav.right+1;
+ }), 'Consulta prodotti should be visible before scrolling at '+width+'px');
+}
 await p.getByRole('button',{name:'Consulta prodotti',exact:true}).click();
 await p.waitForFunction(()=>document.querySelector('[data-consult-status]')?.textContent.includes('123 prodotti'));
-assert.equal(await p.locator("[data-consult-new],[data-consult-edit]").count(),0);
+assert.equal(await p.locator("[data-consult-new],[data-consult-edit],[data-consult-transfer]").count(),0);
 assert.equal(await p.locator('[data-consult-results] tbody tr').count(),50);
 assert.equal(await p.locator('[data-consult-previous]').isDisabled(),true);
 await p.locator('[data-consult-next]').click();await p.waitForFunction(()=>document.querySelector('[data-consult-page]')?.textContent==='Pagina 2 di 3');
@@ -277,5 +285,61 @@ await p.locator('#scan').press('Enter');
 await newProduct.getByRole('button',{name:'Annulla',exact:true}).click();
 await p.locator('#floorScanOutcome').getByText(/Acquisizione annullata/).waitFor();
 assert.equal(await p.evaluate(()=>testEntry.code),'NEW-ENTRY-TEST');
+assert(await p.locator('#entryBatchTransferButton').isVisible());
+await p.setViewportSize({width:390,height:844});
+await p.evaluate(()=>{
+ const rpc=window.mockRpc;
+ window.transferWrites=[];
+ window.mockRpc=async(name,args)=>{
+  if(name!=='laundry_transfer_scanned_products')return rpc(name,args);
+  const batch=args.p;
+  transferWrites.push(batch);
+  const results=batch.codes.map(code=>{
+   const garment=remoteProducts.find(g=>g.barcode===code&&g.client===batch.source);
+   if(!garment)return {code,status:'skipped',message:'Codice non in anagrafica'};
+   garment.client=batch.target;
+   garment.dept=batch.dept;
+   return {code,status:'updated',message:'Cliente trasferito'};
+  });
+  return {data:{results}};
+ };
+ floor.home();
+});
+await p.waitForFunction(()=>!floor.loading);
+await consult.click();
+const transferButton=p.getByRole('button',{name:'Trasferisci cliente in massa',exact:true});
+await transferButton.click();
+await p.getByLabel('Cliente di origine (A)').selectOption('ST MICROELECTRONICS');
+await p.getByLabel('Cliente di destinazione (B)').selectOption('Cliente esempio');
+assert.equal(await p.locator('#entryBatchRegister').count(),0);
+const scanned=p.locator('#entryBatchInput');
+await scanned.fill('TAG-REMOTE0');
+await scanned.press('Enter');
+await scanned.evaluate(input=>{
+ const codes=['TAG-REMOTE0',...Array.from({length:19},(_,i)=>'TAG-REMOTE'+(i+1)),'ASSENTE'];
+ const data=new DataTransfer();
+ data.setData('text/plain',codes.join('\n'));
+ input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+});
+assert.match(await p.locator('#entryBatchCount').innerText(),/21 codici distinti · 1 duplicati ignorati/);
+const doTransfer=p.getByRole('button',{name:'Trasferisci tutti',exact:true});
+p.once('dialog',dialog=>dialog.dismiss());
+await doTransfer.click();
+assert.equal(await p.evaluate(()=>transferWrites.length),0);
+p.once('dialog',dialog=>dialog.accept());
+await doTransfer.click();
+await p.getByRole('heading',{name:'Trasferimento cliente · riepilogo'}).waitFor();
+assert.match(await p.locator('#modal').innerText(),/20 \/ 21 confermati/);
+assert.match(await p.locator('#modal').innerText(),/ASSENTE · Da verificare · Codice non in anagrafica/);
+assert.deepEqual(await p.evaluate(()=>transferWrites.map(batch=>[batch.codes.length,batch.source,batch.target,batch.dept,batch.lot_id])),[
+ [20,'ST MICROELECTRONICS','Cliente esempio','',undefined],
+ [1,'ST MICROELECTRONICS','Cliente esempio','',undefined]
+]);
+await p.locator('#entryBatchClose').click();
+await p.locator('[data-consult-search]').fill('TAG-REMOTE0');
+await p.getByRole('row').filter({hasText:'TAG-REMOTE0'}).filter({hasText:'Cliente esempio'}).waitFor();
+await transferButton.click();
+await p.getByRole('heading',{name:'Trasferimento cliente · riepilogo'}).waitFor();
+await p.locator('#entryBatchClose').click();
 assert.deepEqual(errors,[]);console.log('PASS full app: operator consultation, saving and cancellation of a scanned new product, search, permissions, reversible lot hold and office search without filters');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

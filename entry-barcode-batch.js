@@ -6,7 +6,8 @@
  const owner=()=>String(cloudUser?.email||'');
  const key=(email,lot)=>prefix+encodeURIComponent(email.toLowerCase())+':'+lot;
  const valid=()=>!!current&&stage==='Entrata'&&!current.archived&&!!owner()&&userCan('lots_work')&&lotWritable();
- const get=()=>JSON.parse(localStorage.getItem(key(owner(),current.id))||'null');
+ const get=(lotId=current?.id)=>JSON.parse(localStorage.getItem(key(owner(),lotId))||'null');
+ const productView=()=>!current&&window.floor?.active&&window.floor.screen==='products';
  const put=batch=>localStorage.setItem(key(batch.owner,batch.lotId),JSON.stringify(batch));
  const codesFrom=text=>String(text).split(/[\r\n\t]+/).map(x=>x.trim()).filter(Boolean);
  function appendCodes(codes,raw){
@@ -52,7 +53,9 @@
   }catch{return false;}
  };
  function progress(batch){
-  const host=document.getElementById('entryBatchProgress');if(!host||batch.lotId!==current?.id)return;
+  const standalone=batch.lotId===null;
+  const host=document.getElementById(standalone?'productTransferProgress':'entryBatchProgress');
+  if(!host||!(standalone?productView():batch.lotId===current?.id))return;
   const confirmed=batch.items.filter(x=>x.state==='confirmed').length,review=batch.items.filter(x=>x.state==='review').length,done=confirmed+review;
   host.hidden=false;host.textContent=(batch.mode==='transferOnly'?'Trasferimento cliente: ':'Acquisizione multipla: ')+done+' / '+batch.items.length+' elaborati · '+confirmed+' confermati · '+review+' da verificare';
  }
@@ -67,13 +70,14 @@
  }
  function summary(batch){
   const n=state=>batch.items.filter(x=>x.state===state).length;
-  show('<h2>'+(batch.mode==='transferOnly'?'Trasferimento cliente':'Acquisizione multipla')+' · riepilogo</h2><p><b>'+esc(lotno(current))+'</b> · '+esc(current.client)+'</p><p><b>'+n('confirmed')+' / '+batch.items.length+' confermati</b> · '+n('queued')+' non avviati · '+(n('sent')+n('review'))+' da verificare.</p><p>Controlla i capi da verificare prima di ripetere una scansione. Non sono reinviati automaticamente.</p>'+(batch.choice.transfer?'<p>Trasferimento autorizzato: '+esc(batch.choice.transfer.from)+' → '+esc(batch.choice.transfer.to)+'. Verifica anche il cliente in anagrafica per i capi non confermati.</p>':'')+'<div style="max-height:40vh;overflow:auto"><ol>'+batch.items.map(x=>'<li>'+esc(x.code)+' · '+({confirmed:batch.mode==='transferOnly'?'Cliente confermato':'Registrato',queued:'Non avviato',sent:'Esito da verificare',review:'Da verificare'})[x.state]+(x.message?' · '+esc(x.message):'')+'</li>').join('')+'</ol></div><div class="tools">'+(batch.items.some(x=>x.state==='queued')?'<button type="button" class="btn" id="entryBatchResume">Riprendi solo non avviati</button>':'')+'<button type="button" class="btn secondary" id="entryBatchNew">Nuova lista</button><button type="button" class="btn secondary" id="entryBatchClose">Chiudi</button></div>');
+  const standalone=batch.lotId===null;
+  show('<h2>'+(batch.mode==='transferOnly'?'Trasferimento cliente':'Acquisizione multipla')+' · riepilogo</h2>'+(standalone?'':'<p><b>'+esc(lotno(current))+'</b> · '+esc(current.client)+'</p>')+'<p><b>'+n('confirmed')+' / '+batch.items.length+' confermati</b> · '+n('queued')+' non avviati · '+(n('sent')+n('review'))+' da verificare.</p><p>Controlla i capi da verificare prima di ripetere una scansione. Non sono reinviati automaticamente.</p>'+(batch.choice.transfer?'<p>Trasferimento autorizzato: '+esc(batch.choice.transfer.from)+' → '+esc(batch.choice.transfer.to)+'. Verifica anche il cliente in anagrafica per i capi non confermati.</p>':'')+'<div style="max-height:40vh;overflow:auto"><ol>'+batch.items.map(x=>'<li>'+esc(x.code)+' · '+({confirmed:batch.mode==='transferOnly'?'Cliente confermato':'Registrato',queued:'Non avviato',sent:'Esito da verificare',review:'Da verificare'})[x.state]+(x.message?' · '+esc(x.message):'')+'</li>').join('')+'</ol></div><div class="tools">'+(batch.items.some(x=>x.state==='queued')?'<button type="button" class="btn" id="entryBatchResume">Riprendi solo non avviati</button>':'')+'<button type="button" class="btn secondary" id="entryBatchNew">Nuova lista</button><button type="button" class="btn secondary" id="entryBatchClose">Chiudi</button></div>');
   const close=()=>document.getElementById('modal').close();
   document.getElementById('entryBatchClose').onclick=close;
   document.getElementById('entryBatchNew').onclick=()=>{
    if(lotBusy())return notify('Attendi il completamento delle scansioni in coda.');
    if(batch.items.some(x=>x.state!=='confirmed')&&!window.confirm('Hai verificato o copiato i codici non confermati? La nuova lista sostituirà questo riepilogo locale.'))return;
-   form();
+   form(standalone,standalone);
   };
   const resume=document.getElementById('entryBatchResume');
   if(resume)resume.onclick=()=>void submit(batch,true);
@@ -84,22 +88,44 @@
   try{const batch=get();if(batch){summary(batch);return;}}catch{return notify('Memoria locale non accessibile: acquisizione multipla non avviata.');}
   form();
  }
- function openTransfer(){
-  if(!valid())return;
+ B.openProductTransfer=()=>openTransfer(true);
+ function openTransfer(standalone=false){
+  if(!(standalone?productView()&&owner()&&userCan('lots_work'):valid()))return;
   if(!userCan('products_manage'))return notify('Trasferimento cliente: serve il permesso Modificare schede prodotto e barcode. Chiedi a un amministratore.');
   if(lotBusy()||washBusy||cloudStopped)return notify('Attendi o recupera le registrazioni in corso.');
-  try{const batch=get();if(batch&&batch.items.some(x=>x.state!=='confirmed')){summary(batch);return notify('Verifica la lista precedente, poi scegli Nuova lista.');}}catch{return notify('Memoria locale non accessibile.');}
-  form(true);
+  try{const batch=get(standalone?null:current.id);if(batch&&batch.items.some(x=>x.state!=='confirmed')){summary(batch);return notify('Verifica la lista precedente, poi scegli Nuova lista.');}}catch{return notify('Memoria locale non accessibile.');}
+  form(true,standalone);
  }
- function form(transferMode=false){
-  if(!valid()||lotBusy())return;
-  const lotId=current.id,email=owner(),codes=[];
+ function form(transferMode=false,standalone=false){
+  if(!(standalone?productView()&&owner()&&userCan('lots_work')&&userCan('products_manage'):valid())||lotBusy())return;
+  const lotId=standalone?null:current.id,email=owner(),codes=[];
   const types=catalogRows('type').filter(t=>t.active);
   const canTransfer=userCan('products_manage');
   const clients=canTransfer?ensureClients().filter(c=>c.active!==false&&c.name):[];
   const clientOptions=clients.map(c=>'<option value="'+esc(c.name)+'">'+esc(c.name)+'</option>').join('');
-  const transferControls=canTransfer?'<fieldset style="margin:14px 0;padding:12px;border:1px solid #dce2ef;border-radius:8px"><legend>Trasferimento proprietà cliente</legend><label><input id="entryBatchTransfer" type="checkbox"> Trasferisci i capi di proprietà di un altro cliente</label><label>Cliente di origine (A)<select id="entryBatchSource" data-native-select disabled><option value="">Scegli cliente di origine…</option>'+clientOptions+'</select></label><label>Cliente di destinazione (B)<select id="entryBatchTarget" data-native-select disabled><option value="">Scegli cliente di destinazione…</option>'+clientOptions+'</select></label><label><input id="entryBatchRegister" type="checkbox" checked> Registra anche in entrata nel lotto corrente</label><p id="entryBatchTransferHint" role="status"></p><p>Solo capi del cliente A non impegnati in lotti o contratti. Se la proprietà non è definita, selezionala. I capi già a noleggio seguono il flusso dedicato. Il cambio cliente è distinto dall’entrata.</p><label><input id="entryBatchExistingOnly" type="checkbox"> Solo capi già in anagrafica (non creare nuovi prodotti)</label></fieldset>':'<p class="notice"><b>Trasferisci cliente:</b> questa postazione non ha il permesso di modificare le schede prodotto. Per il cambio cliente serve un utente autorizzato.</p>';
-  show('<h2>Acquisizione multipla barcode</h2><p><b>'+esc(lotno(current))+'</b> · '+esc(current.client)+' · '+esc(current.departmentName||'Reparto non indicato')+'</p>'+transferControls+'<p>Scansiona i codici consecutivamente (Invio o Tab), oppure incolla un elenco. Massimo '+MAX+' codici per lista.</p><label>Barcode<input id="entryBatchInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scansiona qui il prossimo codice"></label><button type="button" class="btn secondary" id="entryBatchAdd">Aggiungi codice</button><p id="entryBatchCount" role="status" aria-live="polite"></p><details open><summary>Codici raccolti</summary><ol id="entryBatchList" style="max-height:25vh;overflow:auto"></ol></details><p><b>Tipologia e proprietà</b> · per i capi nuovi scegli entrambi i campi. Per i capi trasferiti, i valori scelti si applicano anche alla loro scheda; lascia vuoto per mantenere il valore esistente. Gli altri capi restano invariati.</p><label>Tipologia<select id="entryBatchType" data-native-select><option value="">Mantieni tipologia esistente / scegli per nuovi</option>'+types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></label><label>Proprietà<select id="entryBatchOwner" data-native-select><option value="">Mantieni proprietà esistente / scegli per nuovi</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio Mycroclean</option></select></label><label><input id="entryBatchRelabel" type="checkbox"> Da etichettare (solo nuovi)</label><p>Cliente e reparto del lotto vengono assegnati ai nuovi capi. Il percorso selezionato viene utilizzato per tutti.</p><div class="tools"><button type="button" class="btn" id="entryBatchSave">Registra tutti</button><button type="button" class="btn secondary" id="entryBatchCancel">Annulla</button></div>');
+  const transferControls=canTransfer?`<fieldset style="margin:14px 0;padding:12px;border:1px solid #dce2ef;border-radius:8px">
+   <legend>Trasferimento proprietà cliente</legend>
+   ${standalone?'':'<label><input id="entryBatchTransfer" type="checkbox"> Trasferisci i capi di proprietà di un altro cliente</label>'}
+   <label>Cliente di origine (A)<select id="entryBatchSource" data-native-select ${standalone?'':'disabled'}><option value="">Scegli cliente di origine…</option>${clientOptions}</select></label>
+   <label>Cliente di destinazione (B)<select id="entryBatchTarget" data-native-select ${standalone?'':'disabled'}><option value="">Scegli cliente di destinazione…</option>${clientOptions}</select></label>
+   ${standalone?'<p>Il trasferimento aggiorna l’anagrafica e svuota il reparto precedente.</p>':
+    '<label><input id="entryBatchRegister" type="checkbox" checked> Registra anche in entrata nel lotto corrente</label><p id="entryBatchTransferHint" role="status"></p><label><input id="entryBatchExistingOnly" type="checkbox"> Solo capi già in anagrafica (non creare nuovi prodotti)</label>'}
+   <p>Solo capi del cliente A non impegnati in lotti o contratti. Se la proprietà non è definita, selezionala. I capi già a noleggio seguono il flusso dedicato.</p>
+  </fieldset>`:'<p class="notice"><b>Trasferisci cliente:</b> questa postazione non ha il permesso di modificare le schede prodotto. Per il cambio cliente serve un utente autorizzato.</p>';
+  const keep=standalone?'Mantieni il valore esistente':'Mantieni il valore esistente / scegli per nuovi';
+  show(`<h2>${standalone?'Trasferisci cliente in massa':'Acquisizione multipla barcode'}</h2>
+   ${standalone?'':'<p><b>'+esc(lotno(current))+'</b> · '+esc(current.client)+' · '+esc(current.departmentName||'Reparto non indicato')+'</p>'}
+   ${transferControls}
+   <p>Scansiona i codici consecutivamente (Invio o Tab) oppure incolla un elenco. Massimo ${MAX} codici per lista.</p>
+   <label>Barcode<input id="entryBatchInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scansiona qui il prossimo codice"></label>
+   <button type="button" class="btn secondary" id="entryBatchAdd">Aggiungi codice</button>
+   <p id="entryBatchCount" role="status" aria-live="polite"></p>
+   <details open><summary>Codici raccolti</summary><ol id="entryBatchList" style="max-height:25vh;overflow:auto"></ol></details>
+   ${standalone?'':'<p>Per i capi nuovi scegli tipologia e proprietà. I valori scelti si applicano anche ai capi trasferiti.</p>'}
+   <label>Tipologia<select id="entryBatchType" data-native-select><option value="">${keep}</option>${types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')}</select></label>
+   <label>Proprietà<select id="entryBatchOwner" data-native-select><option value="">${keep}</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio Mycroclean</option></select></label>
+   ${standalone?'':'<label><input id="entryBatchRelabel" type="checkbox"> Da etichettare (solo nuovi)</label><p>Ai capi nuovi vengono assegnati cliente, reparto e percorso del lotto.</p>'}
+   <div class="tools"><button type="button" class="btn" id="entryBatchSave">${standalone?'Trasferisci tutti':'Registra tutti'}</button><button type="button" class="btn secondary" id="entryBatchCancel">Annulla</button></div>`);
   const el=id=>document.getElementById(id),input=el('entryBatchInput');let repeated=0,overflow=0,invalid=0;
   function refresh(){
    el('entryBatchCount').textContent=codes.length+' codici distinti'+(repeated?' · '+repeated+' duplicati ignorati':'')+(invalid?' · '+invalid+' non validi':'')+(overflow?' · '+overflow+' oltre il limite, da scansionare in una nuova lista':'');
@@ -110,7 +136,7 @@
   input.onkeydown=e=>{if(e.isComposing||!['Enter','Tab'].includes(e.key))return;if(e.key==='Tab'&&!input.value.trim())return;e.preventDefault();e.stopPropagation();add(input.value)};
   input.onpaste=e=>{const text=e.clipboardData?.getData('text')||'';if(/[\r\n\t]/.test(text)){e.preventDefault();add(text)}};
   el('entryBatchAdd').onclick=()=>add(input.value);
-  if(canTransfer){
+  if(canTransfer&&!standalone){
    const sync=()=>{
     const transfer=el('entryBatchTransfer').checked,same=el('entryBatchTarget').value===current.client;
     el('entryBatchSource').disabled=!transfer;el('entryBatchTarget').disabled=!transfer;
@@ -132,40 +158,41 @@
   el('entryBatchCancel').onclick=()=>{if(!codes.length||window.confirm('Annullare questa lista non ancora inviata?'))document.getElementById('modal').close()};
   el('entryBatchSave').onclick=()=>{
    if(input.value.trim())add(input.value);
-   if(!valid()||current.id!==lotId||owner()!==email||lotBusy())return notify('Lotto o sessione cambiati.');
-   const processing=selectedProcessing(),typeId=el('entryBatchType').value,rental=el('entryBatchOwner').value;
+   if(!(standalone?productView()&&userCan('lots_work')&&userCan('products_manage'):valid()&&current.id===lotId)||owner()!==email||lotBusy())return notify('Vista o sessione cambiata.');
+   const processing=standalone?null:selectedProcessing(),typeId=el('entryBatchType').value,rental=el('entryBatchOwner').value;
    if(!codes.length)return notify('Scansiona almeno un codice.');
-   const transferEnabled=canTransfer&&el('entryBatchTransfer').checked;
-   const transferOnly=transferEnabled&&(!el('entryBatchRegister').checked||el('entryBatchTarget').value!==current.client);
+   const transferEnabled=standalone||canTransfer&&el('entryBatchTransfer').checked;
+   const transferOnly=standalone||transferEnabled&&(!el('entryBatchRegister').checked||el('entryBatchTarget').value!==current.client);
    if(!transferOnly&&(!washState||!washChoice||!processing||(window.floor?.active&&!window.floor.entryReady())))return notify('Scegli prima un percorso valido.');
    const existingOnly=transferEnabled&&(transferOnly||el('entryBatchExistingOnly').checked);
    if(!existingOnly&&(!types.some(t=>t.id===typeId)||!['client','rental'].includes(rental)))return notify('Scegli tipologia e proprietà per i nuovi capi.');
    let transfer=null;
-   if(canTransfer&&el('entryBatchTransfer').checked){
+   if(transferEnabled){
     const from=el('entryBatchSource').value,to=el('entryBatchTarget').value,dept=transferOnly?'':String(current.departmentName||'');
     if(!userCan('products_manage')||!clients.some(c=>c.name===from)||!clients.some(c=>c.name===to)||from===to||!to)return notify('Seleziona due clienti diversi e attivi.');
     const explanation=transferOnly?'Verrà cambiato il cliente in anagrafica e svuotato il reparto precedente, senza registrare entrate.':'Il cambio cliente può restare salvato anche se la successiva entrata non riesce.';
     const type=types.find(t=>t.id===typeId);
     if(typeId&&!type)return notify('Tipologia non valida.');
     if(rental&&!['client','rental'].includes(rental))return notify('Proprietà non valida.');
-    if(!window.confirm('Trasferire i capi di '+from+' al cliente '+to+'? Tipologia: '+(type?.name||'invariata')+'. Proprietà: '+(rental==='client'?'Proprietà cliente':rental==='rental'?'Noleggio Mycroclean':'invariata')+'. '+explanation+' Gli altri capi non cambiano cliente.'))return;
+    if(!window.confirm('Trasferire '+codes.length+' codici del cliente '+from+' al cliente '+to+'? Tipologia: '+(type?.name||'invariata')+'. Proprietà: '+(rental==='client'?'Proprietà cliente':rental==='rental'?'Noleggio Mycroclean':'invariata')+'. '+explanation+' Gli altri capi non cambiano cliente.'))return;
     transfer={from,to,dept,...(typeId?{typeId}:{}),...(rental?{rental:rental==='rental'}:{})};
    }
-   const batch={id:crypto.randomUUID(),owner:email,lotId,route:transferOnly?null:washChoice,processingId:transferOnly?null:processing.id,mode:transferOnly?'transferOnly':'entry',choice:{typeId,rental:rental==='rental',relabel:el('entryBatchRelabel').checked,owner:email,existingOnly,...(transfer?{transfer}:{})},items:codes.map(code=>({id:crypto.randomUUID(),code,state:'queued',message:''}))};
+   const batch={id:crypto.randomUUID(),owner:email,lotId,route:transferOnly?null:washChoice,processingId:transferOnly?null:processing.id,mode:transferOnly?'transferOnly':'entry',choice:{typeId,rental:rental==='rental',relabel:!!el('entryBatchRelabel')?.checked,owner:email,existingOnly,...(transfer?{transfer}:{})},items:codes.map(code=>({id:crypto.randomUUID(),code,state:'queued',message:''}))};
    void submit(batch,false);
   };
   refresh();input.focus();
  }
- // A transfer to another customer does not register entry in the open lot.
- // Lookups are read-only; a single existing protected edit RPC is revision-guarded.
+ // Transfer-only lists use the same validated write from a lot and from product consultation.
  async function submitTransferOnly(batch,resume){
   const tr=batch.choice?.transfer;
-  const same=()=>valid()&&owner()===batch.owner&&current.id===batch.lotId&&userCan('products_manage');
+  const standalone=batch.lotId===null;
+  const same=()=>owner()===batch.owner&&userCan('products_manage')&&
+   (standalone?productView()&&userCan('lots_work'):valid()&&current.id===batch.lotId);
   if(!tr||!same()||lotBusy()||washBusy||cloudStopped)return notify('Trasferimento non disponibile: verifica autorizzazione, lotto e salvataggi.');
   if(!tr.from||!tr.to||tr.from===tr.to||tr.dept!=='')return notify('Destinazione del trasferimento non valida.');
   if(!ensureClients().some(c=>c.active!==false&&c.name===tr.to))return notify('Cliente di destinazione non più attivo.');
   try{
-   if(resume){const latest=get();if(latest?.id!==batch.id||latest.mode!=='transferOnly')return notify('Lista cambiata. Riaprila.');batch=latest;}
+   if(resume){const latest=get(batch.lotId);if(latest?.id!==batch.id||latest.mode!=='transferOnly')return notify('Lista cambiata. Riaprila.');batch=latest;}
    if(JSON.stringify(batch.choice.transfer)!==JSON.stringify(tr))return notify('Destinazione cambiata. Riapri la lista.');
    if(!batch.items.some(x=>x.state==='queued'))return notify('Nessun codice da avviare.');
    put(batch);
@@ -194,12 +221,16 @@
    }
    if(same()){
     const fresh=await cloudRequest();
-    if(same()&&fresh.user?.email===batch.owner&&fresh.db){cloudAccept(fresh,false);if(same())redrawLotKeepingScan();}
+    if(same()&&fresh.user?.email===batch.owner&&fresh.db){cloudAccept(fresh,false);if(same()&&!standalone)redrawLotKeepingScan();}
    }
   }catch(e){notify('Trasferimento cliente: '+(e.message||'esito da verificare')); }
   finally{
    lotActionBusy=false;
-   if(same()){progress(batch);if(!$('#modal')?.open){const latest=get();if(latest?.id===batch.id)summary(latest);}}
+   if(same()){
+    progress(batch);
+    if(standalone)document.getElementById('productConsultRoot')?.dispatchEvent(new Event('product-transfer'));
+    if(!$('#modal')?.open){const latest=get(batch.lotId);if(latest?.id===batch.id)summary(latest);}
+   }
   }
  }
  async function submit(batch,resume){
