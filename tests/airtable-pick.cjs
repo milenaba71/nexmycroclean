@@ -76,6 +76,7 @@ async function main(){
    airtableOrderUrl:id=>'https://airtable.com/orders/'+id,
    appSupabase:{rpc:async name=>{assert.equal(name,'laundry_airtable_pick_deliveries');return {data:pending};}}
   });
+  w.eval(fs.readFileSync('airtable-cards.js','utf8'));
   w.eval(fs.readFileSync('airtable-pick.js','utf8'));
   w.eval(fs.readFileSync('pick-deliveries.js','utf8'));
   w.eval(fs.readFileSync('assistant-deliveries.js','utf8'));

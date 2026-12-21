@@ -9,10 +9,11 @@ Object.assign(w,{cloudUser:{email:'test@example.test',name:'Test'},db:{lots},cur
  floor:{active:false,screen:'home',async openLot(id,phase){calls.push(['floor',id,phase]);this.screen='lot';w.openLot(id)}},
  openLot(id){calls.push(['lot',id]);w.current=lots.find(l=>l.id===id);w.page=w.current.archived?'Storico':'Lotti';w.document.querySelector('#app').innerHTML='<div class="heading"><h1>Lotto '+id+'</h1></div>'},
  AirtableOrdersCore:{evidence:()=>({totalMatches:0,pageSize:20,orders:[],totalPendingOrders:0})},
+ airtableOrderUrl:()=> 'https://airtable.com/orders',esc:value=>String(value??''),
  appSupabase:{rpc:async name=>{calls.push(['rpc',name]);return {data:name==='laundry_assistant_briefing'?{today:'2026-12-10',name:'Test',deliveries:[{id:89,client:'Test',due:'2026-12-09',remaining:3,total:3}],assigned:[{title:'Piega',lots:[{id:91,client:'Test 2'}]}]}:name==='laundry_airtable_orders'?{orders:[]}:{canTrain:false,total:0}}},functions:{invoke:async()=>new Promise(resolve=>{completeReply=()=>resolve({data:{answer:'Controlla il Lotto 91. Il lotto 999 non è disponibile.',sources:[]}})})}}
 });
 w.sessionStorage.setItem('mycroclean-briefing-seen:test@example.test','true');
-w.eval(fs.readFileSync('assistant-deliveries.js','utf8'));w.eval(fs.readFileSync('assistant-memory.js','utf8'));
+w.eval(fs.readFileSync('airtable-cards.js','utf8'));w.eval(fs.readFileSync('assistant-deliveries.js','utf8'));w.eval(fs.readFileSync('assistant-memory.js','utf8'));
 w.eval(fs.readFileSync('office-assistant.js','utf8').replace("await import('./assistant-memory.js?v=20261216-proprieta-lotto');","await Promise.resolve();"));
 const tick=()=>new Promise(r=>setTimeout(r,20)),q=s=>w.document.querySelector(s);
 q('#mycrocleanAssistantButton').click();await tick();
