@@ -39,11 +39,22 @@ function washStatus(b){if(Number(b.quantity)===0&&['running','blocked'].includes
 function washLotLabel(batch){const l=db.lots.find(l=>String(l.id)===String(batch?.lot_id));return (l?lotno(l):'Lotto '+(batch?.lot_id??'non indicato'))+' · '+(l?.client||'Cliente non disponibile')+' · '+(l?.departmentName||'Reparto non indicato')}
 function washLotIdentity(batch){const l=db.lots.find(l=>String(l.id)===String(batch?.lot_id));return '<div class="wash-lot-identity"><b>'+esc(l?lotno(l):'Lotto '+(batch?.lot_id??'non indicato'))+'</b><div class="wash-client"><span>Cliente</span><strong>'+esc(l?.client||'Cliente non disponibile')+'</strong></div><div class="wash-department"><span>Reparto</span><strong>'+esc(l?.departmentName||'Reparto non indicato')+'</strong></div></div>'}
 function washOccupiedLabel(batch){const active=(washState?.batches||[]).find(b=>b.machine_id===batch.machine_id&&b.id!==batch.id&&['running','blocked'].includes(b.state));return active?(active.state==='running'?'In lavaggio: ':'Ciclo interrotto: ')+washLotLabel(active):''}
+function washCartCreationMarkup(value,cartNumber){
+ if(!value)return '';
+ const created=new Date(value);
+ if(!Number.isFinite(created.getTime()))return '';
+ const date=created.toLocaleDateString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',year:'numeric'});
+ const prefix=cartNumber?'N° '+esc(String(cartNumber))+' · ':'';
+ return `<small style="display:block;margin-top:4px">${prefix}Creato il <time datetime="${created.toISOString()}">${date} alle ${washTime(created)}</time></small>`;
+}
 function washCartNumberMarkup(batch){
  const members=typeof washLoadMembers==='function'?washLoadMembers(batch):[batch];
  const numbers=members.map(b=>b.cart_number).filter(n=>Number(n)>0);
- if(!numbers.length)return '';
- return '<div class="wash-cart-number" style="padding:12px 16px;margin-bottom:12px;border-radius:12px;background:#213d75;color:white"><span style="display:block;font-size:14px;font-weight:700">'+(numbers.length>1?'CARRELLI':'CARRELLO')+'</span><strong style="display:block;font-size:36px;line-height:1.2;overflow-wrap:anywhere">'+numbers.map(n=>'N° '+esc(String(n))).join(' · ')+'</strong><div data-wash-running-label'+(batch.state==='running'?'':' hidden')+' style="margin-top:10px;padding:6px 10px;border-radius:6px;background:#fff0aa;color:#213d75;font-size:22px;font-weight:800;letter-spacing:1px">LAVAGGIO</div></div>';
+ const creation=members.map(b=>washCartCreationMarkup(b.created_at,members.length>1?b.cart_number:null)).join('');
+ if(!numbers.length&&!creation)return '';
+ return '<div class="wash-cart-number" style="padding:12px 16px;margin-bottom:12px;border-radius:12px;background:#213d75;color:white"><span style="display:block;font-size:14px;font-weight:700">'+(members.length>1?'CARRELLI':'CARRELLO')+'</span>'+
+  (numbers.length?'<strong style="display:block;font-size:36px;line-height:1.2;overflow-wrap:anywhere">'+numbers.map(n=>'N° '+esc(String(n))).join(' · ')+'</strong>':'')+creation+
+  '<div data-wash-running-label'+(batch.state==='running'?'':' hidden')+' style="margin-top:10px;padding:6px 10px;border-radius:6px;background:#fff0aa;color:#213d75;font-size:22px;font-weight:800;letter-spacing:1px">LAVAGGIO</div></div>';
 }
 function washFinishedMarkup(batch){
  if(batch.state!=='estimated')return '';
