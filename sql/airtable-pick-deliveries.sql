@@ -1,4 +1,4 @@
-create function laundry_private.airtable_pick_deliveries_read()
+create or replace function laundry_private.airtable_pick_deliveries_read()
 returns jsonb language plpgsql security definer set search_path='' as $$
 begin
  perform laundry_private.laundry_authenticated('version','{}'::jsonb);
@@ -19,6 +19,7 @@ begin
    ) dates
    where regexp_replace(lower(btrim(p.data->>'status')),'^[^a-z]+','')
     in ('da evadere','parzialmente evaso','da consegnare','parzialmente consegnato')
+    and (p.data->>'requested')::numeric > greatest(0,(p.data->>'departing')::numeric)
   )
   select jsonb_build_object(
    'today',(now() at time zone 'Europe/Rome')::date,
@@ -30,7 +31,7 @@ begin
  );
 end $$;
 
-create function public.laundry_airtable_pick_deliveries()
+create or replace function public.laundry_airtable_pick_deliveries()
 returns jsonb language sql security invoker set search_path='' as $$
  select laundry_private.airtable_pick_deliveries_read();
 $$;
