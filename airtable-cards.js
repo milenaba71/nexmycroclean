@@ -7,7 +7,7 @@ window.AirtableCards=(function(){
  const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
  const link=([label,href])=>`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`;
 
- function card({title,subtitle,status,due,overdue,details,quantities,links,notes=[]}){
+ function card({title,subtitle,status,due,overdue,details,articles,quantities,links,notes=[]}){
   return `<article class="pick-summary-card">
    <div class="pick-summary-heading">
     <div><h4>${esc(title)}</h4>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div>
@@ -17,6 +17,9 @@ window.AirtableCards=(function(){
    <div class="pick-summary-details">${details.map(({label,value,description,emphasis})=>
     `<div><span class="pick-summary-label">${esc(label)}</span>${emphasis?`<strong>${esc(value)}</strong>`:`<p>${esc(value)}</p>`}
      ${description?`<p>${esc(description)}</p>`:''}</div>`).join('')}</div>
+   ${articles?`<div class="pick-summary-articles"><span class="pick-summary-label">Articoli ordinati</span>${articles.length?
+    `<ul>${articles.map(({code,description})=>`<li>${code?`<strong>${esc(code)}</strong>`:''}${description?`<span>${esc(description)}</span>`:''}</li>`).join('')}</ul>`:
+    '<p>Dettaglio articoli non disponibile.</p>'}</div>`:''}
    <dl class="pick-summary-quantities">${quantities.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value??'—')}</dd></div>`).join('')}</dl>
    ${notes.map(note=>`<p class="pick-summary-note">${esc(note)}</p>`).join('')}
    ${links.length?`<div class="pick-summary-links">${links.map(link).join('')}</div>`:''}

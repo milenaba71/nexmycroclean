@@ -14,6 +14,7 @@ host.replaceChildren();draw([{...row,nextDelivery:{status:'unavailable',reason:'
 host.replaceChildren();draw([row]);assert(host.textContent.includes('da verificare'));assert.equal(row.due,'2026-11-27');
 const order=(id,due,remaining)=>({id,data:{code:id,clients:[{name:'<img src=x onerror=alert(1)>'}],due,quantity:10,remaining,customerOrder:'Rif-1078',texoCode:'T-60'}});
 const orders={metadata:{lastReadAt:'2026-12-01T10:00:00Z'},orders:[order('rec11111111111111','2026-11-25',4),order('rec22222222222222','2026-12-02',2),order('rec33333333333333','2026-11-01',0),order('rec44444444444444',null,1),order('rec55555555555555','2026-11-01',null)]};
+orders.orders[0].data.articles=[{code:'TSCTNT120',description:'Taschine in TNT <test>'},{code:'ABC',description:'Secondo articolo'}];
 host.replaceChildren();w.AssistantDeliveries.render(host,{briefing:{today:'2026-12-02',deliveries:[row]},orders});
 const sections=[...host.querySelectorAll('section')];assert.deepEqual(sections.map(s=>s.dataset.deliveryId),['rec11111111111111','1','rec22222222222222','rec44444444444444','rec55555555555555']);
 assert(sections[0].textContent.includes('4 ancora da consegnare su 10 ordinati'));assert(!sections[0].textContent.includes('PROSSIMA CONSEGNA UTILE'));assert.equal(host.querySelectorAll('img').length,0);assert(host.textContent.includes('<img src=x onerror=alert(1)>'));assert.equal(sections[0].querySelector('a').rel,'noopener noreferrer');assert(host.textContent.includes('non sommarle'));
@@ -41,7 +42,12 @@ const load=new Function('dialog','appSupabase','cloudUser','document','Assistant
  assert.equal(cards[0].querySelector('a').target,'_blank');
  assert.equal(ceoPanel.querySelector('.pick-summary-controls a').href,w.airtableOrderUrl());
  assert.equal(ceoPanel.querySelectorAll('img').length,0);
+ assert.deepEqual([...cards[0].querySelectorAll('.pick-summary-articles li span')].map(e=>e.textContent),['Taschine in TNT <test>','Secondo articolo']);
+ assert.match(cards[1].querySelector('.pick-summary-articles').textContent,/Dettaglio articoli non disponibile/);
+ assert.equal(cards[0].querySelector('.pick-summary-articles test'),null);
  const search=ceoPanel.querySelector('[data-co-search]');
+ search.value='TSCTNT120 taschine';search.dispatchEvent(new w.Event('input'));
+ assert.equal(ceoPanel.querySelectorAll('.pick-summary-card').length,1);
  search.value='T-60 rec222';search.dispatchEvent(new w.Event('input'));
  assert.equal(ceoPanel.querySelectorAll('.pick-summary-card').length,1);
  assert.equal(ceoPanel.querySelector('.pick-summary-card h4').textContent,'rec22222222222222');

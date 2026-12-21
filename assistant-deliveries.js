@@ -49,7 +49,11 @@ function orderCardsSnapshot(snapshot,today){
  for(let page=1;page<Math.ceil(first.totalMatches/first.pageSize);page++){
   rows.push(...root.AirtableOrdersCore.evidence(snapshot,{...options,page}).orders);
  }
- return {sourceReadAt:first.asOf,items:rows.map(row=>({...row,orderDate:records.get(row.id)?.orderDate}))};
+ return {sourceReadAt:first.asOf,items:rows.map(row=>{
+  const source=records.get(row.id);
+  const articles=Array.isArray(source?.articles)?source.articles.filter(article=>article&&(article.code||article.description)):[];
+  return {...row,orderDate:source?.orderDate,articles};
+ })};
 }
 
 const orderQuantity=new Intl.NumberFormat('it-IT',{maximumFractionDigits:3});
@@ -74,15 +78,16 @@ function orderCard(order){
   status:order.status,due:delivery,overdue,
   details:[{label:'Cliente',value:order.clients.join(' · ')||'—'},
    {label:'Riferimenti ordine',value:references.join(' · ')||'—'}],
-  quantities,notes,links:validId(order.id)?[['Apri ordine in Airtable',airtableOrderUrl(order.id)]]:[]});
+  articles:order.articles,quantities,notes,links:validId(order.id)?[['Apri ordine in Airtable',airtableOrderUrl(order.id)]]:[]});
 }
 
 function renderOrders(host,{orders,briefing}){
  const today=briefing?.today;
  root.AirtableCards.list(host,{key:'co',name:'CO',heading:'Ordini clienti da consegnare · Airtable',
-  placeholder:'Numero, cliente, riferimento o TEXO',listUrl:airtableOrderUrl(),listLabel:'Apri tabella CO in Airtable',
+  placeholder:'Numero, cliente, riferimento o articolo',listUrl:airtableOrderUrl(),listLabel:'Apri tabella CO in Airtable',
   initial:orders?orderCardsSnapshot(orders,today):null,renderCard:orderCard,
-  searchText:row=>[row.code,...row.clients,row.customerOrder,row.productionLot,row.texoCode,row.status].join(' '),
+  searchText:row=>[row.code,...row.clients,row.customerOrder,row.productionLot,row.texoCode,row.status,
+   ...row.articles.flatMap(article=>[article.code,article.description])].join(' '),
   read:async()=>{
    const {data,error}=await appSupabase.rpc('laundry_airtable_orders',{});
    if(error||!Array.isArray(data?.orders))throw Error('ORDERS_UNAVAILABLE');
