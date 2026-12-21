@@ -11,16 +11,39 @@ function fixture(){
 }
 async function observers(){
  const dom=fixture(),w=dom.window;let calls=0;
- w.db.garments[0].barcode='BAR-A';w.$('#lotRows').innerHTML='<table><tbody><tr><td class="code"><button>BAR-A</button></td></tr></tbody></table>';
- w.db.garments.find=()=>{throw Error('Do not scan the product catalog inside each history row')};const observers=[];const MO=w.MutationObserver;
+ w.db.garments[0].barcode='BAR-A';
+ w.$('#lotRows').after(w.document.createElement('span'));
+ w.$('#lotRows').nextElementSibling.id='lotSelectionCount';
+ w.current.events.push({action:'Entrata · Lavaggio',code:'A',actor:'Operatrice <Entrata>'});
+ Object.assign(w,{filteredLotRows:()=>w.current.rows,lotWritable:()=>true,lotPicks:new Set(),
+  lotDiscardCell:()=>'<td></td>',productCodeLink:()=>'<button>BAR-A</button>',lotCopyCodeButton:()=>'',lotRowStatus:r=>r.state,
+  badge:value=>'<span class="badge">'+value+'</span>',repairDiscardPending:()=>false,productIsDiscard:()=>false,
+  assetArg:JSON.stringify,repairAvailableKinds:()=>[]});
+ const workflow=fs.readFileSync('lot-workflow.js','utf8');
+ w.eval(workflow.slice(workflow.indexOf('function renderLotRows(){'),workflow.indexOf('\nfunction toggleLotPick')));
+ w.renderLotRows();
+ const observers=[];const MO=w.MutationObserver;
  w.MutationObserver=class extends MO{constructor(cb){super(records=>{if(++calls>30){observers.forEach(x=>x.disconnect());return}cb(records)});observers.push(this)}};
  w.eval(fs.readFileSync('lot-entry-notes.js','utf8'));w.eval(fs.readFileSync('lot-actors.js','utf8'));
  await pause(40);assert(calls<10,'Observers must settle, including encoded quotes/apostrophes');
  const area=w.document.getElementById('entryLotNotes');area.value='Nota non ancora salvata';area.dispatchEvent(new w.Event('input'));area.focus();
  const before=calls;w.document.getElementById('lotRows').append(w.document.createElement('span'));await pause(40);
  assert(calls-before<6,'Unrelated list changes must not cause a mutation loop');assert.equal(w.document.activeElement,area);assert.equal(area.value,'Nota non ancora salvata');
- w.current.client='Cliente aggiornato';w.current.events.push({action:'Uscita',code:'A',actor:'Secondo operatore'});w.LotEntryNotes.mount();w.LotActors.mount();await pause(40);
- assert.match(w.document.querySelector('.entry-identity').textContent,/Cliente aggiornato/);assert.match(w.document.querySelector('.lot-actor-content').textContent,/Secondo operatore/);assert.match(w.$('.office-row-actors').textContent,/Secondo operatore/);
+ w.current.client='Cliente aggiornato';
+ Object.assign(w.current.rows[0],{state:'Uscito',foldedAt:'2026-12-21T11:00:00Z'});
+ w.current.events.push(
+  {action:'Piegatura completata · Pronto per l’uscita',code:'A',actor:'Operatrice cucito'},
+  {action:'Uscita automatica dopo piegatura',code:'A',actor:'Sistema · uscita automatica'},
+  {action:'Note sulla piegatura',code:'A',actor:'Secondo operatore'}
+ );
+ w.renderLotRows();w.LotEntryNotes.mount();w.LotActors.mount();await pause(40);
+ assert.match(w.document.querySelector('.entry-identity').textContent,/Cliente aggiornato/);
+ assert.match(w.document.querySelector('.lot-actor-content').textContent,/Secondo operatore/);
+ const attribution=w.$('#lotRows .badge + .lot-row-actors');
+ assert.deepEqual([...attribution.querySelectorAll('b')].map(e=>e.textContent),
+  ['Operatrice <Entrata>','Operatrice cucito','Sistema · uscita automatica']);
+ assert.equal(attribution.querySelector('entrata'),null);
+ assert.equal(w.document.querySelectorAll('#lotRows .lot-row-actors').length,1);
  assert.equal(area.value,'Nota non ancora salvata');assert(calls<20);
  const list=w.document.createElement('details');
  list.id='floorProducts';list.open=true;list.innerHTML='<summary>Capi</summary><input type="search" value="BAR-A">';
@@ -43,6 +66,8 @@ async function search(){
  w.eval(workflow.slice(workflow.indexOf('function lotProductSearch'),workflow.indexOf('\ndetail=function')));
  const source=fs.readFileSync('operator-view.js','utf8');w.eval(source.slice(source.indexOf('// Coalesce keyboard/scanner bursts'),source.indexOf('\nconst floorRows=')));
  w.eval(fs.readFileSync('lot-wash-list.js','utf8'));w.eval(fs.readFileSync('floor-route-selection.js','utf8'));
+ w.eval(fs.readFileSync('lot-actors.js','utf8'));
+ w.current.events.push({action:'Entrata · Senza lavaggio',code:'P19999',actor:'Operatore entrata'});
  const draw=w.F.drawProducts;let draws=0;w.F.drawProducts=function(...args){draws++;return draw.apply(this,args)};w.F.productList();
  assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,100);assert.match(w.$('#floorProductPage').textContent,/1 di 2/);
  w.F.productPage=2;w.F.drawProducts();assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,83);
@@ -64,6 +89,9 @@ async function search(){
  assert.match(w.$('#floorProductCards').textContent,/esclusi dal filtro di stato/);
  w.F.setProductStatus('');
  assert.equal(w.$('#floorProductCards [data-floor-product-code]')?.dataset.floorProductCode,'P19999');
+ const statusCell=w.$('#floorProductCards td[data-label="Stato e segnalazioni"]');
+ assert.match(statusCell.textContent,/Entrato[\s\S]*Entrata: Operatore entrata/);
+ assert.equal(w.$('#floorProductCards td[data-label="Codice"] .lot-row-actors'),null);
  input.value='Utilizzatore 198';input.dispatchEvent(new w.Event('input'));await pause(160);assert.equal(w.document.querySelectorAll('[data-floor-product-code]').length,83);assert.match(w.$('#floorRouteCount').textContent,/0 capi selezionati/);
  input.value='';input.dispatchEvent(new w.Event('input'));await pause(160);w.$('#floorRouteAll').click();assert.match(w.$('#floorRouteCount').textContent,/182 capi selezionati/,'Select all eligible records across both pages');
  w.current.rows[1].state='Uscito';w.F.drawProducts();assert(w.$('#floorProductStatus').textContent.includes('Uscito'),'State options update after data changes');
@@ -98,6 +126,12 @@ async function search(){
  assert.equal(afterScan.value,'TAG19999');
  assert.equal(afterScan.selectionStart,3);assert.equal(afterScan.selectionEnd,5);
  assert.equal(scanner.value,'NEXT-PARTIAL');
+ Object.assign(w.current.rows.at(-1),{state:'Uscito',foldedAt:'2026-12-21T11:00:00Z',foldedBy:'Operatore piegatura'});
+ w.current.events.push({action:'Uscita · Restituzione al cliente come scarto',code:'P19999',actor:'Operatrice uscita'});
+ w.F.drawProducts();
+ const finished=w.$('#floorProductCards td[data-label="Stato e segnalazioni"] .lot-row-actors');
+ assert.deepEqual([...finished.querySelectorAll('b')].map(e=>e.textContent),
+  ['Operatore entrata','Operatore piegatura','Operatrice uscita']);
  scanner.focus();
  w.redrawLotKeepingScan();
  assert.equal(w.document.activeElement,scanner,'Sequential scans must keep scanner focus');
