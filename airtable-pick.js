@@ -9,27 +9,37 @@ window.AirtablePick=(function(){
  const size=25;
  const quantity=new Intl.NumberFormat('it-IT',{maximumFractionDigits:1});
 
- function rowMarkup(row){
+ function cardMarkup(row){
   const remaining=Number.isFinite(row.requested)
    ?quantity.format(Math.max(0,row.requested-(row.departing??0))):'—';
   const validId=/^rec[A-Za-z0-9]{14}$/.test(row.id);
   const links=(row.orderIds||[]).filter(id=>/^rec[A-Za-z0-9]{14}$/.test(id));
-  const orderLinks=links.slice(0,3).map((id,index)=>'<a href="'+esc(airtableOrderUrl(id))+'" target="_blank" rel="noopener noreferrer">Apri CEO'+(links.length>1?' '+(index+1):'')+' ↗</a>').join(' · ');
-  return '<tr><td><strong>'+esc(row.number||'—')+'</strong><br>'+
-   (validId?'<a href="'+recordUrl(row.id)+'" target="_blank" rel="noopener noreferrer">Apri Pick ↗</a>':'')+'</td>'+
-   '<td>'+esc(joined(row.orders))+(orderLinks?'<br>'+orderLinks:'')+'</td><td>'+esc(joined(row.clients))+'</td>'+
-   '<td><strong>'+esc(joined(row.articles))+'</strong><br>'+esc(joined(row.descriptions))+'</td>'+
-   '<td>'+esc(date(row.pickDate))+'</td><td>'+esc(date(row.due))+'</td>'+
-   '<td>'+esc(row.requested??'—')+'</td><td>'+esc(row.departing??'—')+'</td><td><strong>'+esc(remaining)+'</strong></td><td>'+esc(row.status||'—')+'</td></tr>';
+  const orderLinks=links.slice(0,3).map((id,index)=>`<a href="${esc(airtableOrderUrl(id))}" target="_blank" rel="noopener noreferrer">Apri CEO${links.length>1?' '+(index+1):''} ↗</a>`);
+  const actions=validId?[`<a href="${recordUrl(row.id)}" target="_blank" rel="noopener noreferrer">Apri Pick ↗</a>`,...orderLinks]:orderLinks;
+  const quantities=[['Richiesta',row.requested],['In partenza',row.departing],['Residua',remaining]];
+  return `<article class="pick-summary-card">
+   <div class="pick-summary-heading">
+    <div><h4>Pick ${esc(row.number||'—')}</h4>
+    <p>Data Pick ${esc(date(row.pickDate))}${row.orders?.length?' · CEO '+esc(joined(row.orders)):''}</p></div>
+    <div class="pick-summary-status"><strong>${esc(row.status||'—')}</strong>
+    <span>${row.due?'Consegna prevista '+esc(date(row.due)):'Consegna da programmare'}</span></div>
+   </div>
+   <div class="pick-summary-details">
+    <div><span class="pick-summary-label">Cliente / indirizzo</span><p>${esc(joined(row.clients))}</p></div>
+    <div><span class="pick-summary-label">Prodotto</span><strong>${esc(joined(row.articles))}</strong>
+    ${row.descriptions?.length?`<p>${esc(joined(row.descriptions))}</p>`:''}</div>
+   </div>
+   <dl class="pick-summary-quantities">${quantities.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value??'—')}</dd></div>`).join('')}</dl>
+   ${actions.length?`<div class="pick-summary-links">${actions.join('')}</div>`:''}
+  </article>`;
  }
-
  function render(host){
   const owner=cloudUser?.email;
-  host.innerHTML=`<h3>Pick da consegnare · Airtable</h3><div class="tools">
+  host.innerHTML=`<h3>Pick da consegnare · Airtable</h3><div class="tools pick-summary-controls">
    <label>Cerca Pick<input type="search" data-pick-search placeholder="Numero, CEO, cliente o articolo"></label>
    <button class="btn secondary" type="button" data-pick-refresh>Aggiorna elenco</button>
    <a class="btn secondary" href="${listUrl}" target="_blank" rel="noopener noreferrer">Apri Pick in Airtable ↗</a>
-   </div><p data-pick-source role="status"></p><div class="scroll" data-pick-results></div><div class="tools" data-pick-pages></div>`;
+   </div><p data-pick-source role="status"></p><div class="tools" data-pick-pages></div><div class="pick-summary-list" data-pick-results></div>`;
   const search=host.querySelector('[data-pick-search]'),refresh=host.querySelector('[data-pick-refresh]');
   const source=host.querySelector('[data-pick-source]'),results=host.querySelector('[data-pick-results]'),pages=host.querySelector('[data-pick-pages]');
   let records=[],offset=0,reading=false;
@@ -40,9 +50,7 @@ window.AirtablePick=(function(){
     return terms.every(term=>value.includes(term));
    });
    const visible=filtered.slice(offset,offset+size);
-   results.innerHTML=visible.length?'<table><thead><tr><th>Pick</th><th>Ordine</th><th>Cliente</th><th>Articolo</th>'+
-    '<th>Data Pick</th><th>Consegna prevista</th><th>Qty. richiesta</th><th>Qty. in partenza</th><th>Qtà residua</th><th>Stato</th></tr></thead><tbody>'+
-    visible.map(rowMarkup).join('')+'</tbody></table>':'<p>Nessun Pick corrisponde alla ricerca.</p>';
+   results.innerHTML=visible.length?visible.map(cardMarkup).join(''):'<p>Nessun Pick corrisponde alla ricerca.</p>';
    pages.replaceChildren();
    if(filtered.length){
     const summary=document.createElement('span');
