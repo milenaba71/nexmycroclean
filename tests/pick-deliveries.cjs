@@ -22,14 +22,17 @@ async function main(){
   `);
   await db.exec(fs.readFileSync('sql/airtable-pick.sql','utf8'));
   const sample=[
-   ['rec20000000000001','P-01','🔴 Da evadere',['rec10000000000001']],
-   ['rec20000000000002','P-02','🟢 Evaso',['rec10000000000001']],
-   ['rec20000000000003','P-03','🟡 Parzialmente evaso',['rec10000000000001','rec10000000000002']],
-   ['rec20000000000004','P-04','🔴 Da evadere',[]],
-   ['rec20000000000005','P-05','🔴 Da evadere',['rec10000000000003']]
+   ['rec20000000000001','P-01','🔴 Da evadere',['rec10000000000001'],10,null],
+   ['rec20000000000002','P-02','🟢 Evaso',['rec10000000000001'],10,0],
+   ['rec20000000000003','P-03','🟡 Parzialmente evaso',['rec10000000000001','rec10000000000002'],10,8],
+   ['rec20000000000004','P-04','🔴 Da evadere',[],2,0],
+   ['rec20000000000005','P-05','🔴 Da evadere',['rec10000000000003'],1,0],
+   ['rec20000000000006','66','🔴 Da evadere',[],null,null],
+   ['rec20000000000007','P-07','🔴 Da evadere',[],0,null],
+   ['rec20000000000008','P-08','🟡 Parzialmente evaso',[],10,10]
   ];
-  for(const [id,number,status,orderIds] of sample){
-   const data={number,status,orderIds,clients:['Alfa <test>'],orders:['123'],articles:['AB-1'],
+  for(const [id,number,status,orderIds,requested,departing] of sample){
+   const data={number,status,orderIds,requested,departing,clients:['Alfa <test>'],orders:['123'],articles:['AB-1'],
     pickDate:'2026-12-15',fulfilledDate:'2026-12-04'};
    await db.query('insert into laundry_private.airtable_pick(id,source_read_at,data) values($1,now(),$2)',[id,JSON.stringify(data)]);
   }
