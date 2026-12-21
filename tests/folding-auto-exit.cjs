@@ -3,7 +3,7 @@ const fs=require('fs'),assert=require('node:assert/strict'),{PGlite}=require(pro
 const pg=new PGlite();await pg.exec(`create role anon;create role authenticated;create schema laundry_private;create schema auth;
 create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
 create table laundry_lots(id bigint primary key,data jsonb);create table laundry_products(id text primary key,data jsonb);create table laundry_meta(id boolean primary key,revision bigint);insert into laundry_meta values(true,1);
-create table laundry_wash_batches(id uuid primary key,state text,requires_drying boolean);
+create table laundry_wash_batches(id uuid primary key,state text,requires_drying boolean,machine_kind text);
 create table laundry_wash_items(lot_id bigint,code text,batch_id uuid);
 create function laundry_private.dry_done(bid uuid) returns boolean language sql as $$select current_setting('test.dry_done',true)='yes'$$;
 create function laundry_private.laundry_authenticated(a text,p jsonb) returns jsonb language sql as $$select '{"user":{"name":"Test","email":"test@example.invalid"}}'::jsonb$$;
@@ -99,6 +99,22 @@ await quality(23,'23-0');assert.equal((await rows(23))[0].state,'Uscito');
 rr=await seed(24,['GIUBBOTTO'],r=>({...r,foldedAt:undefined}));
 await assert.rejects(()=>write(24,rr.map(r=>({...r,state:'Uscito',foldedAt:'2026-12-11T08:30:00Z'}))),/QUALITY_RELEASE_REQUIRED/);
 const privateAcl=(await pg.query("select has_function_privilege('authenticated','laundry_private.fold_dispatch_without_separate_quality(bigint,jsonb)','execute') can_run")).rows[0];assert.equal(privateAcl.can_run,false);
+// Folded dry-cleaned jackets and flame-resistant coveralls dispatch on the ordinary route.
+await pg.exec(fs.readFileSync('sql/fold-dispatch-dry-outerwear.sql','utf8'));
+const dryBatch='00000000-0000-0000-0000-000000000025',cleanBatch='00000000-0000-0000-0000-000000000026';
+await pg.query("insert into laundry_wash_batches values($1,'estimated',false,'dry'),($2,'estimated',false,'decon')",[dryBatch,cleanBatch]);
+rr=await seed(25,['GIACCA','TUTA IGNIFUGA','TUTA IGNIFUGA','TUTA IGNIFUGA','TUTA','GIACCA','GIACCA','GIACCA'],(row,i)=>({
+ ...row,washBatchId:i===3?cleanBatch:dryBatch,...(i===5?{repair:true}:i===6?{completed:false,foldedAt:undefined}:{})
+}));
+for(const row of rr)await pg.query('insert into laundry_wash_items values(25,$1,$2)',[row.code,row.washBatchId]);
+await pg.exec(`update laundry_products set data=data||'{"raw":{"REPARTO PIEGATURA":"Light clean room"}}' where id='25-2';
+ update laundry_lot_quality set samples='[{"code":"25-7","outcome":"pass"}]' where lot_id=25;`);
+await write(25,rr.map((row,i)=>i===0?{...row,processingName:'LS3-05'}:row));
+assert.deepEqual((await rows(25)).map(row=>row.state),['Uscito','Uscito',...Array(6).fill('In lavorazione')]);
+assert.equal((await pg.query("select count(*)::int n from laundry_quality_checks where lot_id=25")).rows[0].n,0);
+assert.equal((await pg.query("select count(*)::int n from laundry_lots,jsonb_array_elements(data->'events') e where id=25 and e->>'source'='fold_auto_exit'")).rows[0].n,2);
+await write(25,await rows(25));
+assert.equal((await pg.query("select count(*)::int n from laundry_lots,jsonb_array_elements(data->'events') e where id=25 and e->>'source'='fold_auto_exit'")).rows[0].n,2);
 console.log('PASS selected types including gowns, mixed lots, no fabricated quality, folding required, safeguards, unchanged wash counters, idempotency and stale tabs');
 console.log('PASS automatic exit, exclusions, quality before/after fold, stale drying, water/repair/discard guards, invalidated quality, idempotency, stale clients, counters and private ACL');await pg.close();
 })().catch(e=>{console.error(e);process.exit(1)});
