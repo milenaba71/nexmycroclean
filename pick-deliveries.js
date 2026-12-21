@@ -48,19 +48,73 @@ window.PickDeliveries=(function(){
  async function showPopup(active){
   const owner=cloudUser?.email;
   const snapshot=await read().catch(()=>null);
-  if(!active()||cloudUser?.email!==owner||!snapshot?.items.length||$('#pickDeliveryNotice'))return;
+  const sameSession=()=>active()&&cloudUser?.email===owner;
+  if(!sameSession()||!snapshot?.items.length||$('#pickDeliveryNotice'))return;
   const modal=document.createElement('dialog');
   modal.id='pickDeliveryNotice';
   modal.setAttribute('aria-labelledby','pickDeliveryNoticeTitle');
   modal.style.cssText='width:min(92vw,560px);max-height:82dvh;overflow:auto;padding:18px;border:1px solid #ccd7e4;border-radius:12px';
-  modal.innerHTML='<h2 id="pickDeliveryNoticeTitle">Pick da consegnare</h2>'+
-   '<p>'+snapshot.items.length+' '+(snapshot.items.length===1?'Pick aperto':'Pick aperti')+'</p>'+
-   '<ul>'+snapshot.items.map(pick=>row(pick,snapshot.today)).join('')+'</ul>'+
-   '<p><small>'+esc(source(snapshot))+'</small></p><button class="btn" type="button">Ho capito</button>';
-  modal.querySelector('button').onclick=()=>modal.close();
-  modal.addEventListener('close',()=>modal.remove(),{once:true});
+  modal.innerHTML=`<h2 id="pickDeliveryNoticeTitle">Pick da consegnare</h2>
+   <p data-pick-popup-count role="status"></p>
+   <ul data-pick-popup-rows></ul>
+   <p><small data-pick-popup-source></small></p>
+   <p data-pick-popup-status role="status" hidden></p>
+   <div class="tools">
+    <button class="btn" type="button" data-pick-popup-close>Ho capito</button>
+    <button class="btn secondary" type="button" data-pick-popup-refresh>Aggiorna elenco</button>
+   </div>`;
+  const count=modal.querySelector('[data-pick-popup-count]'),rows=modal.querySelector('[data-pick-popup-rows]');
+  const sourceLabel=modal.querySelector('[data-pick-popup-source]'),status=modal.querySelector('[data-pick-popup-status]');
+  const refreshButton=modal.querySelector('[data-pick-popup-refresh]');
+  let rendered='',reading=false,shownSnapshot;
+  function paint(next){
+   const key=JSON.stringify(next);
+   if(key===rendered)return;
+   rendered=key;shownSnapshot=next;
+   const total=next.items.length;
+   count.textContent=total?total+' '+(total===1?'Pick aperto':'Pick aperti'):'Nessun Pick da consegnare.';
+   rows.hidden=!total;
+   rows.innerHTML=next.items.map(pick=>row(pick,next.today)).join('');
+   sourceLabel.textContent=source(next);
+  }
+  function feedback(message){
+   status.textContent=message;
+   status.hidden=!message;
+  }
+  const visible=()=>modal.open&&modal.isConnected&&sameSession();
+  async function refresh(manual=false){
+   if(!visible()||reading||(!manual&&document.hidden))return;
+   reading=true;refreshButton.disabled=true;
+   if(manual)feedback('Controllo elenco…');
+   try{
+    const next=await read();
+    if(!visible())return;
+    const sourceChanged=next.sourceReadAt!==shownSnapshot.sourceReadAt;
+    paint(next);
+    feedback(manual?(sourceChanged?'Ricevuti dati aggiornati da Airtable.':'Elenco verificato. L’ultima sincronizzazione Airtable è indicata sopra.'):'');
+   }catch{
+    if(visible())feedback('Aggiornamento non riuscito. L’elenco mostra gli ultimi dati disponibili.');
+   }finally{
+    reading=false;
+    if(visible())refreshButton.disabled=false;
+   }
+  }
+  const onReturn=()=>void refresh();
+  refreshButton.onclick=()=>void refresh(true);
+  modal.querySelector('[data-pick-popup-close]').onclick=()=>modal.close();
+  paint(snapshot);
   document.body.append(modal);
   modal.showModal();
+  const timer=setInterval(()=>{
+   if(!visible()){clearInterval(timer);if(modal.open)modal.close();return;}
+   void refresh();
+  },30000);
+  document.addEventListener('visibilitychange',onReturn);
+  modal.addEventListener('close',()=>{
+   clearInterval(timer);
+   document.removeEventListener('visibilitychange',onReturn);
+   modal.remove();
+  },{once:true});
  }
  return {read,renderCalendar,loadCalendar,showPopup};
 })();

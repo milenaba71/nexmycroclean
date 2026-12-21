@@ -4,7 +4,7 @@ const { PGlite }=require('@electric-sql/pglite');
 const { JSDOM }=require('jsdom');
 
 async function main(){
- const db=new PGlite(),dom=new JSDOM('<main></main>',{runScripts:'outside-only'});
+ const db=new PGlite(),dom=new JSDOM('<main></main>',{runScripts:'outside-only',pretendToBeVisual:true});
  try{
   await db.exec(`
    create role anon;
@@ -43,9 +43,13 @@ async function main(){
   ]);
 
   const w=dom.window,$=selector=>w.document.querySelector(selector);
+  let current={...snapshot,today:'2026-12-14'},offline=false,repeat,reads=0;
+  w.setInterval=(callback,interval)=>{assert.equal(interval,30000);repeat=callback;return 1;};
+  w.clearInterval=()=>{repeat=null;};
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
   Object.assign(w,{$,cloudUser:{email:'test@example.test'},
    esc:value=>String(value??'').replace(/[<>&]/g,char=>({'<':'&lt;','>':'&gt;','&':'&amp;'})[char]),
-   appSupabase:{rpc:async name=>{assert.equal(name,'laundry_airtable_pick_deliveries');return {data:{...snapshot,today:'2026-12-14'}};}}
+   appSupabase:{rpc:async name=>{assert.equal(name,'laundry_airtable_pick_deliveries');reads++;return offline?{error:{message:'Offline'}}:{data:current};}}
   });
   w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');this.dispatchEvent(new w.Event('close'));};
@@ -66,9 +70,28 @@ async function main(){
   await w.PickDeliveries.showPopup(()=>true);
   assert($('#pickDeliveryNotice').open);
   assert.match($('#pickDeliveryNotice').textContent,/4 Pick aperti/);
-  $('#pickDeliveryNotice button').click();
+  const dialog=$('#pickDeliveryNotice'), refresh=$('[data-pick-popup-refresh]');
+  offline=true;refresh.click();await flush();
+  assert.match($('[data-pick-popup-status]').textContent,/Aggiornamento non riuscito/);
+  assert.match(dialog.textContent,/4 Pick aperti/);
+  offline=false;
+  current={...current,items:current.items.slice(1),sourceReadAt:'2026-12-21T14:40:00Z'};
+  refresh.click();await flush();
+  assert.equal($('#pickDeliveryNotice'),dialog);
+  assert.match(dialog.textContent,/3 Pick aperti/);
+  assert(!dialog.textContent.includes('P-05'));
+  assert.match($('[data-pick-popup-source]').textContent,/21\/12\/2026/);
+  current={...current,items:[]};
+  repeat();await flush();
+  assert.match(dialog.textContent,/Nessun Pick da consegnare/);
+  assert.equal($('[data-pick-popup-rows]').querySelectorAll('li').length,0);
+  const completedReads=reads;
+  $('[data-pick-popup-close]').click();
   assert.equal($('#pickDeliveryNotice'),null);
-  console.log('PASS open Pick status, linked CEO dates only, overdue/undated rows, calendar search, private read and assistant popup');
+  assert.equal(repeat,null);
+  w.document.dispatchEvent(new w.Event('visibilitychange'));await flush();
+  assert.equal(reads,completedReads);
+  console.log('PASS open Pick statuses, CEO dates, calendar and popup refresh, stale data on error, cleanup on close');
  }finally{
   dom.window.close();
   await db.close();
