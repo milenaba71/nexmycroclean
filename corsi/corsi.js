@@ -133,9 +133,9 @@ async function media(course,ext){
  $('stage').replaceChildren(el);
  if(video)startVideo(el,stamp);
  if(video && (id==='entrata'||id==='chat')){
-  const chapters=id==='entrata'?[[259.9,'4:20 · Scansione multipla'],[318.8,'5:19 · Trasferisci cliente']]:[[53.2,'0:53 · Invita un ospite']];
+  const chapters=id==='entrata'?[[259.9,'4:20 · Scansione multipla'],[318.8,'5:19 · Trasferisci cliente']]:[[53.2,'0:53 · Invita un ospite'],[101.5,'1:42 · Condividi schermo'],[119.0,'1:59 · Registra e gestisci i verbali']];
   el.addEventListener('loadedmetadata',()=>{
-   if(stamp!==serial||Math.abs(el.duration-(id==='entrata'?688:102))>1)return;
+   if(stamp!==serial||Math.abs(el.duration-(id==='entrata'?688:191))>1)return;
    const links=document.createElement('div');links.className='row';
    for(const [time,label] of chapters){
     const jump=document.createElement('button');jump.type='button';jump.textContent=label;
