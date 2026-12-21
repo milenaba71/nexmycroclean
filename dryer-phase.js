@@ -9,7 +9,12 @@ function dryCanStart(){return userCan('production_execute')&&dryAllowedPrograms(
 function dryStationNames(){return [...new Set(dryPrograms().map(t=>(dryState.stations||[]).find(s=>s.id===t.station)?.name||t.station))].join(', ')||'da configurare'}
 function dryStatus(c){let y=c.cycle;if(!y)return 'Da asciugare';if(y.state==='running')return `In asciugatura · ${esc(y.machine_name)} · ${Math.max(0,Math.ceil((new Date(y.expected_end)-Date.now())/60000))} min · fine prevista ${washTime(y.expected_end)}`;if(y.state==='blocked')return 'Asciugatura interrotta · '+esc(y.machine_name)+' · da riavviare';return 'Asciugatura terminata · '+esc(y.machine_name)+' · fine prevista '+washTime(y.expected_end)}
 function dryCartNumber(c){return c.cartNumber||(washState?.batches||[]).find(b=>b.id===c.batchId)?.cart_number||''}
-function dryCartHeader(c){const n=dryCartNumber(c),state=c.cycle?.state||'pending',label={pending:'DA ASCIUGARE',running:'ASCIUGATURA',blocked:'ASCIUGATURA INTERROTTA',estimated:'ASCIUGATURA TERMINATA'}[state]||state;return '<div class="dry-cart-number"><span>CARRELLO</span><strong>'+ (n?'N° '+esc(n):'Numero non disponibile')+'</strong><b>'+esc(label)+'</b></div>'}
+function dryCartHeader(c){
+ const number=dryCartNumber(c),state=c.cycle?.state||'pending';
+ const creation=washCartCreationMarkup(c.cartCreatedAt||(washState?.batches||[]).find(b=>b.id===c.batchId)?.created_at);
+ const label={pending:'DA ASCIUGARE',running:'ASCIUGATURA',blocked:'ASCIUGATURA INTERROTTA',estimated:'ASCIUGATURA TERMINATA'}[state]||state;
+ return '<div class="dry-cart-number"><span>CARRELLO</span><strong>'+(number?'N° '+esc(number):'Numero non disponibile')+'</strong>'+creation+'<b>'+esc(label)+'</b></div>';
+}
 function dryCompleted(){return (dryState?.carts||[]).filter(c=>Number(c.quantity)>0&&c.cycle?.state==='estimated').sort((a,b)=>String(b.cycle.expected_end||'').localeCompare(String(a.cycle.expected_end||'')))}
 function dryCard(c){let l=db.lots.find(l=>l.id===c.lotId),y=c.cycle,state=y?.state||'pending',can=dryCanStart(),exec=userCan('production_execute'),actions='';
  if(state==='pending'||state==='blocked')actions+=can?`<button class="btn" onclick="dryStartDialog('${c.batchId}')">${state==='blocked'?'Riavvia asciugatura':'Avvia asciugatura'}</button>`:`<p class="muted">Avvio riservato agli operatori abilitati a: ${esc(dryStationNames())}.</p>`;
