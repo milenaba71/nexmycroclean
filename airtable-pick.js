@@ -7,8 +7,11 @@ window.AirtablePick=(function(){
  const joined=values=>values?.join(' · ')||'—';
  const normalized=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
  const size=25;
+ const quantity=new Intl.NumberFormat('it-IT',{maximumFractionDigits:1});
 
  function rowMarkup(row){
+  const remaining=Number.isFinite(row.requested)
+   ?quantity.format(Math.max(0,row.requested-(row.departing??0))):'—';
   const validId=/^rec[A-Za-z0-9]{14}$/.test(row.id);
   const links=(row.orderIds||[]).filter(id=>/^rec[A-Za-z0-9]{14}$/.test(id));
   const orderLinks=links.slice(0,3).map((id,index)=>'<a href="'+esc(airtableOrderUrl(id))+'" target="_blank" rel="noopener noreferrer">Apri CEO'+(links.length>1?' '+(index+1):'')+' ↗</a>').join(' · ');
@@ -16,13 +19,13 @@ window.AirtablePick=(function(){
    (validId?'<a href="'+recordUrl(row.id)+'" target="_blank" rel="noopener noreferrer">Apri Pick ↗</a>':'')+'</td>'+
    '<td>'+esc(joined(row.orders))+(orderLinks?'<br>'+orderLinks:'')+'</td><td>'+esc(joined(row.clients))+'</td>'+
    '<td><strong>'+esc(joined(row.articles))+'</strong><br>'+esc(joined(row.descriptions))+'</td>'+
-   '<td>'+esc(date(row.pickDate))+'</td><td>'+esc(date(row.fulfilledDate))+'</td>'+
-   '<td>'+esc(row.requested??'—')+'</td><td>'+esc(row.departing??'—')+'</td><td>'+esc(row.status||'—')+'</td></tr>';
+   '<td>'+esc(date(row.pickDate))+'</td><td>'+esc(date(row.due))+'</td>'+
+   '<td>'+esc(row.requested??'—')+'</td><td>'+esc(row.departing??'—')+'</td><td><strong>'+esc(remaining)+'</strong></td><td>'+esc(row.status||'—')+'</td></tr>';
  }
 
  function render(host){
   const owner=cloudUser?.email;
-  host.innerHTML=`<h3>Pick · Airtable</h3><div class="tools">
+  host.innerHTML=`<h3>Pick da consegnare · Airtable</h3><div class="tools">
    <label>Cerca Pick<input type="search" data-pick-search placeholder="Numero, CEO, cliente o articolo"></label>
    <button class="btn secondary" type="button" data-pick-refresh>Aggiorna elenco</button>
    <a class="btn secondary" href="${listUrl}" target="_blank" rel="noopener noreferrer">Apri Pick in Airtable ↗</a>
@@ -38,7 +41,7 @@ window.AirtablePick=(function(){
    });
    const visible=filtered.slice(offset,offset+size);
    results.innerHTML=visible.length?'<table><thead><tr><th>Pick</th><th>Ordine</th><th>Cliente</th><th>Articolo</th>'+
-    '<th>Data Pick</th><th>Data evasione</th><th>Qty. richiesta</th><th>Qty. in partenza</th><th>Stato</th></tr></thead><tbody>'+
+    '<th>Data Pick</th><th>Consegna prevista</th><th>Qty. richiesta</th><th>Qty. in partenza</th><th>Qtà residua</th><th>Stato</th></tr></thead><tbody>'+
     visible.map(rowMarkup).join('')+'</tbody></table>':'<p>Nessun Pick corrisponde alla ricerca.</p>';
    pages.replaceChildren();
    if(filtered.length){
@@ -58,10 +61,9 @@ window.AirtablePick=(function(){
    if(reading||!owner||cloudUser?.email!==owner)return;
    reading=true;refresh.disabled=true;source.textContent='Caricamento Pick…';
    try{
-    const {data,error}=await appSupabase.rpc('laundry_airtable_pick');
+    const data=await window.PickDeliveries.read();
     if(!host.isConnected||cloudUser?.email!==owner)return;
-    if(error||!Array.isArray(data?.records))throw Error();
-    records=data.records;offset=0;paint();
+    records=data.items;offset=0;paint();
     source.textContent=data.sourceReadAt
      ?'Ultimo aggiornamento Airtable · '+new Date(data.sourceReadAt).toLocaleString('it-IT',{timeZone:'Europe/Rome'})
      :'In attesa della prima sincronizzazione.';

@@ -32,6 +32,7 @@ async function main(){
    create role authenticated;
    create role service_role;
    create schema laundry_private;
+   create table public.laundry_airtable_orders(id text primary key,data jsonb);
    grant usage on schema laundry_private to authenticated,service_role;
    create function laundry_private.laundry_authenticated(text,jsonb) returns jsonb language sql as
     $$select '{}'::jsonb$$;
@@ -52,14 +53,31 @@ async function main(){
   const snapshot=(await db.query('select public.laundry_airtable_pick() as snapshot')).rows[0].snapshot;
   assert.equal(snapshot.records.length,1);
 
+  await db.exec('reset role');
+  await db.exec(fs.readFileSync('sql/airtable-pick-deliveries.sql','utf8'));
+  const fixtures=[
+   ['rec00000000000001','P-CHIUSO','🟢 Evaso','rec00000000000011','2026-12-01',15],
+   ['rec00000000000002','P-APERTO','🔴 Da evadere','rec00000000000012','2026-12-03',null],
+   ['rec00000000000003','P-RESIDUO','🟡 Parzialmente evaso','rec00000000000013','2026-12-02',8.5]
+  ];
+  for(const [id,number,status,linkedOrder,due,departing] of fixtures){
+   await db.query('insert into public.laundry_airtable_orders values($1,$2)',[linkedOrder,JSON.stringify({due})]);
+   await db.query('insert into laundry_private.airtable_pick values($1,now(),$2)',[id,JSON.stringify({
+    ...row,number,status,departing,orderIds:[linkedOrder]
+   })]);
+  }
+  await db.exec('set role authenticated');
+  const pending=(await db.query('select public.laundry_airtable_pick_deliveries() as snapshot')).rows[0].snapshot;
+
   const w=dom.window;
   const $=selector=>w.document.querySelector(selector);
   Object.assign(w,{$,cloudUser:{email:'test@example.test'},
    esc:value=>String(value??'').replace(/[<>&"']/g,char=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[char]),
    airtableOrderUrl:id=>'https://airtable.com/orders/'+id,
-   appSupabase:{rpc:async name=>{assert.equal(name,'laundry_airtable_pick');return {data:snapshot};}}
+   appSupabase:{rpc:async name=>{assert.equal(name,'laundry_airtable_pick_deliveries');return {data:pending};}}
   });
   w.eval(fs.readFileSync('airtable-pick.js','utf8'));
+  w.eval(fs.readFileSync('pick-deliveries.js','utf8'));
   w.eval(fs.readFileSync('assistant-deliveries.js','utf8'));
   w.AssistantDeliveries.renderViews($('main'),{briefing:{today:'2026-12-01'}});
   [...w.document.querySelectorAll('button')].find(button=>button.textContent==='Pick').click();
@@ -67,7 +85,13 @@ async function main(){
   assert.match($('[data-pick-results]').textContent,/Cliente <test>/);
   assert.match($('[data-pick-results]').textContent,/B123/);
   assert.equal($('test'),null);
+  const rows=[...w.document.querySelectorAll('[data-pick-results] tbody tr')];
+  assert.deepEqual(rows.map(tr=>tr.cells[0].querySelector('strong').textContent),['P-RESIDUO','P-APERTO','42']);
+  assert.equal(rows[0].cells[5].textContent,'02/12/2026');
+  assert.equal(rows[0].cells[8].textContent,'6,5');
   const input=$('[data-pick-search]');
+  input.value='P-CHIUSO';input.dispatchEvent(new w.Event('input'));
+  assert.equal(w.document.querySelectorAll('[data-pick-results] tbody tr').length,0);
   input.value='inesistente';input.dispatchEvent(new w.Event('input'));
   assert.match($('[data-pick-results]').textContent,/Nessun Pick/);
   console.log('PASS Pick normalization and CEO identity, authenticated mirror, ingestion retry/ordering, assistant tab, escaping and search');
