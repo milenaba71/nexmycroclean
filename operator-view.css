@@ -252,6 +252,7 @@ body.floor-mode #app:has(>.floor-dock){
   margin:0;padding:4px 2px;gap:5px;border:0;border-radius:9px;
   font-size:13px;font-weight:700;line-height:1.1;text-align:center;white-space:nowrap;
   background:white;color:#375578;cursor:pointer;scroll-snap-align:start}
+ .reparto-bar .reparto-product-shortcut{white-space:normal;text-wrap:balance}
  .reparto-bar button:is(:hover,:focus-visible){background:#eff5ff;color:#1d4ed8;outline-offset:-2px}
  .reparto-bar svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
  .reparto-bar .department-symbol{display:none}

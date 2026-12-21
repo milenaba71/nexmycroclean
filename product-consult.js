@@ -21,10 +21,11 @@
  P.mount=function(root){
   const identity=owner();if(!root||!identity)return;
   const names=[...new Set((db.clientRecords||[]).map(c=>c.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'it'));
-  const manage=userCan('products_manage');
+  const manage=userCan('products_manage'),transfer=manage&&userCan('lots_work');
   root.innerHTML=`<p class="product-consult-notice">Consulta le schede e lo storico degli indumenti. ${manage?'Seleziona Modifica per aggiornare un prodotto.':'Questa vista è in sola lettura.'}</p>
    <div class="product-consult-filters"><label>Cerca prodotto<input type="search" data-consult-search placeholder="Codice, tag, utilizzatore, tipo o reparto…" autocomplete="off"></label>
-   <label>Cliente<select data-consult-client data-native-select><option value="">Tutti i clienti</option>${names.map(n=>`<option value="${text(n)}">${text(n)}</option>`).join('')}</select></label>${button('Aggiorna elenco','refresh')}${manage?button('Aggiungi prodotto','new'):''}</div>
+   <label>Cliente<select data-consult-client data-native-select><option value="">Tutti i clienti</option>${names.map(n=>`<option value="${text(n)}">${text(n)}</option>`).join('')}</select></label>${button('Aggiorna elenco','refresh')}${manage?button('Aggiungi prodotto','new'):''}${transfer?button('Trasferisci cliente in massa','transfer'):''}</div>
+   ${transfer?'<p id="productTransferProgress" role="status" hidden></p>':''}
    <p data-consult-status role="status" aria-live="polite"></p><div data-consult-results></div>
    <div class="product-consult-pager">${button('Precedenti','previous')}<span data-consult-page></span>${button('Successivi','next')}</div>`;
   let pageIndex=0,request=0,timer,total=0;
@@ -60,7 +61,9 @@
   search.addEventListener('input',()=>{pageIndex=0;schedule(250)});
   search.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();pageIndex=0;schedule()}});
   client.addEventListener('change',()=>{pageIndex=0;schedule()});
+  root.addEventListener('product-transfer',()=>schedule());
   root.addEventListener('click',event=>{
+   if(event.target.closest('[data-consult-transfer]')&&owner()===identity)return window.EntryBarcodeBatch.openProductTransfer();
    const edit=event.target.closest('[data-consult-edit],[data-consult-new]');
    if(edit){
     if(owner()!==identity||!userCan('products_manage'))return notify('Permesso di gestione prodotti necessario.');

@@ -20,12 +20,12 @@ function entryListVisible(){return F.screen==='lots'&&F.phase==='entry'}
 function repartoBar(){
  const selected=F.screen==='lots'&&F.phase==='fold'&&F.foldDepartment==='site'?'cantieri':F.screen==='repair'?'repairs':F.screen;
  const links=[
+  ['Consulta prodotti','Consulta prodotti','floor.products()','M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z'],
   ...(waterVisible()?[['Acqua','Reparto acqua','floor.water()','M12 2C10 6 5 11 5 15a7 7 0 0 0 14 0C19 11 14 6 12 2Z M9 15q0 3 3 3']]:[]),
   ['Cantieri','Piegatura reparto cantieri','floor.cantieri()','M3 16v-2a9 9 0 0 1 6-8 M15 6a9 9 0 0 1 6 8v2 M9 11V4h6v7 M2 16h20v4H2Z'],
   ['Cucito','Reparto cucito','floor.repairs()','M3 3l16 16M5 5l2 2M8 3a3.5 3.5 0 0 0-5 5l18 13Z M2 17c0 6 9 4 9 1s-5-2-5-6'],
   ['DDT','DDT fornitori','floor.ddt()','M5 2h10l4 4v16H5Z M14 2v6h5 M9 12h6 M9 16h6'],
   ['Mascherine','Mascherine','floor.mask()','M5 6q7-3 14 0v9q-7 8-14 0Z M5 8C0 5 0 14 5 14 M19 8c5-3 5 6 0 6 M9 10h6 M9 14h6'],
-  ['Prodotti','Consulta prodotti','floor.products()','M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z'],
   ['Arrivi','Arrivi e consegne','floor.arrivals()','M2 17V5h13v12H9 M15 9h4l3 4v4h-1 M7 17a2 2 0 1 0 0 .1 M20 17a2 2 0 1 0 0 .1'],
   ['Sostitutivi','Consegne sostitutivi','ReplacementDispatch.list()','M3 7h17l-4-4 M21 17H4l4 4 M20 7l-4 4 M4 17l4-4']
  ];
@@ -34,7 +34,7 @@ function repartoBar(){
  return `<div class="reparto-bar">
   ${arrow(-1,'Comandi precedenti')}
   <nav class="floor-tabs" aria-label="Vista reparto">
-   ${links.map(([label,title,action,path])=>`<button type="button" title="${title}"${action==="floor."+selected+"()"?' aria-current="page"':''} aria-label="${title}${label==='Sostitutivi'?' · '+deliveries+' da confermare':''}" onclick="${action}">
+   ${links.map(([label,title,action,path])=>`<button type="button" title="${title}"${action==="floor.products()"?' class="reparto-product-shortcut"':''}${action==="floor."+selected+"()"?' aria-current="page"':''} aria-label="${title}${label==='Sostitutivi'?' · '+deliveries+' da confermare':''}" onclick="${action}">
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${label}${label==='Sostitutivi'?`<strong>${deliveries}</strong>`:''}</button>`).join('')}
   </nav>
   ${arrow(1,'Altri comandi')}
