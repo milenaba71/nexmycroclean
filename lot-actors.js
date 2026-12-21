@@ -13,15 +13,36 @@
   return event?.actor||operator?.name||(cloudUser?.email===value?cloudUser.name:null)||value;
  };
  A.creatorMarkup=function(lot){const v=A.cache.get(String(lot.id))?.data?.creator;return '<small class="lot-actor-creator">Aperto da: <b>'+esc(v?.name||(cloudUser?.role==='admin'?'Non registrato':'Dato non disponibile'))+'</b>'+(v?.at?' · '+esc(new Date(v.at).toLocaleString('it-IT')):'')+'</small>'};
- A.latest=function(lot,code,pattern){const events=lot.events||[];for(let i=events.length-1;i>=0;i--){const e=events[i];if(String(e.code)===String(code)&&pattern.test(e.action||''))return e}};
- A.rowMarkup=function(lot,row){
-  const entry=A.latest(lot,row.code,/^Entrata\b/i),fold=A.latest(lot,row.code,/piegatura|piegato/i),exit=A.latest(lot,row.code,/^Uscita\b|^Smistamento in uscita/i);
-  const lines=[];
-  if(entry)lines.push(['Entrata',A.name(entry.actor||entry.actorEmail,lot)]);
-  if(row.foldedAt||fold)lines.push(['Piegatura',A.name(fold?.actor||row.foldedBy||fold?.actorEmail,lot)]);
-  for(const w of row.repairWork||[])lines.push([w.name||'Riparazione',A.name(w.completedBy||w.completedByEmail,lot)]);
-  if(exit||row.state==='Uscito')lines.push(['Uscita',A.name(exit?.actor||exit?.actorEmail,lot)]);
-  return lines.length?'<div class="lot-row-actors">'+lines.map(([label,name])=>'<div>'+esc(label)+': <b>'+esc(name)+'</b></div>').join('')+'</div>':'';
+ function productPhases(lot){
+  const events=new Map();
+  for(const event of lot.events||[]){
+   if(event.code===null||event.code===undefined||event.code==='')continue;
+   const action=(event.action||'').trim();
+   const phase=/^Entrata\b/i.test(action)?'entry':
+    /^(Piegatura(?: completata)?|Piegato)(?:\s*·|$)/i.test(action)?'fold':
+    /^(Uscita|Smistamento in uscita)\b/i.test(action)?'exit':null;
+   if(!phase)continue;
+   const code=String(event.code);
+   // A registered re-entry begins a new sequence for this garment.
+   const stages=(phase==='entry'?null:events.get(code))||{};
+   stages[phase]=event;
+   events.set(code,stages);
+  }
+  return events;
+ }
+ A.rowMarkupFor=function(lot){
+  const phases=productPhases(lot);
+  const eventActor=event=>event?.actor||event?.actorEmail;
+  return row=>{
+   const {entry,fold,exit}=phases.get(String(row.code))||{};
+   const lines=[];
+   if(entry||row.state==='Entrato')lines.push(['Entrata',eventActor(entry)]);
+   if(row.foldedAt||fold)lines.push(['Piegatura',eventActor(fold)||row.foldedBy]);
+   if(row.state==='Uscito')lines.push(['Uscita',eventActor(exit)]);
+   for(const work of row.repairWork||[])lines.push([work.name||'Riparazione',work.completedBy||work.completedByEmail]);
+   return lines.length?'<div class="lot-row-actors">'+lines.map(([label,actor])=>
+    '<div>'+esc(label)+': <b>'+esc(A.name(actor,lot))+'</b></div>').join('')+'</div>':'';
+  };
  };
  A.load=function(id){
   if(cloudUser?.role!=='admin'||A.loading.has(String(id)))return;
@@ -46,23 +67,16 @@
    const html=b.started_at?'Avviata da: <b>'+esc(known?.operator||A.name(b.started_by,current))+'</b> · '+esc(new Date(b.started_at).toLocaleString('it-IT')):'Avvio non ancora registrato';
    let label=card.querySelector('.machine-actor');if(!label){label=document.createElement('div');label.className='machine-actor';card.append(label)}setHtml(label,html);
   }
-  const products=new Map(db.garments.map(g=>[g.id,g])),rowsByCode=new Map();
-  for(const row of current.rows){for(const code of [row.code,productBarcode(products.get(row.code))])if(code&&!rowsByCode.has(code))rowsByCode.set(code,row)}
-  for(const tr of app.querySelectorAll('#lotRows tbody tr')){
-   const cell=tr.querySelector('.code');if(!cell)continue;const code=(cell.querySelector('button,a')||cell).textContent.trim();
-   const row=rowsByCode.get(code);if(!row)continue;
-   const html=A.rowMarkup(current,row);let label=tr.querySelector('.office-row-actors');
-   if(!label){label=document.createElement('div');label.className='office-row-actors';cell.append(label)}setHtml(label,html);
-  }
   let panel=document.getElementById('lotActorHistory');
   if(!panel){panel=document.createElement('details');panel.id='lotActorHistory';panel.className='lot-actor-history';panel.innerHTML='<summary>Chi ha fatto cosa · utenti e operazioni</summary><div class="lot-actor-content"></div>';app.append(panel)}
   const records=[];
   const summary=A.cache.get(String(current.id))?.data;
   if(summary?.creator)records.push(['Apertura lotto','',summary.creator.name,summary.creator.at]);
   for(const e of current.events||[])records.push([e.action||'Operazione',e.code||'',A.name(e.actor||e.actorEmail,current),e.at||e.time||'']);
+  const phases=productPhases(current);
   for(const row of current.rows||[]){
    for(const w of row.repairWork||[])records.push([w.name||'Riparazione',row.code,A.name(w.completedBy||w.completedByEmail,current),w.completedAt||'']);
-   if(row.foldedAt&&!A.latest(current,row.code,/piegatura|piegato/i))records.push(['Piegatura',row.code,A.name(row.foldedBy,current),row.foldedAt]);
+   if(row.foldedAt&&!phases.get(String(row.code))?.fold)records.push(['Piegatura',row.code,A.name(row.foldedBy,current),row.foldedAt]);
   }
   for(const m of [...(summary?.machines||[]),...(summary?.dryers||[])])records.push(['Avvio '+m.machine+' · '+m.program,'',m.operator,m.started_at]);
   const html='<div style="overflow:auto"><table><thead><tr><th>Operazione</th><th>Codice capo</th><th>Utente</th><th>Data e ora</th></tr></thead><tbody>'+records.map(([action,code,name,time])=>'<tr><td>'+esc(action)+'</td><td>'+esc(code)+'</td><td><b>'+esc(name)+'</b></td><td>'+esc(/^\d{4}-/.test(time)?new Date(time).toLocaleString('it-IT'):time)+'</td></tr>').join('')+'</tbody></table></div>'+(A.cache.get(String(current.id))?.error?'<p>Riepilogo apertura e macchine non disponibile. Riprova con Aggiorna.</p>':'');
