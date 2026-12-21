@@ -40,6 +40,56 @@ function render(host,{briefing,orders,lotError=false,orderError=false}){
  for(const [title,rows] of groups){if(!rows.length)continue;text('h3',title+' · '+rows.length);draw(rows,host);}
  if(!pending.length&&!orderRows.length&&!lotError&&!orderError)text('p','Nessuna consegna residua nei dati disponibili.');
 }
+
+function orderCardsSnapshot(snapshot,today){
+ const options=today?{now:new Date(today+'T12:00:00Z')}:{};
+ const first=root.AirtableOrdersCore.evidence(snapshot,options);
+ const records=new Map(snapshot.orders.map(row=>[row.id,row.data]));
+ const rows=[...first.orders];
+ for(let page=1;page<Math.ceil(first.totalMatches/first.pageSize);page++){
+  rows.push(...root.AirtableOrdersCore.evidence(snapshot,{...options,page}).orders);
+ }
+ return {sourceReadAt:first.asOf,items:rows.map(row=>({...row,orderDate:records.get(row.id)?.orderDate}))};
+}
+
+const orderQuantity=new Intl.NumberFormat('it-IT',{maximumFractionDigits:3});
+function orderCard(order){
+ const {card,date,stamp,validId}=root.AirtableCards;
+ const dateOfOrder=/^\d{4}-\d{2}-\d{2}$/.test(order.orderDate)?date(order.orderDate):'';
+ const overdue=order.daysOverdue>0;
+ let delivery='Consegna da programmare';
+ if(order.due){
+  const label=overdue?`In ritardo di ${order.daysOverdue} ${order.daysOverdue===1?'giorno':'giorni'} · `:
+   order.priority==='Oggi'?'Oggi · ':'Consegna prevista ';
+  delivery=label+date(order.due);
+ }
+ const references=[order.customerOrder&&'Rif. cliente '+order.customerOrder,
+  order.productionLot&&'Lotto '+order.productionLot,order.texoCode&&'TEXO '+order.texoCode].filter(Boolean);
+ const conflict=order.remaining>0&&/consegnat|chius|annullat|evas[oa]|completat/i.test(order.status);
+ const updated=stamp(order.sourceReadAt);
+ const notes=[order.quantityWarning,conflict?'Stato e residuo da verificare in Airtable.':'',updated?'Dati ordine letti il '+updated:''].filter(Boolean);
+ const quantities=[['Ordinata',order.quantity],['Evasa',order.delivered],['Residua',order.remaining]]
+  .map(([label,value])=>[label,value===null?'—':orderQuantity.format(value)]);
+ return card({title:order.code||'Ordine cliente',subtitle:dateOfOrder?'Data ordine '+dateOfOrder:'',
+  status:order.status,due:delivery,overdue,
+  details:[{label:'Cliente',value:order.clients.join(' · ')||'—'},
+   {label:'Riferimenti ordine',value:references.join(' · ')||'—'}],
+  quantities,notes,links:validId(order.id)?[['Apri ordine in Airtable',airtableOrderUrl(order.id)]]:[]});
+}
+
+function renderOrders(host,{orders,briefing}){
+ const today=briefing?.today;
+ root.AirtableCards.list(host,{key:'co',name:'CO',heading:'Ordini clienti da consegnare · Airtable',
+  placeholder:'Numero, cliente, riferimento o TEXO',listUrl:airtableOrderUrl(),listLabel:'Apri tabella CO in Airtable',
+  initial:orders?orderCardsSnapshot(orders,today):null,renderCard:orderCard,
+  searchText:row=>[row.code,...row.clients,row.customerOrder,row.productionLot,row.texoCode,row.status].join(' '),
+  read:async()=>{
+   const {data,error}=await appSupabase.rpc('laundry_airtable_orders',{});
+   if(error||!Array.isArray(data?.orders))throw Error('ORDERS_UNAVAILABLE');
+   return orderCardsSnapshot(data,today);
+  }});
+}
+
 function renderViews(host,options){
  const controls=document.createElement('div');controls.setAttribute('aria-label','Vista consegne');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:12px 0';
  const lotsPanel=document.createElement('div'),ceoPanel=document.createElement('div');
@@ -66,8 +116,7 @@ function renderViews(host,options){
  host.append(controls);
  views.forEach(([button,panel],i)=>{button.onclick=()=>select(i);controls.append(button);host.append(panel);});
  render(lotsPanel,{briefing:options.briefing,lotError:options.lotError});
- const heading=document.createElement('h3');heading.textContent='CEO · Ordini Airtable da consegnare';ceoPanel.append(heading);
- render(ceoPanel,{briefing:{today:options.briefing?.today},orders:options.orders,orderError:options.orderError});
+ renderOrders(ceoPanel,options);
  select(0);return {lotsPanel,ceoPanel};
 }
 root.AssistantDeliveries={render,renderViews};
