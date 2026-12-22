@@ -23,6 +23,22 @@ assert(d.getElementById('chatMessages').textContent.includes('Scarica verbale PD
 assert(d.getElementById('chatMessages').textContent.includes('Conferma lettura'));
 C.downloadMeeting(0);assert.equal(C.messages[0].read_at,null);
 await C.read(0);assert(d.getElementById('chatMessages').textContent.includes('Lettura confermata'));
+assert(!d.querySelector('#chatMessages [onclick*="LotChat.edit"]'));
+C.box='sent';list={messages:[{...message,sender_email:C.owner}],unread:0,alerts:[]};await C.poll();
+C.edit(0);assert.equal(d.getElementById('chatBody').value,message.body);d.getElementById('chatCancel').click();assert(!modal.open);
+const rpc=C.rpc;let edits=0;
+C.rpc=async(a,p)=>{
+ if(a!=='edit')return rpc(a,p);
+ assert.equal(p.id,message.id);assert.equal(p.edited_at,null);
+ if(++edits===1)throw Error('offline');
+ const updated={...list.messages[0],body:p.body,edited_at:'2026-12-22T13:00:00Z'};
+ list.messages=[updated];return updated;
+};
+C.edit(0);const field=d.getElementById('chatBody'),submit=()=>d.getElementById('chatCompose').onsubmit({preventDefault(){}});
+field.value='Corretto <img>';await C.poll();await submit();assert(modal.open);assert.equal(field.value,'Corretto <img>');
+await Promise.all([submit(),submit()]);assert.equal(edits,2);assert(!modal.open);
+assert.equal(d.querySelector('.chat-body').textContent,field.value);assert(!d.querySelector('.chat-body img'));assert(d.querySelector('.chat-message-meta').textContent.includes('Modificato'));
+C.rpc=rpc;
 await C.newMessage();w.standaloneLogin();assert(!modal.open);assert.equal(C.messages.length,0);assert(!d.getElementById('chatAlert'));
 dom.window.close();console.log('PASS: recipient selection, attachment-only send, upload failure/retry, private download, archive/restore UI, safe rendering, notifications and logout cleanup');
 })().catch(e=>{console.error(e);process.exitCode=1});

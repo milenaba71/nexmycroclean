@@ -62,11 +62,11 @@
   return `<article class="chat-message${unread?' unread':''}">
    <div class="chat-message-heading">
     <div class="chat-message-author"><span class="chat-message-kind${voice?' is-voice':''}">${C.icon(voice?'voice':(kind==='Allegato'||kind==='Verbale')?'attach':'write')}${kind}</span><b>${html(m.sender_name)}</b></div>
-    <div class="chat-message-meta">${unread?'<span class="chat-unread-dot" aria-label="Da leggere" role="img"></span>':''}${validDate?`<time datetime="${html(m.created_at)}">${html(displayTime.format(at))}</time>`:''}</div>
+    <div class="chat-message-meta">${m.edited_at?'<span>Modificato</span>':''}${unread?'<span class="chat-unread-dot" aria-label="Da leggere" role="img"></span>':''}${validDate?`<time datetime="${html(m.created_at)}">${html(displayTime.format(at))}</time>`:''}</div>
    </div>
    <div class="chat-message-context"><p class="chat-recipients">A: ${m.recipients.map(r=>'@'+html(r.name)+(C.box==='sent'?(r.read_at?' · letto':' · da leggere'):'')).join(', ')}</p>${m.lot_label?`<button type="button" class="chat-lot-link" onclick="LotChat.openLot(${i})">${html(m.lot_label)}</button>`:''}</div>
    ${text?`<p class="chat-body">${html(text)}</p>`:''}${C.attachmentHtml(m,i)}${m.meeting_id?`<button type="button" class="btn secondary" onclick="LotChat.downloadMeeting(${i},this)">Scarica verbale PDF</button>`:''}
-   <div class="chat-message-actions">${recipient?`<button type="button" class="chat-tool chat-reply" onclick="LotChat.reply(${i})">Rispondi</button>${!m.read_at?`<button type="button" class="chat-tool" onclick="LotChat.read(${i},this)">${m.meeting_id?'Conferma lettura':'Segna come letto'}</button>`:`<span class="chat-read-status">${m.meeting_id?'Lettura confermata':'Letto'}</span>`}`:''}<button type="button" class="chat-tool chat-archive" onclick="LotChat.archive(${i},this)">${C.box==='archived'?'Ripristina':'Archivia'}</button></div>
+   <div class="chat-message-actions">${m.sender_email===C.owner&&!m.meeting_id&&!placeholder?`<button type="button" class="chat-tool chat-reply" onclick="LotChat.edit(${i})">Modifica</button>`:''}${recipient?`<button type="button" class="chat-tool chat-reply" onclick="LotChat.reply(${i})">Rispondi</button>${!m.read_at?`<button type="button" class="chat-tool" onclick="LotChat.read(${i},this)">${m.meeting_id?'Conferma lettura':'Segna come letto'}</button>`:`<span class="chat-read-status">${m.meeting_id?'Lettura confermata':'Letto'}</span>`}`:''}<button type="button" class="chat-tool chat-archive" onclick="LotChat.archive(${i},this)">${C.box==='archived'?'Ripristina':'Archivia'}</button></div>
   </article>`;
  }
  C.renderList=function(){
@@ -92,6 +92,44 @@
  C.downloadMeeting=function(index,button){const id=C.messages[index]?.meeting_id;if(id)void window.MeetingMinutes?.downloadPdf(id,button)};
  C.openLot=function(index){const m=C.messages[index];if(!m?.lot_id)return;if(!db.lots.some(l=>Number(l.id)===Number(m.lot_id)))return notify('Lotto non disponibile nell’elenco attuale. Aggiorna i dati.');floor.openLot(Number(m.lot_id),'entry')};
  C.reply=function(index){const m=C.messages[index];if(m)C.newMessage(m.lot_id,'',[m.sender_email])};
+ C.edit=function(index){
+  const m=C.messages[index],modal=el('modal'),owner=C.owner;
+  if(!m||m.meeting_id||!owner||m.sender_email!==owner||cloudUser?.email!==owner||modal.open)return;
+  show(`<form id="chatCompose" data-mode="text">
+   <h2>Modifica messaggio</h2>
+   <label id="chatBodyLabel">Messaggio<textarea id="chatBody" rows="6" required maxlength="4000"></textarea></label>
+   <small>I destinatari vedranno il testo aggiornato con la dicitura «Modificato».</small>
+   <p id="chatComposeError" role="alert"></p>
+   <div class="chat-compose-footer"><button type="button" class="btn secondary" id="chatCancel">Annulla</button><button type="submit" class="btn" id="chatSaveEdit">Salva modifiche</button></div>
+  </form>`);
+  const form=el('chatCompose'),input=el('chatBody'),cancel=el('chatCancel'),save=el('chatSaveEdit'),error=el('chatComposeError');
+  input.value=m.body;
+  input.focus();
+  cancel.onclick=()=>modal.close();
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   const body=input.value.trim();
+   if(save.disabled||cloudUser?.email!==owner)return;
+   if(!body){error.textContent='Scrivi un messaggio.';return}
+   if(body===m.body)return modal.close();
+   save.disabled=cancel.disabled=input.readOnly=true;
+   const preventClose=e=>e.preventDefault();
+   modal.addEventListener('cancel',preventClose);
+   try{
+    const updated=await C.rpc('edit',{id:m.id,body,edited_at:m.edited_at||null});
+    if(C.owner!==owner)return;
+    if(form.isConnected)modal.close();
+    C.request++;C.loading=false;
+    C.messages=C.messages.map(row=>row.id===m.id?{...row,body:updated.body,edited_at:updated.edited_at}:row);
+    C.renderList();void C.poll();
+   }catch(e){
+    error.textContent=e.message==='EDIT_CONFLICT'?'Il messaggio è già stato modificato. Copia la tua correzione, annulla e aggiorna l’elenco.':errorText(e);
+   }finally{
+    modal.removeEventListener('cancel',preventClose);
+    save.disabled=cancel.disabled=input.readOnly=false;
+   }
+  };
+ };
  C.newMessage=async function(lotId=null,body='',selected=[],mode='text'){
   if(!cloudUser)return;
   if(el('modal')?.open)return notify('Chiudi la finestra aperta prima di scrivere il messaggio.');

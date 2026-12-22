@@ -5,6 +5,8 @@ insert into auth.users values('00000000-0000-0000-0000-000000000001','a@test.inv
 insert into laundry_members values('a@test.invalid','A','operator',true),('b@test.invalid','B','operator',true),('c@test.invalid','C','operator',true),('off@test.invalid','Off','operator',false);insert into laundry_lots values(45,'{"client":"TEST"}');`);
 await pg.exec(fs.readFileSync('supabase/migrations/20261118123150_lot_chat.sql','utf8'));
 await pg.exec(fs.readFileSync('supabase/migrations/20261118130157_chat_attachments.sql','utf8'));
+await pg.exec('alter table laundry_private.chat_messages add column meeting_id uuid');
+await pg.exec(fs.readFileSync('supabase/migrations/20261222150000_edit_chat_messages.sql','utf8'));
 const uid=n=>pg.exec(`set test.uid='00000000-0000-0000-0000-${String(n).padStart(12,'0')}'`),call=async(a,p={})=>(await pg.query('select public.laundry_chat($1,$2) data',[a,JSON.stringify(p)])).rows[0].data;
 await assert.rejects(()=>call('list'),/UNAUTHORIZED/);await uid(1);await pg.exec('set role authenticated');
 assert.equal((await call('users')).length,2);
@@ -18,6 +20,15 @@ await assert.rejects(()=>call('send',{...msg,body:'different'}),/MESSAGE_ID_CONF
 await uid(3);assert.equal((await call('list')).messages.length,0);await assert.rejects(()=>call('read',{id:msg.id}),/MESSAGE_NOT_FOUND/);
 await uid(2);let inbox=await call('list');assert.equal(inbox.unread,1);assert.equal(inbox.messages[0].lot_label,'Lotto 45 · TEST');assert.equal(inbox.alerts.length,1);await call('read',{id:msg.id});assert.equal((await call('list')).unread,0);
 await assert.rejects(()=>pg.query('select * from laundry_private.chat_messages'),/permission denied/);
+const edit={id:msg.id,body:'Correzione'};
+await assert.rejects(()=>call('edit',edit),/MESSAGE_NOT_FOUND/);
+await uid(1);
+for(const body of ['   ','\n\t','a'.repeat(4001),null])await assert.rejects(()=>call('edit',{...edit,body}),/INVALID_MESSAGE/);
+const saved=await call('edit',edit);assert(saved.edited_at);
+assert.deepEqual(await call('edit',edit),saved);
+await assert.rejects(()=>call('edit',{...edit,body:'Conflitto'}),/EDIT_CONFLICT/);
+await call('edit',{...saved,body:'Definitivo'});
+await uid(2);inbox=await call('list');assert.equal(inbox.messages.length,1);assert.equal(inbox.messages[0].body,'Definitivo');assert(inbox.messages[0].edited_at);assert.equal(inbox.unread,0);
 await uid(1);assert((await call('list',{box:'sent'})).messages[0].recipients[0].read_at);
 await call('send',{...msg,id:'10000000-0000-0000-0000-000000000002',lot_id:null,recipients:['b@test.invalid','c@test.invalid','b@test.invalid']});await uid(3);assert.equal((await call('list')).unread,1);
 
