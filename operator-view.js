@@ -1030,6 +1030,54 @@ F.queueProductSearch=function(input){
   F.drawProducts();
  },120);
 };
+// A catalogue result is read-only and must never become a selectable lot row.
+let entryLookup=null;
+function entryCatalogueResult(host,query){
+ const code=query.trim().replace(/[\u200b-\u200d\ufeff]/g,'').toUpperCase();
+ const owner=cloudUser?.email,lot=current,revision=cloudRevision;
+ if(!owner||!code||typeof productsLookupForScan!=='function')return;
+ const key=JSON.stringify([owner,lot.id,revision,code]);
+ const active=()=>host.isConnected&&host===$('#floorProductCards')&&F.active&&F.screen==='lot'&&
+  F.phase==='entry'&&current?.id===lot.id&&cloudUser?.email===owner&&F.productQuery===query&&
+  host.firstChild===status;
+ const status=document.createElement('p');
+ status.setAttribute('role','status');
+ status.textContent='Nessun capo trovato nel lotto. Cerco il codice in anagrafica…';
+ host.replaceChildren(status);
+ const retry=()=>{
+  const b=document.createElement('button');b.type='button';b.className='btn secondary';
+  b.textContent='Riprova';b.onclick=()=>{entryLookup=null;F.drawProducts()};host.append(b);
+ };
+ const lookup=async()=>{
+  if(!active())return;
+  try{
+   if(entryLookup?.key!==key)entryLookup={key,request:productsLookupForScan(code)};
+   const result=await entryLookup.request;
+   if(!active())return;
+   const rows=result.rows||[];
+   if(rows.length!==1){
+    status.textContent=rows.length?'Più schede corrispondono al codice. Verifica il tag.':'Nessun capo trovato nel lotto o in anagrafica con questo codice.';
+    return;
+   }
+   const g=rows[0],member=current.rows.some(r=>r.code===g.id);
+   const noted=String(current.notes||'').toUpperCase().split(/[^A-Z0-9_-]+/).includes(code);
+   const info=[productBarcode(g)||g.id,g.type,g.client].filter(Boolean).join(' · ');
+   status.textContent=info+'. '+(member?'Presente nel lotto. Aggiorna i dati per vedere la riga.':
+    (noted?'Codice presente nelle note. ':'')+'Prodotto in anagrafica, non inserito nel lotto '+lot.id+'.');
+   if(window.ProductConsult?.open){
+    const open=document.createElement('button');open.type='button';open.className='btn primary';
+    open.textContent='Apri scheda prodotto';open.onclick=()=>{if(active())window.ProductConsult.open(g.id)};
+    host.append(open);
+   }
+  }catch{
+   if(!active())return;
+   status.textContent='Nessun capo trovato nel lotto. Ricerca in anagrafica non riuscita.';
+   retry();
+  }
+ };
+ if(entryLookup?.key===key)void lookup();
+ else F.catalogueTimer=setTimeout(lookup,220);
+}
 F.productList=function(){
  if(!F.active||F.screen!=='lot'||!current)return;
  let panel=$('#floorProducts');
@@ -1046,8 +1094,23 @@ F.productList=function(){
   if(scan)scan.after(panel);else $('#app').append(panel);
   const input=panel.querySelector('#floorProductSearch');
   input.value=F.productQuery||'';
+  const reset=document.createElement('button');
+  reset.type='button';reset.className='btn secondary';reset.textContent='Azzera filtri';
+  reset.id='floorClearProductSearch';reset.hidden=!input.value;
+  input.closest('label').after(reset);
+  reset.onclick=()=>{
+   input.value='';F.productQuery='';F.productStatus='';F.productPage=1;
+   panel.open=F.productsOpen=true;F.drawProducts();input.focus({preventScroll:true});
+  };
+  input.onkeydown=e=>{
+   if(e.key!=='Enter'||e.isComposing)return;
+   e.preventDefault();e.stopPropagation();panel.open=F.productsOpen=true;
+   F.productQuery=input.value;F.productPage=1;F.drawProducts();
+   $('#floorProductCards')?.scrollIntoView?.({block:'nearest'});
+  };
   input.oninput=()=>{
-   F.productsOpen=true;
+   panel.open=F.productsOpen=true;
+   reset.hidden=!input.value;
    F.productQuery=input.value;
    F.productPage=1;
    F.queueProductSearch(input);
@@ -1154,6 +1217,7 @@ function foldListedButton(r){
 F.drawProducts=function(){
  if(!current||!$('#floorProductCards'))return;
  clearTimeout(F.productSearchTimer);
+ clearTimeout(F.catalogueTimer);
  F.productStatusControl();
  const products=new Map(db.garments.map(g=>[g.id,g])),scope=foldScope(current).rows;
  const actorMarkup=window.LotActors?.rowMarkupFor(current);
@@ -1164,6 +1228,9 @@ F.drawProducts=function(){
  F.productPage=Math.max(1,Math.min(F.productPage||1,pages));if(F.phase==='entry'&&window.EntryWashList)EntryWashList.sort(rows);const start=(F.productPage-1)*limit;$('#floorProductPageSize').value=String(limit);$('#floorProductPage').textContent='Pagina '+F.productPage+' di '+pages;$('#floorProductPrevious').disabled=F.productPage===1;$('#floorProductNext').disabled=F.productPage===pages;$('#floorProductCount').textContent=rows.length+' capi trovati / '+scope.length+' inseriti nel reparto';$('#floorProducts summary').textContent='Elenco capi del lotto · '+scope.length;$('#floorProductCards').innerHTML=rows.length?`<table class="floor-products-table"><caption class="floor-list-caption">Capi del lotto</caption><thead><tr><th scope="col">Codice</th><th scope="col">Utilizzatore</th><th scope="col">Tipo / Taglia</th><th scope="col">Reparto</th><th scope="col">Stato e segnalazioni</th><th scope="col">Azioni</th></tr></thead><tbody>${rows.slice(start,start+limit).map(r=>{const g=products.get(r.code);return `<tr data-floor-product-code="${esc(r.code)}"><td data-label="Codice"><strong style="user-select:text;-webkit-user-select:text">${esc(productBarcode(g)||r.code)}</strong> ${lotCopyCodeButton(productBarcode(g)||r.code)}</td><td data-label="Utilizzatore">${esc(g?.name||'Non indicato')}</td><td data-label="Tipo / Taglia">${esc(g?.type||'Non indicato')}<small>${esc(g?.size||'—')}</small></td><td data-label="Reparto">${esc(g?.dept||'Non indicato')}</td><td data-label="Stato e segnalazioni">${r.foldedAt&&!(['Uscito','Dismesso'].includes(r.state))?'<strong class="floor-folded-label">PIEGATO</strong>':''}${badge(esc(F.productRowStatus(r)))}${actorMarkup?.(r)||''}<div>${flagBadges(r)}${g?.rental===false&&productIsDiscard(g)?'<span class="floor-flag">Scarto · Proprietà cliente</span>':''}</div>${r.notes?`<p class="floor-list-note" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;cursor:text">${esc(r.notes)}</p>`:''}</td><td class="floor-list-actions">${foldListedButton(r)}${noWashExitButton(r)}${button('Segnalazioni e note',`floor.flags(${arg(r.code)})`,'primary floor-product-notes')}${(F.phase==='entry'||window.EntryRemove?.admin())&&userCan('lots_work')?button('Rimuovi dal lotto',`EntryRemove.open([${arg(r.code)}])`,'problem floor-product-remove'):''}</td></tr>`}).join('')}</tbody></table>`:found.length&&F.productQuery?.trim()&&F.productStatus
   ?'<p>La ricerca ha trovato dei capi esclusi dal filtro di stato.</p>'+button('Mostra tutti gli stati',"floor.setProductStatus('')")
   :'<p>Nessun capo trovato.</p>';
+ if(F.phase==='entry'&&!found.length&&F.productQuery?.trim()&&typeof cloudRevision!=='undefined'){
+  entryCatalogueResult($('#floorProductCards'),F.productQuery);
+ }
 };
 F.setProductPageSize=function(value){const size=Number(value);if(!productPageSizes.includes(size))return;F.productPageSize=size;F.productPage=1;try{localStorage.setItem('mycroclean.reparto.pageSize',String(size))}catch{}F.drawProducts()};
 F.productPageTo=function(page){F.productPage=page;F.drawProducts();$('#floorProducts')?.scrollIntoView({block:'start'})};

@@ -53,6 +53,7 @@ async function observers(){
  assert.equal(list.nextElementSibling?.id,'washCarts');
  assert.equal(w.document.activeElement,search,'Moving the list below the scan section must preserve the search focus');
  assert.equal(search.selectionStart,2);assert.equal(search.selectionEnd,4);
+ observers.forEach(x=>x.disconnect());await pause(0);
  dom.window.close();
  console.log('PASS observer settlement, encoded data, live history updates, unsaved notes and focus');
 }
@@ -96,6 +97,35 @@ async function search(){
  input.value='';input.dispatchEvent(new w.Event('input'));await pause(160);w.$('#floorRouteAll').click();assert.match(w.$('#floorRouteCount').textContent,/182 capi selezionati/,'Select all eligible records across both pages');
  w.current.rows[1].state='Uscito';w.F.drawProducts();assert(w.$('#floorProductStatus').textContent.includes('Uscito'),'State options update after data changes');
  input.value='no matches';input.dispatchEvent(new w.Event('input'));await pause(160);assert.match(w.$('#floorProductCards').textContent,/Nessun capo trovato/);
+ // A note is not a lot row. Offer only a read-only link to the catalogue.
+ let opened=null,release,lookups=0;
+ w.current.notes='Da verificare\nTEST42AC';w.cloudRevision=5;
+ w.ProductConsult={open:id=>opened=id};
+ w.productsLookupForScan=async code=>{
+  lookups++;
+  if(code==='SLOW')return new Promise(resolve=>{release=resolve});
+  return {rows:[{id:code,client:w.current.client,type:'Vestaglia AC'}]};
+ };
+ const find=code=>{
+  input.value=code;input.dispatchEvent(new w.Event('input'));
+  input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ };
+ find('test42ac');await pause(280);
+ const cards=w.$('#floorProductCards');
+ assert.match(cards.textContent,/presente nelle note/);
+ assert.match(cards.textContent,/non inserito nel lotto/);
+ assert.equal(cards.querySelectorAll('[data-floor-product-code]').length,0);
+ assert.equal(w.current.rows.length,183);
+ cards.querySelector('button').click();assert.equal(opened,'TEST42AC');
+ w.F.drawProducts();await pause(10);assert.equal(lookups,1);
+ find('SLOW');await pause(280);find('TAG19999');
+ release({rows:[{id:'SLOW'}]});await pause(20);
+ assert.equal(cards.querySelector('[data-floor-product-code]').dataset.floorProductCode,'P19999');
+ assert.doesNotMatch(cards.textContent,/SLOW/);
+ assert(w.$('#floorProducts').open);
+ w.$('#floorClearProductSearch').click();assert.equal(input.value,'');
+ assert.equal(cards.querySelectorAll('[data-floor-product-code]').length,100);
+ assert.equal(w.document.activeElement,input);
  const detailStart=source.indexOf('const oldDetail=detail;');
  w.detail=()=>w.$('#floorProducts')?.remove();
  w.F.decorate=()=>w.F.productList();
