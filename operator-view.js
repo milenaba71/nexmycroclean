@@ -419,7 +419,8 @@ F.refresh=async function(background=false){
 };
 F.draw=function(){if(!F.active||!cloudUser)return;if(F.screen==='products')return F.drawProductsConsult();if(F.screen==='labels')return F.drawLabels();if(F.screen==='ddt')return window.DdtReturns?.view();if(F.screen==='mask')return window.MaskStock?.view();if(F.screen==='lot')return F.decorate();if(F.screen==='maintenance')return drawMaintenance();if(F.screen==='chat')return F.drawChat();if(F.screen==='machines')return drawMachines();if(F.screen==='water')return drawWater();if(F.screen==='lots')return drawLots();if(F.screen==='work')return drawWork();if(F.screen==='instructions')return;if(F.screen==='repairs')return drawRepairOverview();if(F.screen==='repair')return repairProductCode?drawRepairProduct(repairLotId,repairProductCode):drawRepairLot(repairLotId);
  const lots=db.lots.filter(l=>!l.archived&&(!l.rows.length||openRows(l).length));const batches=washState?.batches||[],dry=dryState?.carts||[];
- const counts=[lots.length,activeWashCarts().filter(b=>b.state!=='running').length+dry.filter(c=>!c.cycle||c.cycle.state==='blocked').length,lots.reduce((n,l)=>n+foldRows(l).length,0),lots.reduce((n,l)=>n+dispatchReadyRows(l).length,0),db.lots.filter(l=>!l.archived).reduce((n,l)=>n+pendingRows(l).length,0)];
+ const garments=dispatchGarments();
+ const counts=[lots.length,activeWashCarts().filter(b=>b.state!=='running').length+dry.filter(c=>!c.cycle||c.cycle.state==='blocked').length,lots.reduce((n,l)=>n+foldRows(l).length,0),lots.reduce((n,l)=>n+dispatchReadyRows(l,garments).length,0),db.lots.filter(l=>!l.archived).reduce((n,l)=>n+pendingRows(l).length,0)];
  shell(`<div class="floor-home-grid">${[['entry','1','Entrata','lotti aperti','floor.list(\'entry\')'],['wash','2','Lavaggio','carrelli in attesa','floor.machines()'],['fold','3','Piegatura','capi da piegare','floor.list(\'fold\')'],['out','4','Uscita','capi pronti','floor.list(\'out\')'],['repair','5','Reparto cucito','capi da riparare o etichettare','floor.repairs()']].map(([phase,n,title,unit,fn],i)=>`<button class="floor-home-card phase-${phase}" onclick="${fn}">${['entry','fold','repair','out','wash'].includes(phase)?'<span class="floor-fold-icon-label '+(['entry','repair'].includes(phase)?'floor-control-entry-label':'')+'"><img src="'+({wash:'assets/reparto-lavaggio-operatore.jpeg',entry:'assets/reparto-controllo-entrata.jpeg',fold:'assets/reparto-piegatura-operatore.jpeg',repair:'assets/reparto-cucito-operatore.jpeg',out:'assets/reparto-uscita-operatore.jpeg'}[phase])+'" alt="" width="96" height="64"><span>'+({wash:'Lavaggio',entry:'Controllo entrata',fold:'Piegatura',repair:'Reparto cucito',out:'Uscita'}[phase])+'</span></span>':['entry','wash','repair'].includes(phase)?'<img class="floor-department-icon '+(phase==='entry'?'floor-entry-icon':'')+'" src="'+({entry:'assets/reparto-entrata.jpeg',wash:'assets/reparto-lavaggio-operatore.jpeg',fold:'assets/reparto-piegatura-operatore.jpeg',repair:'assets/reparto-cucito-operatore.jpeg'}[phase])+'" alt="" width="100" height="100">':'<span class="floor-step">'+n+'</span>'}${['entry','fold','repair','out','wash'].includes(phase)?'':'<h2>'+title+'</h2>'}<strong>${i===1&&(!washState||!dryState)?'—':counts[i]}</strong><span>${unit}</span><span class="floor-card-link">Apri →</span></button>`).join('')}<button type="button" class="floor-home-card phase-quality" onclick="floor.list('quality')">
  <img class="home-quality-icon" src="assets/reparto-qualita.svg" alt=""><h2>Controllo qualità</h2><strong>${db.lots.filter(qualityLot).length}</strong>
  <span>lotti aperti con capi</span><span class="floor-card-link">Apri →</span>
@@ -450,8 +451,9 @@ async function openPhaseRfid() {
  const valid=()=>F.active && F.screen==='lot' && F.phase===phase && current?.id===lotId &&
    !current.archived && stage===(phase==='fold'?'Lavorazione':'Uscita') && userCan('lots_work');
  if(!valid()) return;
- if(phase==='out'&&!readyForDispatch(current)) return notify('Nessun capo pronto per l’uscita: completa almeno un capo.');
- if(phase==='out'){
+ const garments=phase==='out'?dispatchGarments():null;
+ if(phase==='out'&&!readyForDispatch(current,garments)) return notify('Nessun capo pronto per l’uscita: completa almeno un capo.');
+ if(phase==='out'&&!openRows(current).some(row=>readyForDiscardReturn(current,row,garments))){
    try{
      const quality=await window.LotQuality.rpc('read',{lot_id:lotId});
      if(!valid()) return;
@@ -498,6 +500,7 @@ async function openPhaseRfid() {
    const issues=[],seen=new Set();
    try{
      await cloudFlush();cloudAccept(await cloudRequest(),false);
+     const exitGarments=phase==='out'?dispatchGarments():null;
      for(;index<tags.length;index++){
        const epc=tags[index];
        if(!valid()) throw Error('Lotto o fase cambiati.');
@@ -509,7 +512,10 @@ async function openPhaseRfid() {
        if(seen.has(id)||['Uscito','Dismesso'].includes(row.state)||(phase==='fold'&&row.foldedAt)){
          issues.push(epc+' · già elaborato o dismesso');continue;
        }
-       if(phase==='out'&&!readyForDispatch(current)) throw Error('Nessun capo pronto per l’uscita. I capi in attesa restano nel lotto.');
+       if(exitGarments){
+         exitGarments.set(id,rows[0]);
+         if(!readyForDispatch(current,exitGarments))throw Error('Nessun capo pronto per l’uscita. I capi in attesa restano nel lotto.');
+       }
        productsHydrate(rows);productRemote.pinned=[id];
        const error=await checkedProcess(epc);
        if(error){issues.push(epc+' · '+error);continue;}
@@ -526,10 +532,17 @@ async function openPhaseRfid() {
  };
 }
 
-function dispatchReadyRows(lot){
- return openRows(lot).filter(r=>lotReady(r)&&r.completed&&!pendingFlags(r).length&&(!r.requiresDrying||r.dryState==='done'));
+function dispatchGarments(){
+ return new Map(db.garments.map(garment=>[garment.id,garment]));
 }
-function readyForDispatch(lot){return dispatchReadyRows(lot).length>0;}
+function dispatchReadyRows(lot,garments=dispatchGarments()){
+ return openRows(lot).filter(r=>(lotReady(r)&&r.completed&&!pendingFlags(r).length&&(!r.requiresDrying||r.dryState==='done'))||readyForDiscardReturn(lot,r,garments));
+}
+function readyForDiscardReturn(lot,row,garments){
+ const garment=garments.get(row.code);
+ return !row.held&&!!garment&&garment.client===lot.client&&customerDiscardReturnCandidate(row,garment);
+}
+function readyForDispatch(lot,garments){return dispatchReadyRows(lot,garments).length>0;}
 function labelsPending(lot){return openRows(lot).filter(r=>r.relabel)}
 function foldingLabels(lot){
  const rows=labelsPending(foldScope(lot));
@@ -561,7 +574,8 @@ F.openQuality=function(id){
 };
 function qualityLot(l){return !l.archived&&openRows(l).length>0}
 function drawLots(){
- const lots=db.lots.filter(l=>F.phase==='quality'?qualityLot(l):!l.archived&&(F.phase==='finished'?lotSignal(l).key==='finished':F.phase==='entry'?lotSignal(l).key!=='finished':F.phase==='fold'?foldingPending(foldScope(l)):readyForDispatch(l))).sort(lotDeliveryOrder);
+ const garments=F.phase==='out'?dispatchGarments():null;
+ const lots=db.lots.filter(l=>F.phase==='quality'?qualityLot(l):!l.archived&&(F.phase==='finished'?lotSignal(l).key==='finished':F.phase==='entry'?lotSignal(l).key!=='finished':F.phase==='fold'?foldingPending(foldScope(l)):readyForDispatch(l,garments))).sort(lotDeliveryOrder);
  const products=new Map(db.garments.map(g=>[g.id,g]));
  F.lotSearchRows=lots.map(l=>({lot:foldScope(l),text:lotSearchIndex(foldScope(l),products)}));
  F.workedFoldRows=F.phase==='fold'?db.lots.filter(l=>!l.archived&&lotSignal(l).key!=='finished'&&foldingWorked(foldScope(l))).sort(lotDeliveryOrder).map(l=>({lot:foldScope(l),text:lotSearchIndex(foldScope(l),products)})):[];
