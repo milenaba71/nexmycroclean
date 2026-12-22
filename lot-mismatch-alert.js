@@ -30,6 +30,10 @@ checkedProcess=async function(code){
  if(current?.id!==lotId||stage!==phase)return 'Schermata cambiata: scansione non registrata.';
  let info=lotMismatchInfo(code);
  if(info){await showLotMismatch(code,info);return info.reason;}
+ if(phase==='Lavorazione'&&typeof window!=='undefined'&&window.floor?.foldScanError){
+  const reason=window.floor.foldScanError(resolveBarcode(code));
+  if(reason)return reason;
+ }
  let error=await checkedBeforeLotMismatch(code);
  if(error&&/LOT_PRODUCT_CLIENT_MISMATCH|PRODUCT_ALREADY_IN_OPEN_LOT|PRODUCT_NOT_IN_LOT|altro cliente|altro lotto|non presente nel lotto|non è presente nel lotto/i.test(error)){
   // Also surface authoritative server rejections if another station changed the data.

@@ -14,6 +14,7 @@ assert.equal(ctx.foldingDepartment({processingId:'P1'},state),'water');
 assert.equal(ctx.foldingDepartment({processingName:'02 Lavaggio e decontaminazione'},{}),'clean');
 assert.equal(ctx.foldingDepartment({processingName:'23 Lavaggio ad acqua'},{}),'water');
 assert.equal(ctx.foldingDepartment({},{}),'unknown');
+ctx.db.garments=[];const workflow=fs.readFileSync('lot-workflow.js','utf8');vm.runInContext(workflow.slice(workflow.indexOf('function lotRequiresFolding('),workflow.indexOf('function lotReady(')),ctx);
 const mixed={rows:[{code:'A',washBatchId:'water'},{code:'B',washBatchId:'clean'},{code:'C'}]};ctx.F={phase:'fold',foldDepartment:'clean'};ctx.washState=state;
 const source=fs.readFileSync('operator-view.js','utf8');vm.runInContext(source.slice(source.indexOf('function foldScope('),source.indexOf('F.selectFoldDepartment=')),ctx);
 assert.equal(ctx.foldScope(mixed).rows.map(r=>r.code).join(','),'B');ctx.F.foldDepartment='water';assert.equal(ctx.foldScope(mixed).rows.map(r=>r.code).join(','),'A');ctx.F.phase='out';assert.equal(ctx.foldScope(mixed).rows.length,3);assert.equal(mixed.rows.length,3);
