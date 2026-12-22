@@ -544,7 +544,7 @@ function foldingPending(lot){return openRows(lot).some(r=>lotRequiresFolding(r)&
 function foldingWorked(lot){return !lot.archived&&!foldingPending(lot)&&(lot.rows||[]).some(r=>r.foldedAt||r.completed)}
 function foldScope(lot){return F.phase==='fold'?{...lot,rows:lot.rows.filter(r=>lotRequiresFolding(r)&&(!F.foldDepartment||foldingDepartment(r,washState)===F.foldDepartment))}:lot}
 F.cantieri=function(){F.selectFoldDepartment('site')};
-F.selectFoldDepartment=function(key){if(busy())return;F.foldDepartment=key;F.productPage=1;F.lotQuery='';F.workedFoldQuery='';F.list('fold')};
+F.selectFoldDepartment=function(key){if(busy())return;F.foldDepartment=key;F.lastPhaseScan=null;F.feedback=null;F.productStatus='';F.productQuery='';F.productPage=1;F.lotQuery='';F.workedFoldQuery='';F.list('fold')};
 function foldingTiles(){
  const rows=db.lots.filter(l=>!l.archived).flatMap(l=>foldRows(l));
  return '<div class="floor-fold-departments">'+[['clean','Piegatura in clean room'],['water','Piegatura reparto acqua'],['site','Piegatura reparto cantieri']].map(([key,label])=>'<button type="button" class="floor-fold-department '+(F.foldDepartment===key?'selected':'')+'" aria-pressed="'+(F.foldDepartment===key)+'" onclick="floor.selectFoldDepartment(\''+key+'\')">'+'<img class="floor-department-icon" src="'+({clean:'assets/reparto-clean-room-operatore.jpeg',water:'assets/reparto-piegatura-acqua.png',site:'assets/reparto-cantieri.jpeg'}[key])+'" alt="" width="100" height="100">'+'<h2>'+label+'</h2><strong>'+rows.filter(r=>foldingDepartment(r,washState)===key).length+'</strong><span>capi da piegare</span></button>').join('')+'</div><p class="floor-explain">La destinazione segue Tipo lavorazione nella scheda prodotto: Acqua, Cantieri o Clean room. Il lavaggio a secco non assegna automaticamente la Clean room.</p>'+button('Tutti i reparti','floor.selectFoldDepartment(null)')+(rows.some(r=>foldingDepartment(r,washState)==='unknown')?button('Percorso da verificare','floor.selectFoldDepartment(\'unknown\')'):'');
@@ -629,7 +629,8 @@ function phaseProgressMarkup(lot,phase,garments,lastCode){
  const folding=phase==='fold', doneLabel=folding?'Piegati':'Usciti', leftLabel=folding?'Da piegare':'Da uscire';
  const products=new Map(garments.map(g=>[g.id,g])), groups=new Map();
  let done=0,total=0;
- for(const row of (folding?foldScope(lot):lot).rows){
+ const phaseRows=(folding?foldScope(lot):lot).rows;
+ for(const row of phaseRows){
    if(row.state==='Dismesso')continue;
    const g=products.get(row.code);
    const type=String(g?.type||row.type||'Tipo non indicato').trim()||'Tipo non indicato';
@@ -641,7 +642,8 @@ function phaseProgressMarkup(lot,phase,garments,lastCode){
    if(finished){group.done++;done++;}
    else group.left.push(productBarcode(g)||row.code);
  }
- const exited=(folding?foldScope(lot):lot).rows.filter(r=>r.state==='Uscito').length;
+ const exited=phaseRows.filter(r=>r.state==='Uscito').length;
+ if(folding&&lastCode&&!phaseRows.some(row=>row.code===lastCode))lastCode=null;
  const last=products.get(lastCode);
  const lastLine=lastCode?'<p><b>Ultimo capo registrato</b> · '+esc(last?.type||'Tipo non indicato')+' · '+esc(productBarcode(last)||lastCode)+'</p>':'';
  const body=[...groups.values()].sort((a,b)=>a.type.localeCompare(b.type,'it')).map(g=>{
@@ -799,6 +801,19 @@ const oldAlert=timedProductAlert;timedProductAlert=async function(title,lines,se
 // Existing mismatch checks refresh the snapshot before warningCheck is called.
 // This hook routes an already-flagged garment without an extra full database read.
 const oldWarning=warningCheck;warningCheck=async function(code){if(F.active&&F.screen==='lot'&&stage==='Lavorazione'){const g=db.garments.find(g=>g.id===code),r=current?.rows.find(r=>r.code===code),aside=asideFor(r,g);if(aside){const title=aside[2]||'METTI DA PARTE';F.feedback={tone:'aside',title,message:aside[1],name:g?.name,bin:aside[0]};await acknowledge(title,aside[1],'aside',aside[0]);return aside[1]}}return oldWarning(code)};
+// Called after the scan refresh and customer/lot checks, before any write.
+F.foldScanError=function(id){
+ if(!F.active||F.screen!=='lot'||F.phase!=='fold'||!F.foldDepartment||stage!=='Lavorazione')return null;
+ const row=current?.rows.find(r=>r.code===id);
+ if(!row||row.state==='Dismesso')return null;
+ const label='Lotto '+current.id+' · '+current.client+'. ';
+ if(row.state==='Uscito')return label+'Capo già uscito. Non ripetere la piegatura.';
+ const destination=foldingDepartment(row,washState);
+ if(destination===F.foldDepartment)return null;
+ const department={clean:'Clean Room',water:'Acqua',site:'Cantieri'}[destination];
+ if(!department)return label+'Reparto di piegatura non definito. Verifica la scheda del prodotto.';
+ return label+'Apri Piegatura → '+department+' per questo capo.';
+};
 function entryRegisteredMessage(garment,code){
  const message='Il capo '+(productBarcode(garment)||code)+' è entrato nel lotto.';
  if(!productIsDiscard(garment))return message;
@@ -808,7 +823,7 @@ function exitRegisteredMessage(garment,code){
  const label=current?.rows.find(r=>r.code===code)?.discardReturnedAt?'Restituzione come scarto registrata per ':'Uscita registrata per ';
  return label+(productBarcode(garment)||code)+'. Passa al capo successivo.';
 }
-const oldChecked=checkedProcess;checkedProcess=async function(code){if(!F.active||F.screen!=='lot')return oldChecked(code);const phase=stage,ackBefore=F.ack||0;if(F.phase==='fold'&&F.foldDepartment){const row=current?.rows.find(r=>r.code===code);if(row&&foldingDepartment(row,washState)!==F.foldDepartment){const message='Questo capo appartiene a un altro reparto di piegatura. Apri il reparto corretto.';await acknowledge('FERMATI',message);return message;}}try{const error=await oldChecked(code),productId=phase==='Entrata'?resolveBarcode(code):code,g=db.garments.find(g=>g.id===productId);if(error){if(['Entrata annullata.','Restituzione annullata.'].includes(error)||phase==='Uscita'&&exitAlreadyRecorded(error))return error;if((F.ack||0)===ackBefore){F.feedback={tone:'stop',title:'FERMATI',message:error,name:g?.name};await acknowledge('FERMATI',error)}}else {if(current&&['Lavorazione','Uscita'].includes(phase))F.lastPhaseScan={lot:current.id,phase:phase==='Uscita'?'out':'fold',code};updatePhaseProgress();F.feedback=phase==='Lavorazione'?null:{tone:'done',title:phase==='Entrata'?'PRODOTTO REGISTRATO':'FATTO',message:phase==='Uscita'?exitRegisteredMessage(g,code):entryRegisteredMessage(g,code),name:g?.name};if(phase==='Lavorazione'&&foldDiscard(current?.rows.find(r=>r.code===code),g)){F.feedback={tone:'aside',title:'ATTENZIONE SCARTO',message:foldDiscardMessage,name:g?.name};await acknowledge('ATTENZIONE SCARTO',foldDiscardMessage,'aside',null,true);}}return error}catch(e){F.feedback={tone:'stop',title:'FERMATI',message:e.message};await acknowledge('FERMATI',e.message);return e.message}};
+const oldChecked=checkedProcess;checkedProcess=async function(code){if(!F.active||F.screen!=='lot')return oldChecked(code);const phase=stage,ackBefore=F.ack||0;try{const error=await oldChecked(code),productId=phase==='Entrata'?resolveBarcode(code):code,g=db.garments.find(g=>g.id===productId);if(error){if(['Entrata annullata.','Restituzione annullata.'].includes(error)||phase==='Uscita'&&exitAlreadyRecorded(error))return error;if((F.ack||0)===ackBefore){F.feedback={tone:'stop',title:'FERMATI',message:error,name:g?.name};await acknowledge('FERMATI',error)}}else {if(current&&['Lavorazione','Uscita'].includes(phase))F.lastPhaseScan={lot:current.id,phase:phase==='Uscita'?'out':'fold',code};updatePhaseProgress();F.feedback=phase==='Lavorazione'?null:{tone:'done',title:phase==='Entrata'?'PRODOTTO REGISTRATO':'FATTO',message:phase==='Uscita'?exitRegisteredMessage(g,code):entryRegisteredMessage(g,code),name:g?.name};if(phase==='Lavorazione'&&foldDiscard(current?.rows.find(r=>r.code===code),g)){F.feedback={tone:'aside',title:'ATTENZIONE SCARTO',message:foldDiscardMessage,name:g?.name};await acknowledge('ATTENZIONE SCARTO',foldDiscardMessage,'aside',null,true);}}return error}catch(e){F.feedback={tone:'stop',title:'FERMATI',message:e.message};await acknowledge('FERMATI',e.message);return e.message}};
 const oldEnqueue=enqueueBarcode;enqueueBarcode=function(value){if(F.active&&F.stopped)return;if(F.active&&F.screen==='lot'&&F.phase==='entry'&&!F.entryReady())return notify('Scegli prima il percorso e il tipo di lavaggio.');return oldEnqueue(value)};
 function machineInfo(m){const fault=prod?.tickets?.some(t=>t.machineId===m.id&&t.blocking!==false&&t.status!=='closed');if(fault)return {tone:'fault',title:'GUASTO',detail:'Avvio bloccato'};if(m.active===false)return {tone:'off',title:'NON DISPONIBILE',detail:'Macchina disattivata'};const wash=washState?.batches?.find(b=>b.machine_id===m.id&&['running','blocked'].includes(b.state));const dry=dryState?.carts?.find(c=>c.cycle?.machine_id===m.id&&['running','blocked'].includes(c.cycle.state))?.cycle;const cycle=wash||dry;if(cycle){if(cycle.state==='blocked')return {tone:'fault',title:'INTERROTTO',detail:'Da verificare prima di riavviare'+(wash?' · '+washLotLabel(wash):'')};return {tone:'running',title:Math.max(0,Math.ceil((new Date(cycle.expected_end)-Date.now())/60000))+' MIN',detail:'Tempo rimasto previsto'+(wash?' · '+washLotLabel(wash):'')}}const task=prod?.tasks?.find(t=>['running','paused'].includes(t.status)&&prod.plan?.allocations?.some(a=>a.taskId===t.id&&a.machineId===m.id));if(task)return {tone:'running',title:'OCCUPATO',detail:'Attività avviata · verifica il lavoro assegnato'};return {tone:'free',title:'LIBERO',detail:(m.capacity||'—')+' capi di capacità'}}
 F.machineInfo=machineInfo;
@@ -1044,7 +1059,7 @@ F.foldListed=function(id,code,control){
  if(!F.active||F.screen!=='lot'||F.phase!=='fold'||stage!=='Lavorazione'||current?.id!==id||current.archived||!userCan('lots_work'))return;
  if(busy()||F.stopped)return notify('Attendi la conferma della registrazione in corso.');
  const row=current.rows.find(r=>r.code===code);
- if(!row||!foldRows(current).includes(row))return notify('Aggiorna il lotto per verificare lo stato del capo.');
+ if(!row||!foldRows(foldScope(current)).includes(row))return notify('Aggiorna il lotto per verificare lo stato del capo.');
  control.disabled=true;
  try{enqueueBarcode(productBarcode(db.garments.find(g=>g.id===code))||code)}finally{control.disabled=false;}
 };
@@ -1093,8 +1108,9 @@ F.productStatusControl=function(){
  if(!label){label=document.createElement('label');label.id='floorProductStatusLabel';label.innerHTML='Filtra per stato<select id="floorProductStatus" data-native-select aria-label="Filtra capi per stato"></select>';$('#floorProductSearch').closest('label').after(label);
  label.querySelector('select').onchange=e=>F.setProductStatus(e.target.value);}
  label.hidden=false;
- const options=F.phase==='out'?new Map([['exit:missing','Da uscire (mancanti)'],['exit:out','Usciti'],['exit:working','Passaggi da completare'],['exit:retired','Dismessi']]):new Map([...new Set(current.rows.map(lotRowStatus))].sort((a,b)=>a.localeCompare(b,'it')).map(s=>['state:'+s,s]));
- for(const [key,name] of Object.entries(foldingStatusFlags))if(current.rows.some(r=>key==='rewash'?(r.rewash||r.rewashPending):r[key]))options.set('flag:'+key,name);
+ const visibleRows=F.phase==='fold'?foldScope(current).rows:current.rows;
+ const options=F.phase==='out'?new Map([['exit:missing','Da uscire (mancanti)'],['exit:out','Usciti'],['exit:working','Passaggi da completare'],['exit:retired','Dismessi']]):new Map([...new Set(visibleRows.map(lotRowStatus))].sort((a,b)=>a.localeCompare(b,'it')).map(s=>['state:'+s,s]));
+ for(const [key,name] of Object.entries(foldingStatusFlags))if(visibleRows.some(r=>key==='rewash'?(r.rewash||r.rewashPending):r[key]))options.set('flag:'+key,name);
  if(F.productStatus&&!options.has(F.productStatus))options.set(F.productStatus,F.productStatus.startsWith('state:')?F.productStatus.slice(6):foldingStatusFlags[F.productStatus.slice(5)]);
  const select=label.querySelector('select');const html='<option value="">Tutti gli stati</option>'+[...options].map(([value,name])=>'<option value="'+esc(value)+'">'+esc(name)+'</option>').join('');if(select._optionsSource!==html){select.innerHTML=html;select._optionsSource=html}select.value=F.productStatus||'';
 };
