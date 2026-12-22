@@ -222,15 +222,31 @@ function redrawLotKeepingScan(){
 async function lotAtomicRequest(action,payload){
  const owner=cloudUser?.email,lotId=current?.id,phase=stage;
  const additive=action==='lot_acquire'||action==='lot_acquire_new';
+ const department=value=>value==null?null:String(value);
+ const context=additive&&current?.client?{
+  client:current.client,departmentId:department(current.departmentId),departmentName:department(current.departmentName)
+ }:null;
+ const editedCodes=action==='lot_set_type'?new Set(payload.codes):null;
+ const productStates=()=>new Map(db.garments.filter(g=>editedCodes.has(g.id)).map(g=>[g.id,{type:g.type,rental:g.rental}]));
+ const editedProducts=editedCodes?productStates():null;
  for(let attempt=0;;attempt++){
   if(cloudUser?.email!==owner||current?.id!==lotId||stage!==phase)throw Error('Sessione o lotto cambiati. Verifica prima di ripetere.');
-  try{return await cloudRequest(action,{...payload,revision:cloudRevision})}
+  try{return await cloudRequest(action,{...payload,revision:cloudRevision,...(context?{lot_context:context}:{})})}
   catch(error){
+   if(additive&&/LOT_DESTINATION_CHANGED/.test(error.message))throw Error('Cliente o reparto del lotto cambiati. Aggiorna il lotto e ripeti la scansione.');
    if(error.status!==409||attempt>=(additive?3:1))throw error;
    if(additive)await new Promise(resolve=>setTimeout(resolve,80*(attempt+1)+Math.floor(Math.random()*80)));
    const fresh=await cloudRequest();
    if(cloudUser?.email!==owner||current?.id!==lotId||stage!==phase||fresh.user?.email!==owner)throw Error('Sessione o lotto cambiati. Verifica prima di ripetere.');
    cloudAccept(fresh,false);
+   if(editedProducts){
+    const refreshedProducts=productStates();
+    for(const code of editedCodes){
+     const before=editedProducts.get(code),after=refreshedProducts.get(code);
+     if(!before||!after||before.type!==after.type||('rental' in payload&&before.rental!==after.rental))
+      throw Error('Tipo o proprietà del capo modificati da un’altra postazione. Verifica la scheda prima di ripetere.');
+    }
+   }
   }
  }
 }

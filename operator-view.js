@@ -588,12 +588,15 @@ F.drawLotResults=function(){
  const words=lotSearchText(F.lotQuery||'').trim().split(/\s+/).filter(Boolean);
  const all=F.lotSearchRows||[],lots=all.filter(x=>words.every(w=>x.text.includes(w))).map(x=>x.lot);
  $('#floorLotSearchCount').textContent=lots.length+' lotti trovati su '+all.length;
- const card=l=>`<button data-floor-lot-id="${Number(l.id)}" class="floor-lot-choice phase-${F.phase==='finished'?'entry':F.phase} ${['entry','finished'].includes(F.phase)?'floor-lot-'+lotSignal(l).key:''}" onclick="${F.phase==='quality'?'floor.openQuality('+Number(l.id)+')':"floor.openLot("+Number(l.id)+",'"+F.phase+"')"}">
+ const card=l=>{
+  const missing=F.phase==='out'?openRows(l).length:null;
+  return `<button data-floor-lot-id="${Number(l.id)}" class="floor-lot-choice phase-${F.phase==='finished'?'entry':F.phase} ${['entry','finished'].includes(F.phase)?'floor-lot-'+lotSignal(l).key:''}" onclick="${F.phase==='quality'?'floor.openQuality('+Number(l.id)+')':"floor.openLot("+Number(l.id)+",'"+F.phase+"')"}">
  <span class="floor-lot-identity"><small>REPARTO</small><strong>${esc(l.departmentName||'Reparto non indicato')}</strong></span>
  <span class="floor-lot-identity floor-lot-client"><small>CLIENTE</small><strong>${esc(l.client||'Cliente non indicato')}</strong></span>${String(l.notes||'').trim()?`<span class="lot-list-notes"><b>Note del lotto</b><span>${esc(l.notes)}</span></span>`:''}
  <span>${esc(lotno(l))}</span>${lotOrderMarkup(l)}${['entry','finished'].includes(F.phase)?`<span class="floor-lot-state">${lotSignal(l).label}</span><span class="floor-lot-arrival">Arrivo: ${esc(l.date?lotDate(l.date):'Data non indicata')}</span>`:''}
  ${F.phase==='fold'&&foldRows(l).some(r=>r.substituteFor)?'<strong>Sostitutivo da piegare · '+foldRows(l).filter(r=>r.substituteFor).map(r=>esc(r.substituteTag)).join(', ')+'</strong>':''}
- <span>${F.phase==='fold'?foldRows(l).length+' da piegare · '+labelsPending(l).length+' da etichettare':l.rows.length+(l.rows.length===1?' capo nel lotto':' capi nel lotto')+(F.phase==='entry'?' · '+l.rows.filter(r=>r.state==='Uscito').length+' usciti · '+openRows(l).length+' da completare':'')}</span><span class="floor-delivery-box${deliveryKey(l)==='9999'?' is-unset':''}"><small>CONSEGNA</small><strong>${esc(deliveryKey(l)==='9999'?'Da definire':lotDeliveryDate(deliveryKey(l)))}</strong></span>${typeof pAssignmentPlaceholder==='function'?pAssignmentPlaceholder(l.id):''}<b>${F.phase==='quality'?'Apri controllo':'Apri'} →</b></button>`;
+ <span>${F.phase==='fold'?foldRows(l).length+' da piegare · '+labelsPending(l).length+' da etichettare':l.rows.length+(l.rows.length===1?' capo nel lotto':' capi nel lotto')+(F.phase==='entry'?' · '+l.rows.filter(r=>r.state==='Uscito').length+' usciti · '+openRows(l).length+' da completare':'')}${missing===null?'':` · <b>${missing} ${missing===1?'capo mancante':'capi mancanti'}</b>`}</span><span class="floor-delivery-box${deliveryKey(l)==='9999'?' is-unset':''}"><small>CONSEGNA</small><strong>${esc(deliveryKey(l)==='9999'?'Da definire':lotDeliveryDate(deliveryKey(l)))}</strong></span>${typeof pAssignmentPlaceholder==='function'?pAssignmentPlaceholder(l.id):''}<b>${F.phase==='quality'?'Apri controllo':'Apri'} →</b></button>`;
+ };
  const visible=lots.filter(l=>F.phase==='finished'?lotSignal(l).key==='finished':lotSignal(l).key!=='finished');
  $('#floorLotSearchCount').textContent=visible.length+' lotti trovati su '+all.filter(x=>F.phase==='finished'?lotSignal(x.lot).key==='finished':lotSignal(x.lot).key!=='finished').length;
  host.innerHTML=visible.map(card).join('')||'<div class="floor-empty">'+(F.phase==='finished'?'Nessun lotto finito'+(words.length?' corrisponde alla ricerca.':'.'):words.length?'Nessun lotto attivo corrisponde alla ricerca.':'Nessun lotto in attesa per questa fase.')+'</div>';
@@ -1275,7 +1278,6 @@ const oldAccept=cloudAccept;let firstUser=null;cloudAccept=function(result,redra
 const oldLogin=standaloneLogin;standaloneLogin=function(...args){setMode(false);firstUser=null;F.request++;return oldLogin(...args)};
 const oldGo=go;go=function(destination){if(F.active){if(destination==='Etichette')return F.labels();if(destination==='Mascherine · Confezionamento')return F.mask();if(destination==='DDT fornitori · Airtable')return F.ddt();if(destination==='Riparazioni')return F.repairs();if(destination==='Istruzioni')return F.instructions();if(destination==='Produzione')return F.work();if(destination==='Lotti')return F.list(F.phase);if(destination!=='Reparto')return F.home()}return oldGo(destination)};
 document.addEventListener('pointerdown',e=>{if(F.active&&F.screen==='lot'&&!e.target.closest('input,select,textarea,button,a,summary,dialog,.floor-products-table,[contenteditable]'))setTimeout(F.focus,0)});
-setInterval(()=>{if(F.active&&['machines','work'].includes(F.screen)&&!$('#modal').open&&!busy())void F.refresh(true)},15000);
 // La cronologia conserva solo un indice. Le destinazioni restano nella
 // scheda corrente e vengono invalidate al cambio di utente.
 if(window.history?.pushState && window.MutationObserver && $('#app')){

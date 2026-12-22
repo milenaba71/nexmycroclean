@@ -8,7 +8,7 @@ function app(s,email='a@test.invalid'){
  Object.assign(w,{$:q=>w.document.querySelector(q),db:clone(s.db),current:null,esc:x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),show(){throw Error('must not replace open modal')},notify(){},download(){},render(){throw Error('must not redraw')},appSupabase:{}});
  w.eval=code=>vm.runInContext(code,dom.getInternalVMContext());w.eval(core);w.data=clone(s.db);w.eval(`cloudBase=clone(data);db=clone(data);cloudRevision=${s.revision};cloudUser={email:${JSON.stringify(email)}};current=db.lots[0]`);w.cloudRequest=(...args)=>s.request(...args);return {w,dom,close:()=>dom.window.close()};
 }
-const tick=()=>new Promise(r=>setTimeout(r,0));async function settle(w){for(let i=0;i<100;i++){await tick();if(!w.eval('cloudBusy'))return}throw Error('save did not settle')}
+const tick=()=>new Promise(r=>setTimeout(r,0));async function settle(w){for(let i=0;i<500;i++){await tick();if(!w.eval('cloudBusy'))return}throw Error('save did not settle')}
 (async()=>{
  const s=server(),a=app(s),b=app(s),field=a.w.document.querySelector('#draft'),modal=a.w.document.querySelector('#modalDraft');field.value='bozza non inviata';field.focus();
  a.w.eval("db.lots[0].rows[0].completed=true;db.lots[0].events.push({code:'a',action:'fold',actor:'a'});save()");
@@ -33,6 +33,25 @@ const tick=()=>new Promise(r=>setTimeout(r,0));async function settle(w){for(let 
  f.w.document.querySelector('[data-choice="remote"]').click();await settle(f.w);assert.equal(q.db.lots[0].notes,'colleague');assert.equal(f.w.db.lots[0].notes,'colleague');assert(!f.w.eval('cloudStopped'));assert(f.w.document.querySelector('#modal').open);
  // Compact snapshots cannot misclassify an edited product as deleted.
  const p=server(),g=app(p);p.db.lots[0].notes='another update';p.revision++;g.w.cloudRequest=async(action,arg)=>{const r=await p.request(action,arg);if(!action)r.db.garments=[];return r};g.w.productsRead=async args=>({revision:p.revision,rows:p.db.garments.filter(r=>args.ids.includes(r.id))});g.w.eval("db.garments[0].name='changed';save()");await settle(g.w);assert(!g.w.eval('cloudStopped'));assert.equal(p.db.garments[0].name,'changed');
+ // Another save may invalidate the product read between the two rebase requests.
+ const h=server(),hydrating=app(h);h.revision++;
+ let reads=0;
+ hydrating.w.cloudRequest=async(action,arg)=>{
+  const result=await h.request(action,arg);
+  if(!action)result.db.garments=[];
+  return result;
+ };
+ hydrating.w.productsRead=async ()=>{
+  if(++reads===1){
+   h.db.lots[0].notes='updated during hydration';h.revision++;
+   throw Object.assign(Error('I dati sono cambiati. Aggiorna e riprova.'),{status:409});
+  }
+  return {revision:h.revision,rows:clone(h.db.garments)};
+ };
+ hydrating.w.eval("db.garments[0].name='kept after hydration conflict';save()");
+ await settle(hydrating.w);assert.equal(reads,2);assert.equal(h.saves,1);
+ assert.equal(h.db.garments[0].name,'kept after hydration conflict');
+ assert.equal(h.db.lots[0].notes,'updated during hydration');assert(!hydrating.w.eval('cloudStopped'));hydrating.close();
  // A newly created record survives reload after a lost acknowledgement.
  const ns=server(),na=app(ns);ns.drop=true;na.w.eval("db.garments.push({id:'new',name:'new product'});save()");await settle(na.w);const nj=na.w.sessionStorage.getItem('mycro-pending-v1:a@test.invalid');na.close();const nb=app(ns);nb.w.sessionStorage.setItem('mycro-pending-v1:a@test.invalid',nj);nb.w.cloudOfferRecovery();await nb.w.cloudRetrySave();assert.equal(ns.saves,1);assert.equal(ns.db.garments.filter(r=>r.id==='new').length,1);assert.equal(nb.w.eval('cloudRevision'),ns.revision);nb.close();
  // Ten simultaneous operators updating separate rows retain every edit.

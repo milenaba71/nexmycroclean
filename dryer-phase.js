@@ -2,7 +2,7 @@
 let dryState=null,dryBusy=false,dryError='';
 const dryMessages={DRYING_REQUIRED:'Asciugatura da completare: avviala dalla postazione lavaggio ad acqua e attendi la fine prevista.',DRYING_NOT_REQUIRED:'Questo carrello non richiede asciugatura: passa direttamente alla piegatura.',DRYING_ALREADY_DONE:'Asciugatura già terminata: il carrello è da piegare.',INVALID_DRY_PROGRAM:'Scegli un programma di asciugatura attivo (Programmi e macchine, tipo Asciugatura).',INVALID_DRY_MACHINE:'Scegli un essiccatoio attivo.',STATION_SKILL_REQUIRED:'Non sei abilitato alla postazione di questo programma di asciugatura. L’abilitazione si imposta in Produzione → Operatori e turni.',STATION_INACTIVE:'La postazione del programma di asciugatura è disattivata.'};
 const washMessageBeforeDrying=washMessage;washMessage=function(e){return dryMessages[e?.message]||washMessageBeforeDrying(e)};
-async function dryRpc(action,payload={}){let {data,error}=await appSupabase.rpc('laundry_dry_cycles',{p_action:action,p_payload:payload});if(error)throw Error(washMessage(error));if(data?.carts){dryState=data;dryError=''}return data}
+async function dryRpc(action,payload={}){let {data,error}=await authRpcResult(()=>appSupabase.rpc('laundry_dry_cycles',{p_action:action,p_payload:payload}));if(error)throw Error(washMessage(error));if(data?.carts){dryState=data;dryError=''}return data}
 function dryPrograms(){return (dryState?.types||[]).filter(t=>t.active!==false&&(dryState.stations||[]).some(s=>s.id===t.station&&s.active!==false))}
 function dryAllowedPrograms(){let mine=new Set(dryState?.myStations||[]);return dryPrograms().filter(t=>dryState.admin||mine.has(t.station))}
 function dryCanStart(){return userCan('production_execute')&&dryAllowedPrograms().length>0}

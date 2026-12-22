@@ -12,4 +12,23 @@ w.F.lotQuery='dismesso';w.F.drawLotResults();assert.deepEqual(ids(),[4]);assert.
 w.F.lotQuery='';lots[2].rows.at(-1).state='Uscito';w.F.drawLotResults();assert.deepEqual(ids(),[1,80,4]);w.F.phase='entry';w.F.drawLotResults();assert.deepEqual(ids(),[2,5]);
 // Office uses the same completion classification; the default excludes finished lots.
 Object.assign(w,{db:{lots,garments:[]},lotListState:'active',lotMetric:'',lotListSearch:'',lotDeliveryOrder:(a,b)=>a.id-b.id,matchesLotMetric:()=>true});const office=fs.readFileSync('office-lots.js','utf8');w.eval(office.slice(0,office.indexOf('const officePreviousLotListRows')));assert.deepEqual(Array.from(w.officeLotRows(),l=>l.id),[2,5]);w.lotListState='Chiuso';assert.deepEqual(Array.from(w.officeLotRows(),l=>l.id),[1,4,80]);w.lotListState='';assert.equal(w.officeLotRows().length,5);
+
+// Uscita shows the remaining garments beside the total, including garments still in work.
+const partialLot={id:81,client:'Parziale',rows:[
+ {state:'Uscito'},{state:'Dismesso'},{state:'Entrato',repair:true},{state:'In lavorazione',completed:true}
+]};
+const card81=()=>d.querySelector('[data-floor-lot-id="81"]');
+w.F.phase='out';
+w.F.lotSearchRows=[{lot:partialLot,text:'parziale'}];
+w.F.drawLotResults();
+assert.match(card81().textContent,/4 capi nel lotto · 2 capi mancanti/);
+partialLot.rows[3].state='Uscito';
+w.F.drawLotResults();
+assert.match(card81().textContent,/4 capi nel lotto · 1 capo mancante/);
+w.F.phase='entry';w.F.drawLotResults();
+assert.doesNotMatch(card81().textContent,/capo mancante/);
+partialLot.rows[2].state='Uscito';
+w.F.phase='out';w.F.drawLotResults();
+assert.equal(card81(),null);
+console.log('PASS Uscita shows the current remaining count, excludes delivered and dismissed garments, and hides completed lots');
 dom.window.close();console.log('PASS dedicated finished list and office filters: completed/discarded only, empty and folded lots stay active, 182/183 stays active until last exit, search, no record mutations');

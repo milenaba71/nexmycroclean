@@ -2,7 +2,7 @@ function userCan(cap){if(!cloudUser)return false;if(cap==='assistant_train')retu
 let cloudRevision=0,cloudUser=null,cloudBase=null,cloudBusy=false,cloudStopped=false,cloudQueue=[],cloudLocalBackup=null;
 const cloudEntities=['garments','clientRecords','processing','lots'];
 const clone=x=>JSON.parse(JSON.stringify(x));
-async function cloudRequest(action,payload){const {data,error}=await (action==='lot_acquire_new'
+async function cloudRequest(action,payload){const {data,error}=await authRpcResult(()=>action==='lot_acquire_new'
  ? appSupabase.rpc('laundry_scan_new_entry',{p_payload:payload})
  : appSupabase.rpc('laundry_app',{p_action:action||'snapshot',p_payload:payload||{}}));if(error){let msg=String(error.message||''),e=new Error(msg.includes('REVISION_CONFLICT')?'Un’altra postazione ha aggiornato i dati. Ricarica per continuare.':/ACCESS_DENIED|FORBIDDEN/.test(msg)?'Il tuo utente non è abilitato a questa operazione.':/UNAUTHORIZED|SESSION_REVOKED/.test(msg)?'Sessione scaduta. Accedi nuovamente.':msg.includes('CANNOT_DISABLE_SELF')?'Non puoi disattivare il tuo account amministratore.':msg.includes('INVALID_USER')?'Controlla nome, email e ruolo.':msg.includes('DUPLICATE_SCAN')?'Barcode già presente nel lotto: duplicato non registrato.':msg.includes('ENTRY_PRODUCT_EXISTS')?'Il codice è già in anagrafica. Ripeti la scansione per registrare il capo esistente.':msg.includes('LOT_NOT_WRITABLE')?'Il lotto è chiuso o archiviato.':msg.includes('PRODUCT_ALREADY_IN_OPEN_LOT')?'Il prodotto è già presente in un altro lotto aperto.':msg.includes('PROCESSING_REQUIRED')?'Seleziona una lavorazione attiva.':msg.includes('INVALID_PRODUCT_TYPE')?'Seleziona un tipo prodotto attivo.':msg.includes('WORK_NOT_COMPLETED')?'Completa la lavorazione prima di registrare l’uscita.':msg.includes('OPEN_INTERVENTIONS')?'Completa riparazioni, etichette, verifiche e rilavaggi prima dell’uscita.':msg.includes('LOT_PRODUCT_CLIENT_MISMATCH')?'Il prodotto appartiene a un altro cliente.':'Operazione non completata. '+msg);e.code=error.code||'';e.status=msg.includes('REVISION_CONFLICT')?409:(!error.code||/fetch|network|timeout|temporar/i.test(msg)?503:403);throw e}return data}
 
@@ -85,7 +85,18 @@ async function cloudSaveSnapshot(snapshot){
    return snapshot;
   }catch(e){
    if(e.status!==409||attempt>=8)throw e;
-   const remote=await cloudReadForRebase(snapshot);checkSession();
+   // A concurrent write can also invalidate the product read used for the rebase.
+   // Retry the read inside the existing budget before attempting another save.
+   let remote;
+   for(;;){
+    checkSession();
+    try{remote=await cloudReadForRebase(snapshot);break}
+    catch(readError){
+     if(readError.status!==409||++attempt>=8)throw readError;
+     await new Promise(resolve=>setTimeout(resolve,30*attempt+Math.random()*40));
+    }
+   }
+   checkSession();
    const next=cloudRebaseSnapshot(cloudBase,snapshot,remote.db);
    const working=cloudRebaseSnapshot(cloudBase,db,remote.db);
    const queued=cloudQueue.map(x=>cloudRebaseSnapshot(cloudBase,x,remote.db));

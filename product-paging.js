@@ -1,13 +1,30 @@
 /* Read products on demand. Hydration is not a user edit and never enters a save delta. */
-const productRemote={meta:null,metaRevision:-1,rows:[],total:0,request:0,timer:null,scopes:new Map(),pinned:[]};
+const productRemote={meta:null,metaRevision:-1,metaOwner:null,metaRequest:null,rows:[],total:0,request:0,timer:null,scopes:new Map(),pinned:[]};
 const productRpcOriginal=appSupabase.rpc.bind(appSupabase);
 const productCompactRpcs=new Set(['laundry_app','laundry_product_save','laundry_wash_batches','laundry_dry_cycles','laundry_assets','laundry_airtable_lot_create','laundry_planning_delete','laundry_production_bulk_delete','laundry_client_calendar']);
 appSupabase.rpc=function(name,args={},options){
  if(!productCompactRpcs.has(name))return productRpcOriginal(name,args,options);
+ const action=args.p_action;
+ if((name==='laundry_app'&&action==='version')||
+    (['laundry_wash_batches','laundry_dry_cycles'].includes(name)&&action==='read'))
+  return productRpcOriginal(name,args,options);
  const ids=[...new Set([...productRemote.pinned,...(db?.garments||[]).slice(-500).map(g=>g.id)])].slice(0,1000);
  return productRpcOriginal('laundry_screen',{p_rpc:name,p_args:args,p_ids:ids,p_scope:productsScreenScope()},options);
 };
-async function productsRead(p={},signal){let request=productRpcOriginal('laundry_products_query',{p});if(signal&&typeof request.abortSignal==='function')request=request.abortSignal(signal);const {data,error}=await request;if(error)throw Error(String(error.message).includes('REVISION_CONFLICT')?'I dati sono cambiati. Aggiorna e riprova.':error.message);if(data.revision!==cloudRevision&&cloudBase&&!p.ids&&p.mode!=='lookup')throw Error('I dati sono cambiati. Premi Aggiorna dati prima di continuare.');return data}
+async function productsRead(p={},signal){
+ const {data,error}=await authRpcResult(()=>{
+  const request=productRpcOriginal('laundry_products_query',{p});
+  return signal&&typeof request.abortSignal==='function'?request.abortSignal(signal):request;
+ },signal);
+ if(error){
+  if(String(error.message).includes('REVISION_CONFLICT'))
+   throw Object.assign(Error('I dati sono cambiati. Aggiorna e riprova.'),{status:409});
+  throw Error(error.message);
+ }
+ if(data.revision!==cloudRevision&&cloudBase&&!p.ids&&p.mode!=='lookup')
+  throw Error('I dati sono cambiati. Premi Aggiorna dati prima di continuare.');
+ return data;
+}
 // A colleague's scan changes the global revision even when these filters are unchanged.
 // Refresh read-only screens without weakening revision checks on bulk actions or writes.
 async function productsReadScreen(params){
@@ -30,7 +47,25 @@ function productsHydrate(rows){
  // Previously queued edits must not mistake these fetched rows for insertions.
  for(const snapshot of cloudQueue){const ids=new Set(snapshot.garments.map(g=>g.id));snapshot.garments.push(...rows.filter(g=>!ids.has(g.id)).map(clone))}
 }
-async function productsMetadata(){if(productRemote.metaRevision===cloudRevision)return productRemote.meta;const r=await productsReadScreen({mode:'meta'});productRemote.meta=r;productRemote.metaRevision=r.revision;return r}
+async function productsMetadata(){
+ const owner=cloudUser?.email;
+ if(productRemote.metaOwner===owner&&productRemote.metaRevision===cloudRevision)return productRemote.meta;
+ const key=JSON.stringify([owner,cloudRevision,page,current?.id]);
+ if(productRemote.metaRequest?.key===key)return productRemote.metaRequest.promise;
+ const pending={key,promise:productsReadScreen({mode:'meta'}).then(result=>{
+  if(cloudUser?.email!==owner||result.revision!==cloudRevision)throw Error('I dati sono cambiati. Aggiorna e riprova.');
+  productRemote.meta=result;
+  productRemote.metaRevision=result.revision;
+  productRemote.metaOwner=owner;
+  return result;
+ })};
+ productRemote.metaRequest=pending;
+ try{
+  return await pending.promise;
+ }finally{
+  if(productRemote.metaRequest===pending)productRemote.metaRequest=null;
+ }
+}
 async function productsCollect(params={}){const result=[];let revision;for(let offset=0;;offset+=1000){const r=await productsRead({...params,limit:1000,offset,...(revision===undefined?{}:{revision})});revision=r.revision;result.push(...r.rows);if(offset+r.rows.length>=r.total)break;if(!r.rows.length)throw Error('Risposta incompleta: riprova.')}return result}
 async function productsLoadScope(params={}){
  await cloudFlush();const key=JSON.stringify(params);
