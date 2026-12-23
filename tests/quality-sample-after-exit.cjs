@@ -96,6 +96,45 @@ assert.deepEqual((await read154({scan_code:'other-late'})).released,[]);
 originalRows.find(r=>r.code==='late').repairWork=[{name:'Lavorazione successiva'}];
 await write154();
 assert.deepEqual((await read154({scan_code:'late'})).released,[],'further processing invalidates the individual release');
+
+const beforeFailure=await read154();
+await verify({
+ revision:beforeFailure.revision,rows:beforeFailure.rows,item_code:'other-late',
+ item_fingerprint:beforeFailure.individual_fingerprints['other-late'],
+ outcome:'fail',checks:{...checks,clean:'ko'},notes:'Macchia sul capo'
+});
+originalRows.push(
+ {code:'new-after',state:'In lavorazione',completed:true,processingId:'water'},
+ {code:'pending-repair',state:'In lavorazione',completed:true,processingId:'water',repair:true},
+ {code:'held',state:'In lavorazione',completed:true,processingId:'water',held:true},
+ {code:'customer-scrap',state:'In lavorazione',completed:true,processingId:'water',discard:true,discardForReturn:true}
+);
+await write154();
+const beforeLotRelease=await read154();
+const beforeMigration=(await pg.query("select pg_get_functiondef('laundry_private.quality_released(bigint,jsonb)'::regprocedure) definition")).rows[0].definition;
+const lotReleaseSql=fs.readFileSync('supabase/migrations/20261223173208_quality_release_after_three_conforming_samples.sql','utf8');
+await pg.exec(lotReleaseSql);
+const afterLotRelease=await read154();
+assert.deepEqual(afterLotRelease.samples,beforeLotRelease.samples);
+assert.deepEqual(afterLotRelease.checks,beforeLotRelease.checks);
+assert.deepEqual(afterLotRelease.individual_checks,beforeLotRelease.individual_checks);
+assert.deepEqual(afterLotRelease.released,['covered','late','new-after']);
+const lotReleaseScan=await read154({scan_code:'new-after'});
+assert.deepEqual(lotReleaseScan.released,['new-after']);
+assert.equal(Boolean(lotReleaseScan.can_record_sample),false);
+assert.equal(Boolean(lotReleaseScan.can_verify_item),false);
+await assert.rejects(()=>write154WithExit('other-late'),/QUALITY_RELEASE_REQUIRED/);
+async function write154WithExit(code){
+ const product=originalRows.find(row=>row.code===code);
+ const previousState=product.state;
+ product.state='Uscito';
+ try{await write154()}finally{product.state=previousState}
+}
+await pg.exec(beforeMigration);
+assert.deepEqual((await read154({scan_code:'new-after'})).released,[]);
+await pg.exec(lotReleaseSql);
+await write154WithExit('new-after');
+assert.equal((await pg.query("select row->>'state' state from laundry_lots cross join lateral jsonb_array_elements(data->'rows') row where id=154 and row->>'code'='new-after'")).rows[0].state,'Uscito');
 // The helper is private; clients cannot invoke it to change sampling decisions.
 for(const role of ['anon','authenticated'])assert.equal((await pg.query("select has_function_privilege($1,'laundry_private.quality_additional_sample_allowed(bigint,jsonb,jsonb,boolean)','EXECUTE') ok",[role])).rows[0].ok,false);
 await pg.close();console.log('PASS regression: 9/12 exited, changed remaining codes selectable, actual control required, original history preserved, failure expansion, no fourth sample, permissions, concurrency and final exit guard');})().catch(e=>{console.error(e);process.exit(1)});
