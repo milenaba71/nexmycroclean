@@ -14,8 +14,8 @@ vm.runInContext(alerts.slice(0,alerts.indexOf('async function checkedProcess')),
 ctx.timedProductAlert=async(title,items)=>{warnings.push(Array.from(items));return false};
 const discard=fs.readFileSync('discard.js','utf8');
 vm.runInContext(discard.slice(discard.indexOf('function productAtWashLimit'),discard.indexOf('function lotDiscardCell')),ctx);
-ctx.confirmCustomerDiscard=async(garment,returning)=>{
- assert.equal(garment,owned);assert.equal(returning,false);discardPrompts++;
+ctx.confirmCustomerDiscard=async garment=>{
+ assert.equal(garment,owned);discardPrompts++;
  return confirmDiscard;
 };
 const workflow=fs.readFileSync('lot-workflow.js','utf8');

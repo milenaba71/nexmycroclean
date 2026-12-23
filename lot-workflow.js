@@ -16,7 +16,7 @@ function lotRequiresFolding(r={}){
  return !(r.requiresFolding===false&&r.foldingSkipReason==='mattress');
 }
 function lotReady(r){if(r.substituteFor&&(!r.completed||!r.foldedAt))return false;if(r.held)return false;if(!lotRequiresFolding(r)&&(!r.completed||(!r.washed&&r.washRequired!==false)||(r.requiresDrying&&r.dryState!=='done')))return false;return ['Entrato','In lavorazione'].includes(r.state)&&!r.repair&&!r.relabel&&!r.verify&&!r.rewashPending&&(!r.washBatchId||r.completed&&(!!r.foldedAt||!lotRequiresFolding(r)))}
-function lotRowStatus(r){if(r.held&&!['Uscito','Dismesso'].includes(r.state))return 'Trattenuto';if(r.state==='Uscito')return 'Uscito';if(r.state==='In lavaggio')return r.washBatchState==='blocked'?'Lavaggio interrotto':'In lavaggio';if(!lotRequiresFolding(r)&&lotReady(r)&&r.completed)return 'Pronto per l’uscita · Senza piegatura';if(r.washBatchId&&r.washed&&!r.completed)return r.repair||r.relabel||r.verify||r.rewashPending?'Interventi da completare':'Da lavorare · Piegatura';return lotReady(r)&&r.state==='In lavorazione'?'Pronto per l’uscita':r.state}
+function lotRowStatus(r){if(r.held&&!['Uscito','Dismesso'].includes(r.state))return 'Trattenuto';if(r.state==='Uscito')return r.discardReturnedAt?'Scarto uscito':'Uscito';if(r.state==='In lavaggio')return r.washBatchState==='blocked'?'Lavaggio interrotto':'In lavaggio';if(!lotRequiresFolding(r)&&lotReady(r)&&r.completed)return 'Pronto per l’uscita · Senza piegatura';if(r.washBatchId&&r.washed&&!r.completed)return r.repair||r.relabel||r.verify||r.rewashPending?'Interventi da completare':'Da lavorare · Piegatura';return lotReady(r)&&r.state==='In lavorazione'?'Pronto per l’uscita':r.state}
 function restoreLotProcessing(){let active=ensureProcessing().filter(p=>p.active),previous=current.entryProcessingId||current.rows.at(-1)?.processingId;chosenProcessing=active.find(p=>p.id===previous)?.id||(active.length===1?active[0].id:'')}
 openLot=function(id){if(lotBusy())return notify('Scansioni in corso.');clearTimeout(scanTimer);current=db.lots.find(l=>l.id===id);if(!current)return;page=current.archived?'Storico':'Lotti';stage='Entrata';lotFilters={query:'',types:[],notes:'',state:'',flag:''};lotPicks.clear();scanResults=[];scanErrors=[];restoreLotProcessing();render();$('#scan')?.focus()};
 function lotSetStage(value){if(lotBusy())return notify('Attendi le scansioni in corso.');clearTimeout(scanTimer);stage=value;lotPicks.clear();if(stage==='Entrata')restoreLotProcessing();detail();$('#scan')?.focus()}
@@ -69,7 +69,7 @@ checkedProcess=async function(code){if(stage==='Lavorazione'&&!lotRequiresFoldin
  if(phase==='Uscita'){
   const row=current.rows.find(r=>r.code===code),garment=db.garments.find(g=>g.id===code);
   if(row?.state==='Uscito'&&row.discardReturnedAt)return exitAlreadyRecordedMessage;
-  if(customerDiscardReturnCandidate(row,garment))return await registerCustomerDiscardReturn(lotId,code,garment);
+  if(customerDiscardReturnCandidate(row,garment))return await registerCustomerDiscardReturn(lotId,code);
  }
  let warning=await warningCheck(phase==='Entrata'?resolveBarcode(code):code);if(warning)return warning;if(current?.id!==lotId||stage!==phase)return 'Schermata cambiata: scansione non registrata.';if(phase==='Entrata'){let p=selectedProcessing();if(!p)return 'Seleziona prima il tipo di lavorazione in entrata.';await acquireLotProductWithType(lotId,code,p);return null}if(phase==='Lavorazione'&&current.rows.find(r=>r.code===code)?.washBatchId){let data=await washRpc('fold',{lotId,code});cloudAccept(data,false);if(data.alreadyFolded)return 'Piegatura già registrata: nessun duplicato.';return null}let error=process(code);if(error)return error;await cloudFlush();if(phase==='Uscita'&&cloudBase?.lots?.find(l=>l.id===lotId)?.rows.find(r=>r.code===code)?.state!=='Uscito')return 'Il salvataggio dell’uscita è da verificare. Aggiorna il lotto e controlla questo codice.';return null}catch(e){if(/altro cliente|LOT_PRODUCT_CLIENT_MISMATCH/.test(e.message))await timedProductAlert('Attenzione: prodotto di un altro cliente',['Il prodotto non appartiene al cliente di questo lotto. La registrazione è stata bloccata.'],5,code);return e.message}};
 function bindAutoScanner(input){
@@ -165,7 +165,7 @@ async function drainBarcodeQueue(){
    }catch(e){error=e?.message||'Esito della scansione non confermato.'}
    if(cloudUser?.email!==owner){activeScanJob=null;break}
    if(job.entryBatchId)window.EntryBarcodeBatch?.mark(job,error?'review':'confirmed',error);
-   const needsReview=error&&!['Entrata annullata.','Restituzione annullata.'].includes(error)&&!(job.phase==='Uscita'&&exitAlreadyRecorded(error));
+   const needsReview=error&&error!=='Entrata annullata.'&&!(job.phase==='Uscita'&&exitAlreadyRecorded(error));
    if(needsReview){
     try{scanReviewMark(job,error)}catch{/* The original sent record remains for review. */}
     scanErrors.unshift({code:job.code,error});
