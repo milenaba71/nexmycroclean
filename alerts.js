@@ -12,7 +12,7 @@ async function warningCheck(code){
  if(!garment)return null;
  let allowDiscard=stage==='Entrata'&&garment.rental===false;
  if(stage==='Entrata'&&garment.rental==null&&yes(garment.raw?.SCARTO)){
-  if(!await confirmCustomerDiscard(garment,false))return 'Entrata annullata.';
+  if(!await confirmCustomerDiscard(garment))return 'Entrata annullata.';
   allowDiscard=true;
  }
  const warnings=productWarnings(garment,allowDiscard);

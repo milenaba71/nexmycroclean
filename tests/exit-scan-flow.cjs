@@ -86,29 +86,25 @@ const line=(s,start)=>s.split('\n').find(l=>l.startsWith(start));
  released=true;input.value='PRINT-1';button.click();await settled();assert.equal(writes,7);assert.equal(server[0].state,'Uscito');assert.equal(products[0].wash,beforeWash);
  console.log('PASS exit-row no-wash folding, correct status, current tag, saved operator, phase restoration, duplicate/permission/intervention/concurrency/network guards and subsequent quality-gated exit');
 
- // A discarded garment with an unrecorded owner needs explicit confirmation.
+ // A discarded garment with an unrecorded owner exits on the normal scan.
  Object.assign(products[0],{rental:null,client:'Cliente esempio',raw:{SCARTO:'SI'}});
  Object.assign(rows[0],{state:'Entrato',completed:false,foldedAt:null,washed:false,discard:true});
  server[0]=JSON.parse(JSON.stringify(rows[0]));
+ assert.equal(w.noWashExitButton(rows[0]),'');
  const modal=w.$('#modal');
- Object.assign(w,{yes:value=>value==='SI',show:html=>{modal.innerHTML=html;modal.open=true},
+ Object.assign(w,{yes:value=>value==='SI',show:()=>{throw Error('Unexpected dialog during discard exit')},
   sewingApplyResult:data=>{Object.assign(rows[0],data.lot.rows[0]);w.cloudBase={lots:[{id:1,rows:copyRows()}]};w.cloudRevision=data.revision},
   appSupabase:{rpc:async(action,args)=>{
-   assert.equal(action,'laundry_return_discard');assert.equal(args.p_code,'internal-1');assert.equal(args.p_confirm_customer,true);
+   assert.equal(action,'laundry_return_discard');assert.equal(args.p_code,'internal-1');assert.equal(args.p_confirm_customer,false);
    assert.equal(args.p_revision,1);writes++;
    server[0]={...server[0],state:'Uscito',discardReturnedAt:'2026-12-18T10:00:00Z'};
    return {data:{lot:{id:1,rows:copyRows()},revision:2}};
   }}});
- modal.close=()=>{modal.open=false;modal.dispatchEvent(new w.Event('close'))};
- const waitForConfirm=async()=>{for(let n=0;n<100;n++){if(modal.open)return;await new Promise(r=>setTimeout(r,5))}throw Error('Missing discard confirmation')};
- released=false;input.value='PRINT-1';button.click();await waitForConfirm();
- assert.equal(w.$('#discardConfirmSave').disabled,true);
- w.$('#discardConfirmCancel').click();await settled();assert.equal(writes,7);
- input.value='PRINT-1';button.click();await waitForConfirm();
- w.$('#discardConfirmOwnership').click();assert.equal(w.$('#discardConfirmSave').disabled,false);
- w.$('#discardConfirmSave').click();await settled();
+ released=false;input.value='PRINT-1';button.click();await settled();
  assert.equal(writes,8);assert.equal(server[0].completed,false);assert.equal(products[0].wash,beforeWash);
- assert.match(w.$('#floorScanOutcome').textContent,/4 \/ 4.*Restituzione come scarto registrata per PRINT-1/);
+ assert.equal(modal.open,false);
+ assert.equal(server[0].state,'Uscito');assert.equal(F.productRowStatus(rows[0]),'Scarto uscito');
+ assert.match(w.$('#floorScanOutcome').textContent,/4 \/ 4.*Scarto uscito/);
  input.value='PRINT-1';button.click();await settled();assert.equal(writes,8);
  assert.match(w.$('#floorScanOutcome').textContent,/GIÀ USCITO/);
  dom.window.close();

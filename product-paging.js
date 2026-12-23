@@ -1,16 +1,29 @@
 /* Read products on demand. Hydration is not a user edit and never enters a save delta. */
 const productRemote={meta:null,metaRevision:-1,metaOwner:null,metaRequest:null,rows:[],total:0,request:0,timer:null,scopes:new Map(),pinned:[]};
+const productSnapshotScopes=new WeakMap();
 const productRpcOriginal=appSupabase.rpc.bind(appSupabase);
 const productCompactRpcs=new Set(['laundry_app','laundry_product_save','laundry_wash_batches','laundry_dry_cycles','laundry_assets','laundry_airtable_lot_create','laundry_planning_delete','laundry_production_bulk_delete','laundry_client_calendar']);
+function productsScreenRpc(name,args,options,scope){
+ const ids=[...new Set([...productRemote.pinned,...(db?.garments||[]).slice(-500).map(g=>g.id)])].slice(0,1000);
+ return productRpcOriginal('laundry_screen',{p_rpc:name,p_args:args,p_ids:ids,p_scope:scope},options);
+}
 appSupabase.rpc=function(name,args={},options){
  if(!productCompactRpcs.has(name))return productRpcOriginal(name,args,options);
  const action=args.p_action;
  if((name==='laundry_app'&&action==='version')||
     (['laundry_wash_batches','laundry_dry_cycles'].includes(name)&&action==='read'))
   return productRpcOriginal(name,args,options);
- const ids=[...new Set([...productRemote.pinned,...(db?.garments||[]).slice(-500).map(g=>g.id)])].slice(0,1000);
- return productRpcOriginal('laundry_screen',{p_rpc:name,p_args:args,p_ids:ids,p_scope:productsScreenScope()},options);
+ return productsScreenRpc(name,args,options,productsScreenScope());
 };
+async function productsSnapshotRequest(payload){
+ const scope=productsScreenScope();
+ const response=await productsScreenRpc('laundry_app',{p_action:'snapshot',p_payload:payload||{}},undefined,scope);
+ const snapshot=response.data;
+ if(!response.error&&scope!==null&&snapshot?.db?.productsPaged&&Array.isArray(snapshot.db.garments)&&Number.isSafeInteger(snapshot.revision)){
+  productSnapshotScopes.set(snapshot,JSON.stringify(scope));
+ }
+ return response;
+}
 async function productsRead(p={},signal){
  const {data,error}=await authRpcResult(()=>{
   const request=productRpcOriginal('laundry_products_query',{p});
@@ -83,7 +96,14 @@ async function productsLoadScope(params={}){
 }
 async function productsLoadIds(ids){await cloudFlush();productRemote.pinned=ids.slice(0,500);const rows=[];let revision;for(let offset=0;offset<ids.length;offset+=1000){const r=await productsRead({ids:ids.slice(offset,offset+1000),limit:1000,...(revision===undefined?{}:{revision})});revision=r.revision;rows.push(...r.rows)}productsHydrate(rows);return rows}
 const productAcceptBeforePaging=cloudAccept;
-cloudAccept=function(result,redraw=true){if(result.db?.garments)result.db.garments=[...new Map(result.db.garments.map(g=>[g.id,g])).values()];productRemote.scopes.clear();productRemote.metaRevision=-1;return productAcceptBeforePaging(result,redraw)};
+cloudAccept=function(result,redraw=true){
+ if(Array.isArray(result.db?.garments))result.db.garments=[...new Map(result.db.garments.map(g=>[g.id,g])).values()];
+ productRemote.scopes.clear();
+ productRemote.metaRevision=-1;
+ const key=productSnapshotScopes.get(result);
+ if(key!==undefined)productRemote.scopes.set(key,result.revision);
+ return productAcceptBeforePaging(result,redraw);
+};
 function productRemoteParams(){return {query:query.trim(),prop,filters:clone(productFilters),rules:clone(productRules)}}
 const productFieldsBeforePaging=productFields;
 productFields=function(){return [...new Map([...productFieldsBeforePaging(),...(productRemote.meta?.rawKeys||[]).map(k=>['raw:'+k,k+' (scheda)'])])];};

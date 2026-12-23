@@ -837,10 +837,10 @@ function entryRegisteredMessage(garment,code){
  return message+(garment.rental===false?' SCARTO · Proprietà cliente.':' SCARTO.');
 }
 function exitRegisteredMessage(garment,code){
- const label=current?.rows.find(r=>r.code===code)?.discardReturnedAt?'Restituzione come scarto registrata per ':'Uscita registrata per ';
- return label+(productBarcode(garment)||code)+'. Passa al capo successivo.';
+ if(current?.rows.find(r=>r.code===code)?.discardReturnedAt)return 'Scarto uscito';
+ return 'Uscita registrata per '+(productBarcode(garment)||code)+'. Passa al capo successivo.';
 }
-const oldChecked=checkedProcess;checkedProcess=async function(code){if(!F.active||F.screen!=='lot')return oldChecked(code);const phase=stage,ackBefore=F.ack||0;try{const error=await oldChecked(code),productId=phase==='Entrata'?resolveBarcode(code):code,g=db.garments.find(g=>g.id===productId);if(error){if(['Entrata annullata.','Restituzione annullata.'].includes(error)||phase==='Uscita'&&exitAlreadyRecorded(error))return error;if((F.ack||0)===ackBefore){F.feedback={tone:'stop',title:'FERMATI',message:error,name:g?.name};await acknowledge('FERMATI',error)}}else {if(current&&['Lavorazione','Uscita'].includes(phase))F.lastPhaseScan={lot:current.id,phase:phase==='Uscita'?'out':'fold',code};updatePhaseProgress();F.feedback=phase==='Lavorazione'?null:{tone:'done',title:phase==='Entrata'?'PRODOTTO REGISTRATO':'FATTO',message:phase==='Uscita'?exitRegisteredMessage(g,code):entryRegisteredMessage(g,code),name:g?.name};if(phase==='Lavorazione'&&foldDiscard(current?.rows.find(r=>r.code===code),g)){F.feedback={tone:'aside',title:'ATTENZIONE SCARTO',message:foldDiscardMessage,name:g?.name};await acknowledge('ATTENZIONE SCARTO',foldDiscardMessage,'aside',null,true);}}return error}catch(e){F.feedback={tone:'stop',title:'FERMATI',message:e.message};await acknowledge('FERMATI',e.message);return e.message}};
+const oldChecked=checkedProcess;checkedProcess=async function(code){if(!F.active||F.screen!=='lot')return oldChecked(code);const phase=stage,ackBefore=F.ack||0;try{const error=await oldChecked(code),productId=phase==='Entrata'?resolveBarcode(code):code,g=db.garments.find(g=>g.id===productId);if(error){if(error==='Entrata annullata.'||phase==='Uscita'&&exitAlreadyRecorded(error))return error;if((F.ack||0)===ackBefore){F.feedback={tone:'stop',title:'FERMATI',message:error,name:g?.name};await acknowledge('FERMATI',error)}}else {if(current&&['Lavorazione','Uscita'].includes(phase))F.lastPhaseScan={lot:current.id,phase:phase==='Uscita'?'out':'fold',code};updatePhaseProgress();F.feedback=phase==='Lavorazione'?null:{tone:'done',title:phase==='Entrata'?'PRODOTTO REGISTRATO':'FATTO',message:phase==='Uscita'?exitRegisteredMessage(g,code):entryRegisteredMessage(g,code),name:g?.name};if(phase==='Lavorazione'&&foldDiscard(current?.rows.find(r=>r.code===code),g)){F.feedback={tone:'aside',title:'ATTENZIONE SCARTO',message:foldDiscardMessage,name:g?.name};await acknowledge('ATTENZIONE SCARTO',foldDiscardMessage,'aside',null,true);}}return error}catch(e){F.feedback={tone:'stop',title:'FERMATI',message:e.message};await acknowledge('FERMATI',e.message);return e.message}};
 const oldEnqueue=enqueueBarcode;enqueueBarcode=function(value){if(F.active&&F.stopped)return;if(F.active&&F.screen==='lot'&&F.phase==='entry'&&!F.entryReady())return notify('Scegli prima il percorso e il tipo di lavaggio.');return oldEnqueue(value)};
 function machineInfo(m){const fault=prod?.tickets?.some(t=>t.machineId===m.id&&t.blocking!==false&&t.status!=='closed');if(fault)return {tone:'fault',title:'GUASTO',detail:'Avvio bloccato'};if(m.active===false)return {tone:'off',title:'NON DISPONIBILE',detail:'Macchina disattivata'};const wash=washState?.batches?.find(b=>b.machine_id===m.id&&['running','blocked'].includes(b.state));const dry=dryState?.carts?.find(c=>c.cycle?.machine_id===m.id&&['running','blocked'].includes(c.cycle.state))?.cycle;const cycle=wash||dry;if(cycle){if(cycle.state==='blocked')return {tone:'fault',title:'INTERROTTO',detail:'Da verificare prima di riavviare'+(wash?' · '+washLotLabel(wash):'')};return {tone:'running',title:Math.max(0,Math.ceil((new Date(cycle.expected_end)-Date.now())/60000))+' MIN',detail:'Tempo rimasto previsto'+(wash?' · '+washLotLabel(wash):'')}}const task=prod?.tasks?.find(t=>['running','paused'].includes(t.status)&&prod.plan?.allocations?.some(a=>a.taskId===t.id&&a.machineId===m.id));if(task)return {tone:'running',title:'OCCUPATO',detail:'Attività avviata · verifica il lavoro assegnato'};return {tone:'free',title:'LIBERO',detail:(m.capacity||'—')+' capi di capacità'}}
 F.machineInfo=machineInfo;
@@ -981,6 +981,7 @@ const previousDiscardPending=repairDiscardPending;
 repairDiscardPending=function(row){if(row?.discardForReturn)return false;const g=db.garments.find(g=>g.id===row?.code);if(productAtWashLimit(g)&&!(row?.discardReview&&row?.verify))return false;return previousDiscardPending(row)};
 const previousReturnStatus=lotRowStatus;
 lotRowStatus=function(row){
+ if(row.state==='Uscito'&&row.discardReturnedAt)return 'Scarto uscito';
  const label=previousReturnStatus(row);
  if(productAtWashLimit(db.garments.find(g=>g.id===row.code)))return label+' · SCARTO · Da restituire al cliente';
  return row.discardForReturn&&!label.includes('Scarto')?label+' · Scarto':label;
@@ -1145,11 +1146,12 @@ F.foldListed=function(id,code,control){
 };
 const foldingStatusFlags={held:'Trattenuto',repair:'Da riparare',relabel:'Da etichettare',verify:'In verifica',rewash:'Da rilavare',discard:'Scarto'};
 F.productRowStatus=function(row){
+ if(row.state==='Uscito'&&row.discardReturnedAt)return 'Scarto uscito';
  if(row.substituteFor||row.replacedBy)return lotRowStatus(row);
  if(row.held&&!['Uscito','Dismesso'].includes(row.state))return 'Trattenuto';
  if(F.phase!=='out')return lotRowStatus(row);
  let state;
- if(row.state==='Uscito')state='Uscito';
+ if(row.state==='Uscito')return 'Uscito';
  else if(row.state==='Dismesso')state='Dismesso';
  else if(lotReady(row)&&row.completed&&!pendingFlags(row).length&&(!row.requiresDrying||row.dryState==='done'))state='Da uscire';
  else {
@@ -1166,7 +1168,7 @@ F.productRowStatus=function(row){
   if(row.verify)pending.push('Da verificare');
   state=pending.length>1?'Entrato':pending[0]||'Completamento da verificare';
  }
- return state+(row.discardReturnedAt?' · Restituito come scarto':row.discardForReturn?' · Scarto da restituire al cliente':'');
+ return state+(row.discardForReturn?' · Scarto da restituire al cliente':'');
 };
 F.showMissingProducts=function(){
  F.productStatus='exit:missing';F.productQuery='';F.productPage=1;F.productsOpen=true;F.productList();
@@ -1223,6 +1225,7 @@ F.confirmNoWashFromExit=async function(code){
  }
 };
 function noWashExitButton(r){
+ if(customerDiscardReturnCandidate(r,db.garments.find(g=>g.id===r.code)))return '';
  return F.phase==='out'&&!current.archived&&userCan('lots_work')&&['Entrato','In lavorazione'].includes(r.state)&&foldWithoutWash(r)&&!r.completed&&!pendingFlags(r).length&&(!r.requiresDrying||r.dryState==='done')?
  button('Conferma piegatura senza lavaggio',`floor.confirmNoWashFromExit(${arg(r.code)})`,'primary'):'';
 }
