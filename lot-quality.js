@@ -28,7 +28,11 @@ Q.open=async function(id){
   const complete=remaining.length>0&&remaining.every(r=>q.released.includes(r.code));
   const canAdd=samples.length<target;
   const options=q.rows.filter(r=>q.sample_candidates?q.sample_candidates.includes(r.code):q.eligible.includes(r.code)&&(canAdd||samples.some(s=>s.code===r.code)));
-  const noSampleMessage=q.eligible.length?'I campioni già registrati non sono disponibili per il ricontrollo. Chiedi al responsabile qualità di verificare il lotto: il limite resta di tre capi distinti.':'Nessun capo è ancora pronto per il controllo. Completa le lavorazioni e gli interventi aperti, poi riapri questa scheda.';
+  const noSampleMessage=!q.eligible.length
+   ? 'Nessun capo è ancora pronto per il controllo. Completa le lavorazioni e gli interventi aperti, poi riapri questa scheda.'
+   : samples.length>=3
+    ? 'Hai raggiunto il limite di tre campioni e quelli già registrati non sono disponibili per il ricontrollo. I capi già autorizzati si possono registrare in Uscita. Per gli altri, rivolgiti al responsabile qualità.'
+    : 'I campioni già registrati non sono disponibili per il ricontrollo. Chiedi al responsabile qualità di verificare il lotto.';
   const codeLabel=qualityCodeLabel;
   const failedSamples=samples.filter(s=>s.outcome==='fail'),retiredSamples=q.retired_samples||[];
   show(`<h2>Qualità · ${esc(l?lotno(l):String(id))}</h2><p>${esc(l?.client||'')}</p>
@@ -103,7 +107,18 @@ checkedProcess=async function(code){
     const foldingOnly=row&&lotRequiresFolding(row)&&row.washRequired===false&&!row.washBatchId&&row.processingId&&!row.completed&&!['repair','relabel','verify','rewashPending','discardReview','replacement'].some(k=>row[k]);
     return await qualityScanBlocked(code,!lotRequiresFolding(row)?'Materasso senza piegatura: completa lavaggio, eventuale asciugatura e interventi aperti. La conformità già registrata resta salvata.':foldingOnly?'Percorso senza lavaggio: manca la conferma di piegatura. Apri Piegatura, conferma il capo e poi torna in Uscita. La conformità già registrata resta salvata.':'Il capo non è pronto per l’uscita: completa lavorazione, piegatura e interventi aperti. La conformità già registrata resta salvata.');
    }
-   if(q.enabled&&!q.released.includes(code))return await qualityScanBlocked(code,'Questo capo non è ancora autorizzato all’uscita: controlla anche lavorazioni e segnalazioni aperte. Premi HO CAPITO per aprire il controllo qualità del lotto. Registra il controllo eseguito con esito conforme, poi ripeti la scansione in Uscita.',id);
+   if(q.enabled&&!q.released.includes(code)){
+    if(q.can_record_sample===false){
+     const reason=q.sample_limit_reached
+      ? 'Hai raggiunto il limite di tre campioni e quelli già registrati non sono disponibili per il ricontrollo.'
+      : 'Al momento non è disponibile un campione da controllare.';
+     return await qualityScanBlocked(code,'Questo capo non è autorizzato all’uscita. '+reason+' Puoi continuare a scansionare i capi già autorizzati.');
+    }
+    const instruction=q.can_record_sample
+     ? 'Premi HO CAPITO per aprire Controllo qualità. Registra il controllo eseguito, poi ripeti la scansione in Uscita.'
+     : 'Premi HO CAPITO per verificare lo stato in Controllo qualità.';
+    return await qualityScanBlocked(code,'Questo capo non è ancora autorizzato all’uscita. '+instruction,id);
+   }
   }catch(e){return await qualityScanBlocked(code,err(e))}
  }
  return beforeQualityScan.apply(this,arguments);

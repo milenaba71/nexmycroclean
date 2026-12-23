@@ -17,7 +17,12 @@ q=await call('read');assert.equal(q.eligible.length,3);assert.equal(q.released.l
 await assert.rejects(()=>record('115446573'),/QUALITY_SAMPLE_LIMIT/); // reported regression
 await pg.exec(fs.readFileSync('supabase/migrations/20261130084706_quality_sample_after_exit.sql','utf8'));
 await pg.exec(fs.readFileSync('supabase/migrations/20261211085727_quality_recheck_retired_samples.sql','utf8'));
+await pg.exec(fs.readFileSync('supabase/migrations/20261223165557_quality_scan_sample_availability.sql','utf8'));
 q=await call('read');assert.equal(q.additional_sample_allowed,true);assert.equal(q.sample_target,2);assert.deepEqual(q.sample_candidates,['115446573','115446574','115446575']);assert.equal(q.checks.length,1);assert.equal(q.released.length,0,'opening selector is not a quality approval');
+let scan=await call('read',{scan_code:'115446573'});
+assert.deepEqual(scan.released,[]);
+assert.equal(scan.can_record_sample,true);
+assert.equal(scan.sample_limit_reached,false);
 await assert.rejects(()=>setRows(rows.map(r=>r.code==='115446573'?{...r,state:'Uscito'}:r)),/QUALITY_RELEASE_REQUIRED/);
 await assert.rejects(()=>record('missing'),/QUALITY_SAMPLE_NOT_READY/);await assert.rejects(()=>record('old-0'),/QUALITY_SAMPLE_NOT_READY/);
 await assert.rejects(()=>record('115446573','pass',{revision:0}),/REVISION_CONFLICT/);
@@ -26,12 +31,43 @@ q=await record('115446573');assert.equal(q.samples.length,2);assert.equal(q.samp
 assert.deepEqual(q.sample_candidates,['115446573'],'existing sample must be reused while present');await assert.rejects(()=>record('115446574'),/QUALITY_SAMPLE_LIMIT/);
 // A pending repair on the current sample is not permission to bypass it.
 rows[9].repair=true;rows[10].processingId='changed';await setRows(rows);q=await call('read');assert.equal(q.additional_sample_allowed,false);assert.deepEqual(q.sample_candidates,[]);await assert.rejects(()=>record('115446574'),/QUALITY_SAMPLE_LIMIT/);
+scan=await call('read',{scan_code:'115446574'});
+assert.equal(scan.can_record_sample,false);
+assert.equal(scan.sample_limit_reached,false);
 rows[9].repair=false;await setRows(rows);
 q=await record('115446573','fail');assert.equal(q.expanded,true);assert.equal(q.sample_target,3);assert.equal(q.released.length,0);
 q=await record('115446574');assert.equal(q.samples.length,3);assert.equal(q.released.length,0,'a failed sample must actually be rechecked');await assert.rejects(()=>record('115446575'),/QUALITY_SAMPLE_LIMIT/);
 q=await record('115446573');assert.equal(q.released.length,3);assert.equal(q.checks.length,5);assert.equal(q.samples.length,3);
 for(const code of ['115446573','115446574','115446575']){const compact=await call('read',{scan_code:code});assert.deepEqual(compact.released,[code]);}
 rows[9].state='Uscito';rows[10].state='Uscito';await setRows(rows);rows[11].processingId='changed-again';await setRows(rows);q=await call('read');assert.equal(q.additional_sample_allowed,false);assert.deepEqual(q.sample_candidates,[]);await assert.rejects(()=>record('115446575'),/QUALITY_SAMPLE_LIMIT/);
+scan=await call('read',{scan_code:'115446575'});
+assert.deepEqual(scan.eligible,['115446575']);
+assert.deepEqual(scan.released,[]);
+assert.equal(scan.can_record_sample,false);
+assert.equal(scan.sample_limit_reached,true);
+await assert.rejects(()=>setRows(rows.map(r=>r.code==='115446575'?{...r,state:'Uscito'}:r)),/QUALITY_RELEASE_REQUIRED/);
+
+// Three conforming samples have left, but another ready product was added afterward.
+const originalRows=['first','second','third','covered'].map(code=>({code,state:'In lavorazione',completed:true,processingId:'water'}));
+await pg.query('insert into laundry_lots values(154,$1)',[JSON.stringify({rows:originalRows})]);
+const read154=async (p={})=>call('read',{lot_id:154,...p});
+const write154=async ()=>pg.query("update laundry_lots set data=jsonb_set(data,'{rows}',$1) where id=154",[JSON.stringify(originalRows)]);
+for(const sample of originalRows.slice(0,3)){
+ const before=await read154();
+ await call('record',{lot_id:154,revision:before.revision,rows:before.rows,sample_code:sample.code,outcome:'pass',checks});
+ sample.state='Uscito';
+ const next=originalRows[originalRows.indexOf(sample)+1];
+ if(next.code!=='covered')next.processingId='changed';
+ await write154();
+}
+originalRows.push({code:'late',state:'In lavorazione',completed:true,processingId:'water'});
+await write154();
+const capped=await read154();
+assert.equal(capped.expanded,false);
+assert.deepEqual(capped.released,['covered']);
+assert.deepEqual(capped.sample_candidates,[]);
+assert.equal((await read154({scan_code:'late'})).can_record_sample,false);
+assert.deepEqual((await read154({scan_code:'covered'})).released,['covered']);
 // The helper is private; clients cannot invoke it to change sampling decisions.
 for(const role of ['anon','authenticated'])assert.equal((await pg.query("select has_function_privilege($1,'laundry_private.quality_additional_sample_allowed(bigint,jsonb,jsonb,boolean)','EXECUTE') ok",[role])).rows[0].ok,false);
 await pg.close();console.log('PASS regression: 9/12 exited, changed remaining codes selectable, actual control required, original history preserved, failure expansion, no fourth sample, permissions, concurrency and final exit guard');})().catch(e=>{console.error(e);process.exit(1)});
