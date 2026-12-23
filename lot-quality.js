@@ -8,16 +8,17 @@ const valueLabel=x=>({ok:'Conforme',ko:'Non conforme',na:'Non applicabile'}[x]||
 const date=x=>x?new Date(x).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Non registrata';
 const entryConflict='I dati del lotto sono stati aggiornati. Riapri lo stesso lotto e controlla l’elenco dei capi. Se manca l’ultimo capo, scansiona di nuovo solo quello.';
 const err=(e,context)=>{const s=e.message||String(e);
+ if(s.includes('QUALITY_INDIVIDUAL_UNAVAILABLE'))return 'La verifica individuale non è disponibile per questo capo. Riapri la scheda Qualità.';
  if(e.status===409||s.includes('REVISION_CONFLICT')){
   if(context==='quality')return 'I dati del lotto sono stati aggiornati. Riapri Controllo qualità e verifica i capi prima di confermare.';
   if(context==='entry')return entryConflict;
   return 'I dati sono stati aggiornati. Aggiorna la schermata e riprova.';
  }
  return Object.entries({QUALITY_RELEASE_REQUIRED:'Uscita bloccata: registra un controllo qualità conforme.',QUALITY_RECHECK_REQUIRED:'Il capo è nuovo o è cambiato dopo il controllo: ripeti la verifica qualità.',QUALITY_NOT_ENABLED:'Attiva prima il controllo qualità sul lotto.',INCOMPLETE_CHECKLIST:'Compila tutti i controlli.',QUALITY_CHECKS_FAILED:'Per dare esito conforme risolvi le non conformità della checklist.',QUALITY_REASON_REQUIRED:'Descrivi il motivo della non conformità.',QUALITY_SAMPLE_LIMIT:'Sono consentiti al massimo tre capi distinti: correggi uno dei campioni già registrati.',QUALITY_SAMPLE_NOT_READY:'Scegli un capo del lotto con lavorazione completata e senza interventi aperti.',INVALID_SAMPLE_COUNT:'Inserisci quanti capi hai controllato, entro il numero indicato.',PERMISSION_DENIED:'Non hai il permesso di lavorare sui lotti.'}).find(([k])=>s.includes(k))?.[1]||s};
-Q.rpc=async function(action,p){const {data,error}=await appSupabase.rpc('laundry_quality',{p_action:action,p});if(error)throw Error(err(error,action==='record'?'quality':undefined));return data};
+Q.rpc=async function(action,p){const {data,error}=await appSupabase.rpc('laundry_quality',{p_action:action,p});if(error)throw Error(err(error,['record','verify_item'].includes(action)?'quality':undefined));return data};
 function qualityCodeLabel(code){const g=db.garments.find(g=>g.id===code);return g?.barcode&&!g.barcode.startsWith('__untagged__:')?g.barcode:code}
 function history(q){return q.checks.length?`<details><summary>Controlli registrati (${q.checks.length})</summary>${q.checks.map(c=>`<article class="quality-history"><b>${outcome(c.sample_outcome||c.outcome)}</b> · ${esc(date(c.checked_at))}<p>${esc(c.actor_name)} · ${c.sample_code?`campione ${esc(qualityCodeLabel(c.sample_code))}`:`${c.sample_count} capi controllati`}</p><ul>${Object.entries(labels).map(([k,l])=>`<li>${l}: ${valueLabel(c.checks[k])}</li>`).join('')}</ul><p>${esc(c.notes||'Nessuna nota')}</p>${c.evidence?`<p>Riferimento prova / documento: ${esc(c.evidence)}</p>`:''}</article>`).join('')}</details>`:'<p>Nessun controllo registrato.</p>'}
-Q.open=async function(id){
+Q.open=async function(id,scannedCode){
  const ticket=++Q.request;
  show('<h2>Controllo qualità</h2><p role="status">Caricamento…</p>');
  try{
@@ -28,6 +29,9 @@ Q.open=async function(id){
   const complete=remaining.length>0&&remaining.every(r=>q.released.includes(r.code));
   const canAdd=samples.length<target;
   const options=q.rows.filter(r=>q.sample_candidates?q.sample_candidates.includes(r.code):q.eligible.includes(r.code)&&(canAdd||samples.some(s=>s.code===r.code)));
+  const individual=q.individual_candidates||[],individualChecks=q.individual_checks||[];
+  const canVerify=userCan('lots_work')&&q.enabled&&!complete&&individual.length>0;
+  const fieldset=Object.entries(labels).map(([k,label])=>`<label>${label}<select name="${k}" required><option value="">Scegli esito</option><option value="ok">Conforme</option><option value="ko">Non conforme</option>${['dry','packing'].includes(k)?'<option value="na">Non applicabile</option>':''}</select></label>`).join('');
   const noSampleMessage=!q.eligible.length
    ? 'Nessun capo è ancora pronto per il controllo. Completa le lavorazioni e gli interventi aperti, poi riapri questa scheda.'
    : samples.length>=3
@@ -36,7 +40,7 @@ Q.open=async function(id){
   const codeLabel=qualityCodeLabel;
   const failedSamples=samples.filter(s=>s.outcome==='fail'),retiredSamples=q.retired_samples||[];
   show(`<h2>Qualità · ${esc(l?lotno(l):String(id))}</h2><p>${esc(l?.client||'')}</p>
-   <p class="notice">Un capo iniziale. Se il primo è non conforme, controlla altri due capi: massimo tre distinti per lotto (o tutti, se il lotto ne contiene meno). I capi non conformi devono essere sistemati e ricontrollati. Se i dati dei capi cambiano e i campioni precedenti sono già usciti, puoi controllare un altro capo rimasto, sempre entro tre distinti per lotto.</p>
+   <p class="notice">Un capo iniziale. Se il primo è non conforme, controlla altri due capi. Il campionamento prevede al massimo tre capi distinti per lotto. I campioni non conformi devono essere sistemati e ricontrollati.</p>
    <p>${q.eligible.length} capi pronti al controllo · ${remaining.filter(r=>!r.held&&q.released.includes(r.code)).length} autorizzati all’uscita.</p>
    ${remaining.some(r=>r.held)?`<p class="notice">Trattenuti in lavanderia · ${remaining.filter(r=>r.held).map(r=>esc(codeLabel(r.code))).join(', ')}. Il controllo qualità non rimuove il blocco.</p>`:''}
    ${samples.length?`<h3>Campioni registrati: ${samples.length} / ${target}</h3><ul>${samples.map((s,i)=>`<li>Capo ${i+1} · <b>${esc(codeLabel(s.code))}</b>: ${outcome(s.outcome)}${s.outcome==='fail'&&userCan('lots_work')?(options.some(r=>r.code===s.code)?` <button type="button" class="btn secondary" data-quality-recheck="${esc(s.code)}">Ricontrolla capo sistemato</button>`:' · Completa le lavorazioni e gli interventi del capo per ricontrollarlo.'):''}</li>`).join('')}</ul>`:''}
@@ -46,12 +50,23 @@ Q.open=async function(id){
    ${complete?'<p role="status"><b>Controllo conforme già salvato.</b> I prodotti con uscita automatica vengono completati senza un’altra scansione. Per gli altri, continua in Uscita.</p>':''}
    ${userCan('lots_work')?(!q.enabled?'<button type="button" class="btn" id="qualityEnable">Attiva controllo qualità</button>':remaining.length&&!complete?(options.length?`<form id="qualityForm">
    <label class="wide">Capo controllato a campione<select name="sample_code" required><option value="">Seleziona il capo effettivamente controllato</option>${options.map(r=>`<option value="${esc(r.code)}">${esc(codeLabel(r.code))}</option>`).join('')}</select></label>
-   ${Object.entries(labels).map(([k,label])=>`<label>${label}<select name="${k}" required><option value="">Scegli esito</option><option value="ok">Conforme</option><option value="ko">Non conforme</option>${['dry','packing'].includes(k)?'<option value="na">Non applicabile</option>':''}</select></label>`).join('')}
+   ${fieldset}
    <label>Esito di questo capo<select name="outcome" required><option value="">Scegli esito</option><option value="pass">Conforme</option><option value="fail">Non conforme</option></select></label>
    <label class="wide">Note / motivo della non conformità<textarea name="notes" maxlength="2000" rows="3"></textarea></label>
    <label class="wide">Riferimento prova o documento (facoltativo)<input name="evidence" maxlength="1000"></label>
    <p class="wide">Registra solo controlli realmente eseguiti. Questa scheda non certifica risultati microbiologici o particellari.</p>
-   <p class="wide" id="qualityError" role="alert"></p><div class="wide"><button class="btn" type="submit">Registra controllo</button></div></form>`:`<p role="status">${esc(noSampleMessage)}</p>`):''):'<p>Registrazione riservata agli utenti con permesso di lavorare sui lotti.</p>'}
+   <p class="wide" id="qualityError" role="alert"></p><div class="wide"><button class="btn" type="submit">Registra controllo</button></div></form>`:canVerify?'':`<p role="status">${esc(noSampleMessage)}</p>`):''):'<p>Registrazione riservata agli utenti con permesso di lavorare sui lotti.</p>'}
+   ${canVerify?`<h3>Verifica individuale per l’uscita</h3><p>I tre campioni del lotto sono già registrati. Questa verifica riguarda solo il capo selezionato.</p>
+   <form id="qualityIndividualForm">
+    <label class="wide">Capo verificato<select name="item_code" required><option value="">Seleziona il capo verificato</option>${individual.map(code=>`<option value="${esc(code)}"${code===scannedCode?' selected':''}>${esc(qualityCodeLabel(code))}</option>`).join('')}</select></label>
+    ${fieldset}
+    <label>Esito del capo<select name="outcome" required><option value="">Scegli esito</option><option value="pass">Conforme</option><option value="fail">Non conforme</option></select></label>
+    <label class="wide">Nota sulla verifica<textarea name="notes" minlength="3" maxlength="2000" rows="2" required></textarea></label>
+    <label class="wide">Riferimento prova o documento (facoltativo)<input name="evidence" maxlength="1000"></label>
+    <p class="wide" id="qualityIndividualError" role="alert"></p>
+    <div class="wide"><button class="btn" type="submit">Registra verifica del capo</button></div>
+   </form>`:''}
+   ${individualChecks.length?`<details><summary>Verifiche individuali (${individualChecks.length})</summary>${individualChecks.map(c=>`<article class="quality-history"><b>${esc(qualityCodeLabel(c.code))} · ${outcome(c.outcome)}</b><p>${esc(c.actor_name)} · ${esc(date(c.checked_at))}</p><p>${esc(c.notes)}</p></article>`).join('')}</details>`:''}
    ${history(q)}<div class="tools"><button class="btn secondary" type="button" id="qualityReport">Report amministrazione / PDF</button><button type="button" class="btn secondary" onclick="document.querySelector('#modal').close()">Chiudi</button></div>`);
   for(const button of document.querySelectorAll('[data-quality-recheck]'))button.onclick=()=>{const select=$('#qualityForm [name=sample_code]');if(!select)return;select.value=button.dataset.qualityRecheck;select.dispatchEvent(new Event('change',{bubbles:true}));$('#qualityForm').scrollIntoView({block:'start'});};
   $('#qualityReport').onclick=()=>Q.report(id);
@@ -67,6 +82,18 @@ Q.open=async function(id){
     }else{await Q.open(id);notify('Campione salvato. Completa i campioni richiesti e ricontrolla quelli non conformi.');}
    }catch(ex){const error=$('#qualityError');if(error)error.textContent=err(ex);b.disabled=false}
   };
+  if($('#qualityIndividualForm'))$('#qualityIndividualForm').onsubmit=async e=>{
+   e.preventDefault();const button=e.submitter,data=new FormData(e.target),code=data.get('item_code');button.disabled=true;
+   try{
+    await cloudFlush();
+    const saved=await Q.rpc('verify_item',{lot_id:id,revision:q.revision,rows:q.rows,item_code:code,
+     item_fingerprint:q.individual_fingerprints?.[code],outcome:data.get('outcome'),
+     checks:Object.fromEntries(Object.keys(labels).map(k=>[k,data.get(k)])),notes:data.get('notes'),evidence:data.get('evidence')});
+    cloudAccept(await cloudRequest(),false);
+    if(saved.released){$('#modal').close();notify('Capo conforme. Ripeti la scansione in Uscita.');}
+    else{await Q.open(id,code);notify('Verifica salvata. Il capo resta bloccato in Uscita.');}
+   }catch(ex){const error=$('#qualityIndividualError');if(error)error.textContent=err(ex);button.disabled=false}
+  };
  }catch(e){if(ticket===Q.request)show(`<h2>Controllo qualità non caricato</h2><p role="alert">${esc(err(e))}</p><button class="btn secondary" onclick="document.querySelector('#modal').close()">Chiudi</button>`)}
 };
 Q.decorate=function(){if(!current||!cloudUser)return;let host=window.floor?.active?$('#floorLotTools'):$('#app .heading .tools');if(!host)return;for(const [key,text,fn] of [['qualityOpen','Controllo qualità',Q.open],['qualityPdf','Report amministrazione / PDF',Q.report],['repairPdf','Report reparto cucito / PDF',id=>Q.report(id,'repairs')]]){if(document.getElementById(key))continue;const b=document.createElement('button');b.id=key;b.type='button';b.className=window.floor?.active?'floor-button secondary':'btn secondary';b.textContent=text;const id=current.id;b.onclick=()=>fn(id);host.append(b)}};
@@ -77,7 +104,7 @@ async function qualityScanBlocked(code,message,qualityLotId){
  if(window.floor?.active&&window.floor.screen==='lot'&&window.floor.scanBlocked){
   await window.floor.scanBlocked(code,message);
   if(qualityLotId&&current?.id===qualityLotId&&stage==='Uscita'){
-   await Q.open(qualityLotId);
+   await Q.open(qualityLotId,code);
    // Keep queued scans paused while the operator records the quality check.
    const modal=$('#modal');
    if(modal?.open)await new Promise(resolve=>modal.addEventListener('close',resolve,{once:true}));
@@ -108,11 +135,14 @@ checkedProcess=async function(code){
     return await qualityScanBlocked(code,!lotRequiresFolding(row)?'Materasso senza piegatura: completa lavaggio, eventuale asciugatura e interventi aperti. La conformità già registrata resta salvata.':foldingOnly?'Percorso senza lavaggio: manca la conferma di piegatura. Apri Piegatura, conferma il capo e poi torna in Uscita. La conformità già registrata resta salvata.':'Il capo non è pronto per l’uscita: completa lavorazione, piegatura e interventi aperti. La conformità già registrata resta salvata.');
    }
    if(q.enabled&&!q.released.includes(code)){
+    if(q.can_verify_item){
+     return await qualityScanBlocked(code,'Premi HO CAPITO per aprire la verifica individuale del capo. Dopo aver registrato l’esito conforme, ripeti la scansione in Uscita.',id);
+    }
     if(q.can_record_sample===false){
      const reason=q.sample_limit_reached
       ? 'Hai raggiunto il limite di tre campioni e quelli già registrati non sono disponibili per il ricontrollo.'
       : 'Al momento non è disponibile un campione da controllare.';
-     return await qualityScanBlocked(code,'Questo capo non è autorizzato all’uscita. '+reason+' Puoi continuare a scansionare i capi già autorizzati.');
+     return await qualityScanBlocked(code,'Questo capo non è autorizzato all’uscita. '+reason+' Premi HO CAPITO per consultare i controlli.',id);
     }
     const instruction=q.can_record_sample
      ? 'Premi HO CAPITO per aprire Controllo qualità. Registra il controllo eseguito, poi ripeti la scansione in Uscita.'
@@ -162,6 +192,10 @@ Q.adminReportHtml=function(data){
  <section class="card sewing"><h2>2. Interventi eseguiti · Reparto cucito</h2>${table(['Intervento','Tipo conteggio','Pezzi eseguiti','Minuti eseguiti'],[...services.values()].map(s=>[text(s.parts[0]+' · '+s.parts[1]),text(s.parts[2]),badge(s.qty),badge(s.minutes)]))}<p class="hint">Solo interventi consuntivati. Per gli interventi a minuti usare i minuti; per quelli a pezzi usare i pezzi. Le due colonne non si sommano. Gli interventi sono mostrati anche se il capo deve ancora uscire.</p></section>
  <section class="card other"><h2>3. Sostituzioni e rilavaggi</h2>${table(['Operazione','Quantità'],[[text(replacementLabel),badge(replacements)],[text(rewashLabel),badge(rewashes)]])}<p class="hint">Le sostituzioni richieste e i flag di rilavaggio non sono conteggiati. Le sostituzioni indicano i capi sostituiti: non sommarle a un eventuale intervento di sostituzione già riportato sopra.</p></section>
  ${window.ReplacementDispatch?.report(l)||""}
+ ${data.individual_checks?.length?`<section class="card"><h2>Verifiche individuali per l’uscita</h2>${table(
+  ['Codice / tag','Esito','Operatore','Data','Riferimento'],
+  data.individual_checks.map(c=>[products.get(String(c.code))?.barcode||c.code,outcome(c.outcome),c.actor_name,date(c.checked_at),c.evidence||'—'].map(text))
+ )}</section>`:''}
  <section class="notes"><h2>Note</h2>${table(['Codice / tag','Riferimento','Nota'],notes.map(n=>n.map(text)))}</section>
  <footer>Quantità per l’amministrazione: applicare prezzi e condizioni del contratto. Questo riepilogo non è una fattura.<br>Generato il ${text(date(data.generated_at))} · ${text(data.generated_by)} · Revisione ${text(data.data_revision)}</footer></html>`;
 };

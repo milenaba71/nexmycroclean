@@ -68,6 +68,34 @@ assert.deepEqual(capped.released,['covered']);
 assert.deepEqual(capped.sample_candidates,[]);
 assert.equal((await read154({scan_code:'late'})).can_record_sample,false);
 assert.deepEqual((await read154({scan_code:'covered'})).released,['covered']);
+await pg.exec(fs.readFileSync('supabase/migrations/20261223171048_quality_individual_exit_verification.sql','utf8'));
+await pg.exec("insert into laundry_products values('late','{}'),('other-late','{}')");
+originalRows.push({code:'other-late',state:'In lavorazione',completed:true,processingId:'water'});
+await write154();
+const individual=await read154();
+const verify=(p={})=>call('verify_item',{
+ lot_id:154,revision:individual.revision,rows:individual.rows,item_code:'late',
+ item_fingerprint:individual.individual_fingerprints.late,outcome:'pass',
+ checks,notes:'Verifica dopo la lavorazione',...p
+});
+assert.equal((await read154({scan_code:'late'})).can_verify_item,true);
+await assert.rejects(()=>call('record',{lot_id:154,revision:individual.revision,rows:individual.rows,sample_code:'late',outcome:'pass',checks}),/QUALITY_SAMPLE_LIMIT/);
+await assert.rejects(()=>verify({item_fingerprint:'obsoleto'}),/REVISION_CONFLICT/);
+await pg.exec("set test.denied='yes'");
+await assert.rejects(()=>verify(),/PERMISSION_DENIED/);
+await pg.exec("set test.denied='no'");
+assert.equal((await verify({outcome:'fail',checks:{...checks,clean:'ko'},notes:'Macchia sul capo'})).released,false);
+assert.equal((await verify()).released,true);
+assert.equal((await verify()).released,true,'same submission can be retried');
+const afterIndividual=await read154();
+assert.equal(afterIndividual.samples.length,3);
+assert.deepEqual(afterIndividual.checks,individual.checks);
+assert.equal(afterIndividual.individual_checks.length,2);
+assert.deepEqual((await read154({scan_code:'late'})).released,['late']);
+assert.deepEqual((await read154({scan_code:'other-late'})).released,[]);
+originalRows.find(r=>r.code==='late').repairWork=[{name:'Lavorazione successiva'}];
+await write154();
+assert.deepEqual((await read154({scan_code:'late'})).released,[],'further processing invalidates the individual release');
 // The helper is private; clients cannot invoke it to change sampling decisions.
 for(const role of ['anon','authenticated'])assert.equal((await pg.query("select has_function_privilege($1,'laundry_private.quality_additional_sample_allowed(bigint,jsonb,jsonb,boolean)','EXECUTE') ok",[role])).rows[0].ok,false);
 await pg.close();console.log('PASS regression: 9/12 exited, changed remaining codes selectable, actual control required, original history preserved, failure expansion, no fourth sample, permissions, concurrency and final exit guard');})().catch(e=>{console.error(e);process.exit(1)});

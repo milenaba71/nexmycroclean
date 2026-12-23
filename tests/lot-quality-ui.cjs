@@ -8,15 +8,38 @@ await page.addScriptTag({path:'lot-quality.js'});await page.evaluate(()=>{curren
 await page.evaluate(()=>{
  if($('#modal').open)$('#modal').close();
  current.rows.push({code:'00002',state:'In lavorazione'});
+ q.rows=[...current.rows];q.sample_candidates=[];
+ q.samples=['a','b','c'].map(code=>({code,outcome:'pass'}));q.sample_target=3;
  q.eligible=['00001','00002'];q.released=['00002'];
  q.can_record_sample=false;q.sample_limit_reached=true;
  window.floor={active:true,screen:'lot',scanBlocked:async(_,message)=>{window.blockedReason=message}};
 });
-assert.match(await page.evaluate(()=>checkedProcess('00001')),/limite di tre campioni/);
-assert.equal(await page.evaluate(()=>$('#modal').open),false,'scan keeps the operator on Uscita');
+await page.evaluate(()=>{window.blockedScan=checkedProcess('00001')});
+await page.getByText(/raggiunto il limite di tre campioni/).waitFor();
+await page.locator('#modal').evaluate(d=>d.close());
+assert.match(await page.evaluate(()=>blockedScan),/limite di tre campioni/);
 assert.equal(await page.evaluate(()=>!!window.scanMutated),false,'quality-blocked product is not registered');
 assert.equal(await page.evaluate(()=>checkedProcess('00002')),null);
 assert.equal(await page.evaluate(()=>window.scanMutated),true,'another authorized product can still exit');
+await page.evaluate(()=>{
+ q.can_verify_item=true;q.individual_candidates=['00001'];q.individual_fingerprints={'00001':'individual-fingerprint'};
+ const rpc=appSupabase.rpc;
+ appSupabase.rpc=async(name,p)=>{
+  if(p.p_action!=='verify_item')return rpc(name,p);
+  window.verified=p.p;q.released.push(p.p.item_code);return {data:{released:true}};
+ };
+ window.individualScan=checkedProcess('00001');
+});
+const individualForm=page.locator('#qualityIndividualForm');
+await individualForm.waitFor();
+assert.equal(await individualForm.locator('[name=item_code]').inputValue(),'00001');
+for(const name of ['clean','dry','integrity','identity','packing'])await individualForm.locator(`[name=${name}]`).selectOption('ok');
+await individualForm.locator('[name=outcome]').selectOption('pass');
+await individualForm.locator('[name=notes]').fill('Controllato dopo la riparazione');
+await individualForm.getByRole('button',{name:'Registra verifica del capo'}).click();
+assert.match(await page.evaluate(()=>individualScan),/verifica individuale/);
+assert.equal(await page.evaluate(()=>verified.item_fingerprint),'individual-fingerprint');
+assert.equal(await page.evaluate(()=>checkedProcess('00001')),null);
 await page.evaluate(()=>{delete window.floor});
 await page.evaluate(()=>{userCan=()=>false});await page.evaluate(()=>LotQuality.open(1));assert.equal(await page.locator('#qualityForm').count(),0);
 const report=await page.evaluate(()=>LotQuality.reportHtml(window.reportFixture={lot:{id:1,client:'Cliente & prova <script>alert(1)</script>',date:'2026-10-30',colli:2,rows:Array.from({length:45},(_,i)=>({code:String(i).padStart(5,'0'),state:i<30?'Uscito':i===30?'Dismesso':'In lavorazione',processingName:'Lavaggio ad acqua',completed:true,notes:'Nota di controllo',repairWork:i===1?[{name:'Cucitura',unit:'piece',quantity:2,costMills:1250,minutesHundredths:650,completedBy:'Operatore',completedAt:'2026-10-30T10:00:00Z'}]:[]})),events:[{time:'30/10/2026 10:00',action:'Piegatura completata',actor:'Operatore',code:'00001'}]},products:Array.from({length:45},(_,i)=>({id:String(i).padStart(5,'0'),barcode:String(i).padStart(8,'0'),type:'Camice',size:'M',dept:'Reparto esempio',name:'Utilizzatore esempio'})),generated_at:'2026-10-30T12:00:00Z',generated_by:'Test',data_revision:7,enabled:true,checks:[{outcome:'pass',checked_at:'2026-10-30T11:00:00Z',actor_name:'Controllore',sample_count:10,checks:{clean:'ok',dry:'ok',integrity:'ok',identity:'ok',packing:'ok'},notes:'Controllo a campione',evidence:'Prova interna 123'}]}));
