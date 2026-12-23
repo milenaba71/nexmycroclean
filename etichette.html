@@ -6,6 +6,7 @@
 <link rel="icon" type="image/png" href="assets/nex-mycroclean.png"><link rel="apple-touch-icon" href="assets/nex-mycroclean.png"><title>NEX Mycroclean – Stampa Etichette</title>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="vendor/bwip-datamatrix-4.11.4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.0/tesseract.min.js"></script>
 <style>
@@ -65,6 +66,7 @@
   #toolbar .mycro-select-hint { margin:0; }
   .toolbar-note, #labelCloudStatus, #logoName { color:var(--toolbar-muted); font-size:13px; line-height:1.4; }
   .toolbar-note { display:block; margin-top:8px; }
+  #dataMatrixStatus[hidden] { display:none; }
   #labelCloudStatus { display:block; margin-top:8px; overflow-wrap:anywhere; }
   #logoName { display:block; margin-top:8px; overflow-wrap:anywhere; }
   #toggles { display:flex; flex-wrap:wrap; gap:5px; }
@@ -120,7 +122,7 @@
             display:grid; gap:3mm; align-content:start; box-shadow:0 3px 14px rgba(0,0,0,.12); }
   .et { position:relative; border:1px solid #cbd5e1; border-radius:2mm; overflow:hidden; page-break-inside:avoid; break-inside:avoid; }
   .el { position:absolute; }
-  .el .qrbox svg, .el .bcbox svg { display:block; }
+  .el .qrbox svg, .el .bcbox svg, .el.dmbox svg { display:block; }
   .el.txt { font-size:2.8mm; line-height:1.15; color:#1e293b; white-space:normal; word-break:break-word; overflow:hidden; }
   .el.txt.strong { font-weight:700; color:#0f172a; }
   .el.txt .k { color:#64748b; font-weight:inherit; }
@@ -242,6 +244,7 @@
     <section class="toolbar-section toolbar-wide" aria-labelledby="toolbarFields">
       <h2 id="toolbarFields">Campi in etichetta</h2>
       <div id="toggles"></div>
+      <span class="toolbar-note" id="dataMatrixStatus" role="status" hidden></span>
     </section>
 
     <section class="toolbar-section" aria-labelledby="toolbarElements">
@@ -303,7 +306,7 @@
 <div id="busy">⏳ Conversione PDF in corso…</div>
 
 <div id="grid" style="display:none; padding:12px 18px; background:#fff; border-bottom:1px solid #e2e8f0; overflow:auto; max-height:40vh;">
-  <div style="font-size:13px; color:#475569; margin-bottom:8px;">📝 <b>Modifica dati</b> — correggi o aggiungi i valori. Le etichette si aggiornano subito. (Il barcode usa il campo <b>Codice</b>.)</div>
+  <div style="font-size:13px; color:#475569; margin-bottom:8px;">📝 <b>Modifica dati</b> — correggi o aggiungi i valori. Le etichette si aggiornano subito. Barcode, QR e Data Matrix usano il campo <b>Codice</b>.</div>
   <div id="gridWrap"></div>
 </div>
 
@@ -314,10 +317,11 @@
 if(window.pdfjsLib){ pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }
 
 // ===== campi =====
-// kind: qr | bc | taglia | logo | text
+// kind: qr | bc | datamatrix | taglia | logo | text
 var FIELDS = [
   { key:'qr',       lab:'QR',        kind:'qr',     on:true,  x:2,  y:4 },
   { key:'bc',       lab:'Barcode',   kind:'bc',     on:true,  x:2,  y:60 },
+  { key:'datamatrix', lab:'Data Matrix', kind:'datamatrix', on:false, x:52, y:60 },
   { key:'cod',      lab:'Codice',    kind:'text',   on:true,  strong:true, x:38, y:4,  cols:['codice','CODICE'] },
   { key:'nome',     lab:'Nome',      kind:'text',   on:true,  strong:true, x:38, y:17, cols:['fullname','NOME E COGNOME','nome cognome','nome e cognome','nome','cognome'] },
   { key:'cliente',  lab:'Azienda',   kind:'text',   on:true,  x:38, y:30, cols:['azienda','AZIENDA','cliente','client'] },
@@ -429,6 +433,7 @@ function applyPreset(p){
   CARE_ICONS=normalizeCareIcons(p.careIcons);
   if(p.freetexts) FREETEXTS=JSON.parse(JSON.stringify(p.freetexts));
   if(p.fields) FIELDS.forEach(function(f){ var cb=document.getElementById('f_'+f.key); if(cb && p.fields[f.key]!==undefined) cb.checked=p.fields[f.key]; });
+  document.getElementById('f_datamatrix').checked = p.fields?.datamatrix === true;
   if(typeof p.logo==='string'){ LOGO=p.logo; document.getElementById('logoName').textContent=LOGO?'(logo dal layout)':''; }
   if(p.format) document.getElementById('formato').value=p.format;
   if(p.perRiga) document.getElementById('perRiga').value=p.perRiga;
@@ -605,6 +610,23 @@ function buildLabel(row, hmm, largMm){
       }catch(e){}
       place(bd,'bc');
     }
+    else if(f.kind==='datamatrix'){
+      var value=row.__labelPreview?'PROVA-001':codice;
+      try{
+        if(!value) throw Error('Missing product code');
+        var dm=document.createElement('div'); dm.className='dmbox';
+        dm.innerHTML=labelDataMatrix.svg(value);
+        var symbol=dm.firstElementChild;
+        var size=Math.min(14,largMm*0.22,hmm*0.33)+'mm';
+        symbol.style.width=size; symbol.style.height=size;
+        symbol.setAttribute('shape-rendering','crispEdges');
+        symbol.setAttribute('role','img');
+        symbol.setAttribute('aria-label','Data Matrix: '+value);
+        place(dm,f.key);
+      }catch(error){
+        et.dataset.datamatrixError='true';
+      }
+    }
     else if(f.kind==='taglia'){
       var v=fieldValue(f,row); if(!v) return;
       var tg=document.createElement('div'); tg.className='taglia';
@@ -651,8 +673,16 @@ function render(){
   setTimeout(updateFsCtl,0);
   var out=document.getElementById('out'); out.innerHTML=''; out.classList.remove('draft-preview');
   var copie=parseInt(document.getElementById('copie').value,10)||1;
+  var showDataMatrix=document.getElementById('f_datamatrix').checked;
+  var dataMatrixStatus=document.getElementById('dataMatrixStatus');
+  dataMatrixStatus.hidden=true;
+  document.getElementById('btnPrint').disabled=false;
 
   if(MODE==='pdfimg'){
+    if(showDataMatrix){
+      dataMatrixStatus.textContent='Per aggiungere un Data Matrix servono prodotti o un file con i codici.';
+      dataMatrixStatus.hidden=false;
+    }
     if(!PDFIMG.length){ document.getElementById('count').textContent=''; return; }
     var imgs=[]; for(var i=0;i<PDFIMG.length;i++){ for(var c=0;c<copie;c++) imgs.push(PDFIMG[i]); }
     if(document.getElementById('formato').value==='rotolo') renderImagesRotolo(out, imgs);
@@ -661,10 +691,11 @@ function render(){
   }
 
   if(!ROWS.length){
-    if(EDIT && CARE_ICONS.length){
+    if(EDIT && (CARE_ICONS.length || showDataMatrix)){
+      var sample=[{__labelPreview:true}];
       out.classList.add('draft-preview');
-      if(document.getElementById('formato').value==='rotolo') renderRotolo(out,[{}]);
-      else renderA4(out,[{}]);
+      if(document.getElementById('formato').value==='rotolo') renderRotolo(out,sample);
+      else renderA4(out,sample);
       document.getElementById('count').textContent='Anteprima del layout';
     } else document.getElementById('count').textContent='';
     return;
@@ -686,6 +717,11 @@ function render(){
   var items=[]; for(var j=0;j<base.length;j++){ for(var c2=0;c2<copie;c2++) items.push(base[j]); }
   if(document.getElementById('formato').value==='rotolo') renderRotolo(out, items);
   else renderA4(out, items);
+  if(out.querySelector('[data-datamatrix-error]')){
+    dataMatrixStatus.textContent='Data Matrix non generato per una o più etichette. Verifica il campo Codice in Dati.';
+    dataMatrixStatus.hidden=false;
+    document.getElementById('btnPrint').disabled=true;
+  }
 }
 
 // ---- ristampa PDF come immagini (con logo sovrapponibile) ----
