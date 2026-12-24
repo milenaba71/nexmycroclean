@@ -81,7 +81,7 @@ function report({lots=[],state={},routes={},from,to,now=Date.now()}){
    if(row.foldedAt&&!seenFold.has(row.code))record('work',dept,lot,row.code,day(row.foldedAt));
    if(row.exitRecordedAt&&!seenOut.has(row.code)&&!row.administrativelyClosed)record('out',dept,lot,row.code,day(row.exitRecordedAt));
    for(const work of list(row.repairWork))record('work','sewing',lot,row.code,day(work.completedAt));
-   if(!lot.archived&&pending(row)){if(row.rewashPending||(row.rewash&&!row.completed&&!row.washed))pendingRewash++;if(row.discard||row.discardForReturn)pendingDiscard++;}
+   if(!lot.archived&&pending(row)){if(row.rewashPending)pendingRewash++;if(row.discard||row.discardForReturn)pendingDiscard++;}
   }
  }
  const timeRows=[],types=new Map([...list(state.types),...list(state.plan?.lotTypes)].map(t=>[t.id,t]));let running=0;

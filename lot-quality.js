@@ -120,7 +120,14 @@ checkedProcess=async function(code){
   const garment=db.garments.find(g=>g.id===code);
   if(customerDiscardReturnCandidate(row,garment))return beforeQualityScan.apply(this,arguments);
   const id=current.id;
-  try{await cloudFlush();const q=await Q.rpc('read',{lot_id:id,scan_code:code});
+  try{
+   if(row.rewashPending){
+    const pending=await promptExitRewash(code);
+    if(pending)return pending;
+    if(customerDiscardReturnCandidate(current.rows.find(item=>item.code===code),db.garments.find(item=>item.id===code)))
+     return beforeQualityScan.apply(this,arguments);
+   }
+   await cloudFlush();const q=await Q.rpc('read',{lot_id:id,scan_code:code});
    if(current?.id!==id||stage!=='Uscita')return 'Schermata cambiata: scansione non registrata.';
    if(q.enabled&&!q.eligible.includes(code)){
     // The operator may have opened the lot before this garment exited on another station.
@@ -132,6 +139,11 @@ checkedProcess=async function(code){
     }
     const row=current.rows.find(r=>r.code===code);
     const foldingOnly=row&&lotRequiresFolding(row)&&row.washRequired===false&&!row.washBatchId&&row.processingId&&!row.completed&&!['repair','relabel','verify','rewashPending','discardReview','replacement'].some(k=>row[k]);
+    if(savedLot?.rows.some(item=>item.code===code&&item.rewashPending)&&!row?.rewashPending){
+     cloudAccept(shared,false);
+     if(current?.rows.some(item=>item.code===code&&item.rewashPending))return checkedProcess(code);
+    }
+    if(row?.rewashPending)return qualityScanBlocked(code,rewashPendingMessage);
     return await qualityScanBlocked(code,!lotRequiresFolding(row)?'Materasso senza piegatura: completa lavaggio, eventuale asciugatura e interventi aperti. La conformità già registrata resta salvata.':foldingOnly?'Percorso senza lavaggio: manca la conferma di piegatura. Apri Piegatura, conferma il capo e poi torna in Uscita. La conformità già registrata resta salvata.':'Il capo non è pronto per l’uscita: completa lavorazione, piegatura e interventi aperti. La conformità già registrata resta salvata.');
    }
    if(q.enabled&&!q.released.includes(code)){
@@ -162,7 +174,7 @@ Q.adminReportHtml=function(data){
  const text=v=>esc(String(v??'—')), num=v=>Number(v||0).toLocaleString('it-IT'), positive=v=>Math.max(0,Number(v)||0);
  const badge=v=>`<span class="qty ${v>0?'green':'zero'}">${text(num(v))}</span>`;
  const table=(heads,items)=>`<table><thead><tr>${heads.map(h=>`<th>${text(h)}</th>`).join('')}</tr></thead><tbody>${items.length?items.map(c=>`<tr>${c.map(v=>`<td>${v}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${heads.length}">Nessuna quantità registrata</td></tr>`}</tbody></table>`;
- const groups=new Map(), services=new Map(), notes=[];
+ const groups=new Map(), services=new Map(), notes=[], rewashed=[];
  let out=0,replacements=0,rewashes=0;
  for(const r of rows){
   const g=products.get(String(r.code))||{};
@@ -171,6 +183,7 @@ Q.adminReportHtml=function(data){
    if(!groups.has(key))groups.set(key,{parts,qty:0});groups.get(key).qty++;
    rewashes+=positive(r.rewashCycles);
   }
+  if(positive(r.rewashCycles))rewashed.push([text(g.barcode||r.code),'RILAVATO',text(r.state),badge(r.rewashCycles)]);
   if(r.replacedBy||(r.disposition==='replace'&&r.lifecycleClosed))replacements++;
   for(const w of r.repairWork||[]){
    const kind={repair:'Riparazione',relabel:'Etichettatura',verify:'Verifica',replacement:'Sostituzione'}[w.kind]||'Intervento';
@@ -190,7 +203,7 @@ Q.adminReportHtml=function(data){
  <div class="summary">${badge(out)} <b>Prodotti usciti da fatturare</b></div><p class="hint">${remaining?`${remaining} prodotti ancora da riconsegnare: esclusi dalle quantità dei prodotti da fatturare.`:'Nessun prodotto ancora da riconsegnare.'} Entrati: ${rows.length}. Il bollino verde indica quantità registrate, non richieste da eseguire.</p>
  <section class="card"><h2>1. Prodotti usciti</h2>${table(['Tipo prodotto','Taglia / reparto','Lavaggio / lavorazione','Quantità da fatturare'],[...groups.values()].map(g=>[text(g.parts[0]),text(g.parts[1]+' / '+g.parts[2]),text(g.parts[3]),badge(g.qty)]))}</section>
  <section class="card sewing"><h2>2. Interventi eseguiti · Reparto cucito</h2>${table(['Intervento','Tipo conteggio','Pezzi eseguiti','Minuti eseguiti'],[...services.values()].map(s=>[text(s.parts[0]+' · '+s.parts[1]),text(s.parts[2]),badge(s.qty),badge(s.minutes)]))}<p class="hint">Solo interventi consuntivati. Per gli interventi a minuti usare i minuti; per quelli a pezzi usare i pezzi. Le due colonne non si sommano. Gli interventi sono mostrati anche se il capo deve ancora uscire.</p></section>
- <section class="card other"><h2>3. Sostituzioni e rilavaggi</h2>${table(['Operazione','Quantità'],[[text(replacementLabel),badge(replacements)],[text(rewashLabel),badge(rewashes)]])}<p class="hint">Le sostituzioni richieste e i flag di rilavaggio non sono conteggiati. Le sostituzioni indicano i capi sostituiti: non sommarle a un eventuale intervento di sostituzione già riportato sopra.</p></section>
+ <section class="card other"><h2>3. Sostituzioni e rilavaggi</h2>${table(['Operazione','Quantità'],[[text(replacementLabel),badge(replacements)],[text(rewashLabel),badge(rewashes)]])}<p class="hint">Le sostituzioni richieste e i flag di rilavaggio non sono conteggiati. Le sostituzioni indicano i capi sostituiti: non sommarle a un eventuale intervento di sostituzione già riportato sopra.</p>${rewashed.length?table(['Codice / tag','Segnalazione storica','Stato del capo','Cicli completati'],rewashed):''}</section>
  ${window.ReplacementDispatch?.report(l)||""}
  ${data.individual_checks?.length?`<section class="card"><h2>Verifiche individuali per l’uscita</h2>${table(
   ['Codice / tag','Esito','Operatore','Data','Riferimento'],
