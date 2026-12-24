@@ -1,5 +1,6 @@
 function userCan(cap){if(!cloudUser)return false;if(cap==='assistant_train')return cloudUser.isSuperAdmin===true||cloudUser.role==='admin'&&cloudUser.permissions?.assistant_train===true;if(cap==='assistant_edit')return cloudUser.isSuperAdmin===true||cloudUser.permissions?.assistant_edit===true;if(cap==='planning_delete'&&cloudUser.role!=='admin')return false;if(cloudUser.isSuperAdmin)return true;return cloudUser.permissions?cloudUser.permissions[cap]===true:cloudUser.role==='admin'||cloudUser.role==='operator'&&['lots_work','lots_create','production_execute','tickets_manage'].includes(cap)}
 let cloudRevision=0,cloudUser=null,cloudBase=null,cloudBusy=false,cloudStopped=false,cloudQueue=[],cloudLocalBackup=null;
+let cloudObservedRevision=0;
 const cloudEntities=['garments','clientRecords','processing','lots'];
 const clone=x=>JSON.parse(JSON.stringify(x));
 async function cloudRequest(action,payload){const {data,error}=await authRpcResult(()=>{
@@ -64,7 +65,8 @@ function cloudMergeSavedLots(submitted,local,savedLots){
   const base=before.get(String(remote.id)),index=result.lots.findIndex(l=>String(l.id)===String(remote.id));
   if(!base||index<0)continue;
   const merged=cloudMergeValue(base,result.lots[index],remote,['lots',String(remote.id)]);
-  result.lots[index]=merged;
+  // The working copy, queue and confirmed baseline must not share mutable rows.
+  result.lots[index]=clone(merged);
  }
  return result;
 }
@@ -73,7 +75,9 @@ async function cloudSaveSnapshot(snapshot){
  for(let attempt=0;;attempt++){
   const changes=cloudDelta(snapshot);
   if(!Object.keys(changes).length)return snapshot;
-  try{
+  // A version read is a hint, not a replacement for the snapshot used by the merge.
+  const knownStale=attempt===0&&cloudObservedRevision>cloudRevision&&cloudRevision>=0;
+  if(!knownStale)try{
    const result=await cloudRequest('save',{revision:cloudRevision,changes});checkSession();
    cloudRevision=result.revision;
    if(result.savedLots?.length){
@@ -87,27 +91,27 @@ async function cloudSaveSnapshot(snapshot){
    return snapshot;
   }catch(e){
    if(e.status!==409||attempt>=8)throw e;
-   // A concurrent write can also invalidate the product read used for the rebase.
-   // Retry the read inside the existing budget before attempting another save.
-   let remote;
-   for(;;){
-    checkSession();
-    try{remote=await cloudReadForRebase(snapshot);break}
-    catch(readError){
-     if(readError.status!==409||++attempt>=8)throw readError;
-     await new Promise(resolve=>setTimeout(resolve,30*attempt+Math.random()*40));
-    }
-   }
-   checkSession();
-   const next=cloudRebaseSnapshot(cloudBase,snapshot,remote.db);
-   const working=cloudRebaseSnapshot(cloudBase,db,remote.db);
-   const queued=cloudQueue.map(x=>cloudRebaseSnapshot(cloudBase,x,remote.db));
-   const lotId=current?.id;
-   snapshot=next;db=working;cloudQueue=queued;
-   cloudBase=clone(remote.db);cloudRevision=remote.revision;cloudUser=remote.user;
-   current=lotId?db.lots.find(l=>l.id===lotId)||null:null;
-   cloudPersistPending();
   }
+  // A concurrent write can also invalidate the product read used for the rebase.
+  // Retry the read inside the existing budget before attempting another save.
+  let remote;
+  for(;;){
+   checkSession();
+   try{remote=await cloudReadForRebase(snapshot);break}
+   catch(readError){
+    if(readError.status!==409||++attempt>=8)throw readError;
+    await new Promise(resolve=>setTimeout(resolve,30*attempt+Math.random()*40));
+   }
+  }
+  checkSession();
+  const next=cloudRebaseSnapshot(cloudBase,snapshot,remote.db);
+  const working=cloudRebaseSnapshot(cloudBase,db,remote.db);
+  const queued=cloudQueue.map(x=>cloudRebaseSnapshot(cloudBase,x,remote.db));
+  const lotId=current?.id;
+  snapshot=next;db=working;cloudQueue=queued;
+  cloudBase=clone(remote.db);cloudRevision=remote.revision;cloudUser=remote.user;
+  current=lotId?db.lots.find(l=>l.id===lotId)||null:null;
+  cloudPersistPending();
  }
 }
 async function cloudReadForRebase(snapshot){
@@ -270,6 +274,8 @@ async function cloudCheckView(){
  cloudCheckingVersion=true;
  try{
   const version=await cloudRequest('version',{});
+  if(attempt===cloudBootAttempt&&cloudUser?.email===session&&Number.isSafeInteger(version.revision))
+   cloudObservedRevision=Math.max(cloudObservedRevision,version.revision);
   if(!sameView())return;
   const remoteUser=version.user;
   const previousPermissions=cloudUser.permissions;
@@ -290,7 +296,15 @@ async function cloudCheckView(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloudPoll)void cloudCheckView()});
 window.addEventListener('focus',()=>{if(cloudPoll)void cloudCheckView()});
-window.addEventListener('online',()=>{if(cloudStopped&&!cloudDrain.error?.conflict&&cloudQueue.length)void cloudRetrySave()});
+window.addEventListener('online',()=>{
+ if(!cloudUser)return;
+ if(cloudStopped){
+  if(!cloudDrain.error?.conflict&&cloudQueue.length)void cloudRetrySave();
+  return;
+ }
+ if(typeof scanQueue!=='undefined'&&scanQueue.length&&current?.id===scanQueue[0].lotId&&stage===scanQueue[0].phase)
+  void drainBarcodeQueue();
+});
 window.addEventListener('beforeunload',event=>{if(cloudBusy||cloudQueue.length||cloudStopped||(typeof scanQueue!=='undefined'&&scanQueue.length)||(typeof scanningBatch!=='undefined'&&scanningBatch)){cloudPersistPending();event.preventDefault();event.returnValue=''}});
 async function cloudBoot(){
  const attempt=++cloudBootAttempt;let controller,timer;
@@ -309,7 +323,7 @@ async function cloudBoot(){
   if(attempt!==cloudBootAttempt)return;
   while(cloudBusy)await new Promise(r=>setTimeout(r,80));
   if(attempt!==cloudBootAttempt)return;
-  cloudQueue=[];cloudStopped=false;cloudAccept(result);cloudOfferRecovery();
+  cloudQueue=[];cloudStopped=false;cloudObservedRevision=result.revision;cloudAccept(result);cloudOfferRecovery();
   cloudPoll=setInterval(cloudCheckView,5000);
  }catch(e){if(attempt===cloudBootAttempt)cloudBootError(controller?.signal.aborted?'Il collegamento sta impiegando troppo tempo. Riprova oppure accedi di nuovo.':e.message)}finally{clearTimeout(timer)}
 }

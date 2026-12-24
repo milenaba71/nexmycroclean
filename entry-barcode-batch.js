@@ -6,9 +6,29 @@
  const owner=()=>String(cloudUser?.email||'');
  const key=(email,lot)=>prefix+encodeURIComponent(email.toLowerCase())+':'+lot;
  const valid=()=>!!current&&stage==='Entrata'&&!current.archived&&!!owner()&&userCan('lots_work')&&lotWritable();
- const get=(lotId=current?.id)=>JSON.parse(localStorage.getItem(key(owner(),lotId))||'null');
+ function get(lotId=current?.id,batchId){
+  const scope=key(owner(),lotId);
+  const selected=batchId||sessionStorage.getItem(scope);
+  const draft=selected&&localStorage.getItem(scope+':'+selected);
+  if(draft)return JSON.parse(draft);
+  // An older unfinished list is still available for review or resume.
+  const legacy=JSON.parse(localStorage.getItem(scope)||'null');
+  if(!legacy||(selected&&legacy.id!==selected))return null;
+  const recovered=localStorage.getItem(scope+':'+legacy.id);
+  return recovered?JSON.parse(recovered):legacy;
+ }
  const productView=()=>!current&&window.floor?.active&&window.floor.screen==='products';
- const put=batch=>localStorage.setItem(key(batch.owner,batch.lotId),JSON.stringify(batch));
+ function put(batch){
+  const scope=key(batch.owner,batch.lotId);
+  const previous=sessionStorage.getItem(scope);
+  localStorage.setItem(scope+':'+batch.id,JSON.stringify(batch));
+  sessionStorage.setItem(scope,batch.id);
+  if(previous&&previous!==batch.id)try{
+   const oldKey=scope+':'+previous;
+   const oldBatch=JSON.parse(localStorage.getItem(oldKey)||'null');
+   if(oldBatch?.items?.every(item=>item.state==='confirmed'))localStorage.removeItem(oldKey);
+  }catch{/* Old completed summaries do not affect the current list. */}
+ }
  const codesFrom=text=>String(text).split(/[\r\n\t]+/).map(x=>x.trim()).filter(Boolean);
  function appendCodes(codes,raw){
   let repeated=0,invalid=0,overflow=0;
@@ -45,7 +65,7 @@
  B.mark=function(job,state,error){
   if(!job.entryBatchId||!owner()||job.batchEntryChoice?.owner!==owner())return false;
   try{
-   const batch=JSON.parse(localStorage.getItem(key(owner(),job.lotId))||'null');
+   const batch=get(job.lotId,job.entryBatchId);
    if(batch?.id!==job.entryBatchId)return false;
    const item=batch.items.find(x=>x.id===job.reviewId);if(!item)return false;
    if(state==='sent'&&item.state!=='queued')return false;

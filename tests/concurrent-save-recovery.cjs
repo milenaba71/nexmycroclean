@@ -56,6 +56,35 @@ const tick=()=>new Promise(r=>setTimeout(r,0));async function settle(w){for(let 
  const ns=server(),na=app(ns);ns.drop=true;na.w.eval("db.garments.push({id:'new',name:'new product'});save()");await settle(na.w);const nj=na.w.sessionStorage.getItem('mycro-pending-v1:a@test.invalid');na.close();const nb=app(ns);nb.w.sessionStorage.setItem('mycro-pending-v1:a@test.invalid',nj);nb.w.cloudOfferRecovery();await nb.w.cloudRetrySave();assert.equal(ns.saves,1);assert.equal(ns.db.garments.filter(r=>r.id==='new').length,1);assert.equal(nb.w.eval('cloudRevision'),ns.revision);nb.close();
  // Ten simultaneous operators updating separate rows retain every edit.
  const many=server();many.db.lots[0].rows=Array.from({length:10},(_,i)=>({code:String(i),completed:false}));const clients=Array.from({length:10},()=>app(many));clients.forEach((c,i)=>c.w.eval(`db.lots[0].rows[${i}].completed=true;save()`));await Promise.all(clients.map(c=>settle(c.w)));for(const c of clients)if(c.w.eval('cloudStopped'))await c.w.cloudRetrySave();assert(many.db.lots[0].rows.every(r=>r.completed));for(const c of clients)c.close();
+ // A newer revision already observed by polling is reconciled before sending a write.
+ const running=server(),stats={conflicts:0,recovered:0,stopped:0};
+ const browser1=app(running),browser2=app(running);
+ browser2.w.cloudRequest=async(action,arg)=>{
+  try{return await running.request(action,arg)}
+  catch(error){if(error.status===409)stats.conflicts++;throw error}
+ };
+ browser1.w.eval("db.garments[0].name='anagrafica aggiornata';save()");
+ await settle(browser1.w);
+ browser2.w.eval(`cloudObservedRevision=${running.revision};db.lots[0].rows[0].completed=true;save()`);
+ await settle(browser2.w);
+ assert.equal(stats.conflicts,0);
+ assert.equal(running.db.garments[0].name,'anagrafica aggiornata');
+ assert.equal(running.db.lots[0].rows[0].completed,true);
+ assert(browser2.w.eval('db.lots[0]!==cloudBase.lots[0] && db.lots[0].rows[0]!==cloudBase.lots[0].rows[0]'));
+ await running.request('save',{revision:running.revision,changes:{lots:[
+  {...clone(running.db.lots[0]),rows:running.db.lots[0].rows.map((row,index)=>index===1?{...row,completed:true}:row)}
+ ]}});
+ browser2.w.eval("db.lots[0].notes='nota indipendente';save()");
+ await settle(browser2.w);
+ assert.equal(stats.conflicts,1);assert.equal(running.db.lots[0].notes,'nota indipendente');
+ if(!browser2.w.eval('cloudStopped'))stats.recovered++;
+ await running.request('save',{revision:running.revision,changes:{garments:[{...running.db.garments[0],name:'primo valore'}]}});
+ browser2.w.eval("db.garments[0].name='secondo valore';save()");await settle(browser2.w);
+ assert.equal(stats.conflicts,2);assert.equal(running.db.garments[0].name,'primo valore');
+ if(browser2.w.eval('cloudStopped'))stats.stopped++;
+ assert.deepEqual(stats,{conflicts:2,recovered:1,stopped:1});
+ browser1.close();browser2.close();
+ console.log('Same-account saves',JSON.stringify({prevented:1,...stats}));
  for(const x of [a,b,d,e,f,g])x.close();
  console.log('PASS concurrent rows/events/history, protected DOM/focus/modal, failed queue retention, reload recovery, user isolation, acknowledgement loss, explicit conflict choice, compact product hydration and unchanged counters');
 })().catch(e=>{console.error(e);process.exit(1)});

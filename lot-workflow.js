@@ -115,11 +115,19 @@ scanCode=function(){clearTimeout(scanTimer);let input=$('#scan');if(!input?.valu
 // Keep each dispatched scan separately until the server confirms the operation.
 function scanReviewPrefix(){return 'mycro-scan-review-v1:'+encodeURIComponent(String(cloudUser?.email||'').toLowerCase())+':'}
 function scanReviewKey(job){return scanReviewPrefix()+job.reviewId}
+function scanReviewTab(){
+ try{
+  const key='mycro-scan-tab-v1',saved=sessionStorage.getItem(key);
+  if(saved)return saved;
+  const id=crypto.randomUUID();
+  sessionStorage.setItem(key,id);return id;
+ }catch{return null;}
+}
 function scanReviewRecords(lotId){
  if(!cloudUser?.email)return [];
- const items=[];
+ const items=[],tab=scanReviewTab();
  try{for(let n=0;n<localStorage.length;n++){const key=localStorage.key(n);if(!key?.startsWith(scanReviewPrefix()))continue;
-  const item=JSON.parse(localStorage.getItem(key));if(item?.job?.lotId===lotId)items.push(item);
+  const item=JSON.parse(localStorage.getItem(key));if(item?.job?.lotId===lotId&&(!item.tab||item.tab===tab))items.push(item);
  }}catch{}
  return items.sort((a,b)=>a.at.localeCompare(b.at));
 }
@@ -128,9 +136,9 @@ function scanReviewBegin(job){
  job.reviewId ||= crypto.randomUUID();
  const key=scanReviewKey(job),previous=localStorage.getItem(key);
  if(previous)return false;
- localStorage.setItem(key,JSON.stringify({job,at:new Date().toISOString(),state:'sent'}));return true;
+ localStorage.setItem(key,JSON.stringify({job,tab:scanReviewTab(),at:new Date().toISOString(),state:'sent'}));return true;
 }
-function scanReviewMark(job,error){localStorage.setItem(scanReviewKey(job),JSON.stringify({job,at:new Date().toISOString(),state:'review',error:String(error)}))}
+function scanReviewMark(job,error){localStorage.setItem(scanReviewKey(job),JSON.stringify({job,tab:scanReviewTab(),at:new Date().toISOString(),state:'review',error:String(error)}))}
 function scanReviewClear(job){localStorage.removeItem(scanReviewKey(job))}
 function scanReviewAcknowledge(id){
  if(scanningBatch||!cloudUser?.email)return;
@@ -150,9 +158,16 @@ async function drainBarcodeQueue(){
  try{
   while(scanQueue.length){
    if(current?.id!==scanQueue[0].lotId||stage!==scanQueue[0].phase){notify('Scansioni conservate: torna al lotto '+scanQueue[0].lotId+' · '+scanQueue[0].phase+' per riprenderle.');break}
-   const job=scanQueue.shift(),owner=cloudUser?.email;let error=null,started=false;
+   if(typeof navigator!=='undefined'&&navigator.onLine===false){
+    notify('Connessione assente. Le scansioni in coda riprenderanno quando torna la rete.');
+    break;
+   }
+   const job=scanQueue.shift(),owner=cloudUser?.email;let error=null,started=false,batchSent=false,dispatched=false;
    activeScanJob=job;if(job.entryBatchId){batchLot=job.lotId;batchOwner=owner;}
-   try{started=scanReviewBegin(job)}catch{
+   try{
+    const locks=typeof navigator==='undefined'?null:navigator.locks;
+    started=job.reviewId&&locks?await locks.request(scanReviewKey(job),()=>cloudUser?.email===owner&&scanReviewBegin(job)):scanReviewBegin(job);
+   }catch{
     scanQueue.unshift(job);activeScanJob=null;cloudStopped=true;cloudPersistPending();
     cloudPendingNotice(Error('Memoria locale non disponibile. Scansione non inviata, conservata in coda finché la pagina rimane aperta.'));break;
    }
@@ -160,14 +175,14 @@ async function drainBarcodeQueue(){
    try{
     if(!started)error='Esito precedente non confermato: verifica il capo prima di ripetere.';
     else if(current?.id!==job.lotId||stage!==job.phase)error='Schermata cambiata: scansione non registrata.';
-    else if(job.entryBatchId&&!window.EntryBarcodeBatch?.mark(job,'sent'))error='Impossibile aggiornare la lista conservata. Nessuna registrazione inviata.';
-    else error=await checkedProcess(job.code);
+    else if(job.entryBatchId&&!(batchSent=window.EntryBarcodeBatch?.mark(job,'sent')))error='Impossibile aggiornare la lista conservata. Nessuna registrazione inviata.';
+    else{dispatched=true;error=await checkedProcess(job.code);}
    }catch(e){error=e?.message||'Esito della scansione non confermato.'}
    if(cloudUser?.email!==owner){activeScanJob=null;break}
-   if(job.entryBatchId)window.EntryBarcodeBatch?.mark(job,error?'review':'confirmed',error);
+   if(batchSent)window.EntryBarcodeBatch?.mark(job,error?'review':'confirmed',error);
    const needsReview=error&&error!=='Entrata annullata.'&&!(job.phase==='Uscita'&&exitAlreadyRecorded(error));
    if(needsReview){
-    try{scanReviewMark(job,error)}catch{/* The original sent record remains for review. */}
+    if(started)try{if(dispatched)scanReviewMark(job,error);else scanReviewClear(job)}catch{/* The original sent record remains for review. */}
     scanErrors.unshift({code:job.code,error});
    }
    scanResults.unshift({code:job.code,error,phase:job.phase});scanResults=scanResults.slice(0,12);lotPicks.delete(job.code);

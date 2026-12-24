@@ -9,7 +9,7 @@ const c={
  F:{active:true,screen:'machines',loading:false,request:0,draw(){},decorate(){}},
  busy:()=>false,document:{hidden:false},cloudCheckingVersion:false,
  cloudViewCanRefresh:()=>!c.document.hidden,cloudUpdatePending:false,cloudBootAttempt:1,
- current:null,page:'Reparto',stage:'Entrata',cloudRevision:1,cloudUser:user,
+ current:null,page:'Reparto',stage:'Entrata',cloudRevision:1,cloudObservedRevision:1,cloudUser:user,
  cloudStopped:false,cloudQueue:[],AbortController,setTimeout,clearTimeout,
  cloudFlush:async()=>{},cloudBootDeadline:p=>p,pError:e=>e.message
 };
@@ -33,6 +33,7 @@ vm.runInContext(floor.slice(floor.indexOf('F.refresh=async'),floor.indexOf('\nF.
  revision=2;
  await c.F.refresh(true);
  assert.equal(versions,2);assert.equal(snapshots,0);assert.equal(reads,0);assert.equal(updates,1);
+ assert.equal(c.cloudObservedRevision,2);assert.equal(c.cloudRevision,1);
 
  c.document.hidden=true;
  await c.F.refresh(true);
