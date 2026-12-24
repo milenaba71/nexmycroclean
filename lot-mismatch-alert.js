@@ -17,14 +17,41 @@ function showLotMismatch(code,info){return new Promise(resolve=>{
  const onClose=()=>{if(!modal.open)finish();};modal.addEventListener('close',onClose);$('#lotMismatchAcknowledge').onclick=finish;$('#lotMismatchTitle').focus();
 });}
 const checkedBeforeLotMismatch=checkedProcess;
+async function tryReadyExit(code){
+ if(stage!=='Uscita'||typeof authRpcResult!=='function'||!activeScanJob)return;
+ const owner=cloudUser?.email,lot=current,job=activeScanJob;
+ if(!owner||!lot||job.lotId!==lot.id||job.phase!==stage||job.lookupOwner!==owner||job.lookupCode!==code)return;
+ const row=lot.rows.find(item=>item.code===code),garment=db.garments.find(item=>item.id===code);
+ if(!row||row.state!=='In lavorazione'||!row.completed||!row.foldedAt||
+    !garment||productWarnings(garment).length||custodyStatus(garment)!=='active'||
+    customerDiscardReturnCandidate(row,garment))return;
+ const {data,error}=await authRpcResult(()=>appSupabase.rpc('laundry_scan_ready_exit',{p_payload:{
+  lot_id:lot.id,code,barcode:job.rawCode||code,expected_row:row,
+  lot_context:{client:lot.client,departmentId:lot.departmentId==null?null:String(lot.departmentId),
+   departmentName:lot.departmentName==null?null:String(lot.departmentName)}
+ }}));
+ if(error?.code==='PGRST202'||data?.status==='fallback')return;
+ if(error)throw Error(typeof err==='function'?err(error):error.message);
+ if(cloudUser?.email!==owner||current?.id!==lot.id||stage!=='Uscita')
+  return 'Uscita registrata. Riapri il lotto per vedere il passaggio.';
+ if(!['saved','already_exited'].includes(data?.status)||data.lot?.id!==lot.id||
+    data.user?.email!==owner||!data.lot.rows?.some(item=>item.code===code&&item.state==='Uscito')||
+    !data.products?.some(item=>item.id===code))
+  throw Error('Uscita da verificare. Aggiorna il lotto e controlla il codice.');
+ sewingApplyResult(data);
+ return data.status==='already_exited'?exitAlreadyRecordedMessage:null;
+}
 checkedProcess=async function(code){
  const lotId=current?.id,phase=stage;
  try{
   await cloudFlush();
+  if(current?.id!==lotId||stage!==phase)return 'Schermata cambiata: scansione non registrata.';
+  const readyExit=await tryReadyExit(code);
+  if(readyExit!==undefined)return readyExit;
   // Known lot rows already have their product data. Fetch the full snapshot only
   // when another station changed the shared revision; save still checks it.
   const known=(phase==='Entrata'||current?.rows.some(r=>r.code===resolveBarcode(code)))&&db.garments.some(g=>g.id===resolveBarcode(code));
-  const version=newEntryLookupIsCurrent(code)?{revision:cloudRevision}:known?await cloudRequest('version',{}):null;
+  const version=scanLookupIsCurrent(code)?{revision:cloudRevision}:known?await cloudRequest('version',{}):null;
   if(!version||version.revision!==cloudRevision)cloudAccept(await cloudRequest(),false);
  }catch(e){return e.message;}
  if(current?.id!==lotId||stage!==phase)return 'Schermata cambiata: scansione non registrata.';

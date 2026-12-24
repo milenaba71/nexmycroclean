@@ -212,10 +212,18 @@ checkedProcess=async function(code){
     job.newEntryChoice={typeId:batchChoice.typeId,rental:batchChoice.rental,relabel:batchChoice.relabel===true,code:lookupCode,owner};
    }
   }
-  if(phase==='Entrata'&&matchesJob){job.missingAtRevision=r.rows.length===0?r.revision:null;if(batchChoice&&r.rows.length===1)job.entryLookupRevision=r.revision;}
+  if(phase==='Entrata'&&matchesJob){
+   job.missingAtRevision=r.rows.length===0?r.revision:null;
+   job.entryLookupRevision=r.rows.length===1?r.revision:null;
+  }
   if(r.rows.length)productsHydrate(r.rows);
   productRemote.pinned=r.rows.map(g=>g.id);
   const canonical=r.rows.length===1?r.rows[0].id:resolveBarcode(lookupCode);
+  if(matchesJob){
+   job.lookupOwner=owner;
+   job.lookupCode=canonical;
+   job.lookupRevision=r.rows.length===1?r.revision:null;
+  }
   const error=await checkedBeforePaging(phase==='Entrata'?lookupCode:canonical);
   const outcome=error&&transferCompleted?'Cliente trasferito; entrata non confermata: '+error:error;
   status(outcome?'error':'refresh',outcome);

@@ -98,7 +98,13 @@ function bindAutoScanner(input){
 }
 function newEntryLookupIsCurrent(code){
  return stage==='Entrata'&&activeScanJob?.phase===stage&&activeScanJob.lotId===current?.id
-  &&activeScanJob.rawCode===code&&(activeScanJob.missingAtRevision===cloudRevision||(activeScanJob.entryBatchId&&activeScanJob.batchEntryChoice?.owner===cloudUser?.email&&activeScanJob.entryLookupRevision===cloudRevision));
+   &&activeScanJob.rawCode===code&&(activeScanJob.missingAtRevision===cloudRevision||
+    activeScanJob.entryLookupRevision===cloudRevision&&(activeScanJob.lookupOwner===cloudUser?.email||
+      activeScanJob.entryBatchId&&activeScanJob.batchEntryChoice?.owner===cloudUser?.email));
+}
+function scanLookupIsCurrent(code){
+ return newEntryLookupIsCurrent(code)||stage==='Uscita'&&activeScanJob?.phase===stage&&activeScanJob.lotId===current?.id
+  &&activeScanJob.lookupCode===code&&activeScanJob.lookupOwner===cloudUser?.email&&activeScanJob.lookupRevision===cloudRevision;
 }
 function enqueueBarcode(value){if(window.floor?.noWashFoldSaving)return notify('Attendi la conferma della piegatura, poi scansiona per l’uscita.');if(!current)return;if(!lotWritable())return notify('Utente in sola lettura.');let code=resolveBarcode(value);if(!code)return;scanQueue.push({code,rawCode:String(value).trim(),lotId:current.id,phase:stage,processingId:chosenProcessing,washChoice:stage==='Entrata'&&typeof washChoice!=='undefined'?washChoice:undefined});if(typeof cloudPersistPending==='function')cloudPersistPending();renderScanFeedback();return drainBarcodeQueue()}
 // Restore keyboard-scanner focus after the final DOM layout of a registered entry.
@@ -372,8 +378,26 @@ async function acquireLotProductWithType(lotId,code,processing){
  const alreadyPending=!!pending&&current.rows.some(r=>r.code===canonical);
  if(!alreadyPending){
   try{
-   const result=await lotAtomicRequest('lot_acquire',{lot_id:lotId,code,processing_id:processing.id});
-   cloudAccept(result,false);
+   const owner=cloudUser?.email;
+   const compact=!!owner&&activeScanJob?.lotId===lotId&&activeScanJob.phase==='Entrata'&&activeScanJob.rawCode===code;
+   const result=await lotAtomicRequest('lot_acquire',{lot_id:lotId,code,processing_id:processing.id,
+     ...(compact?{response_scope:'entry_batch_lot'}:{})});
+   if(result.db){
+    cloudAccept(result,false);
+   }else if(compact){
+    const sameScreen=user=>user?.email===owner&&cloudUser?.email===owner&&current?.id===lotId&&stage==='Entrata';
+    if(!sameScreen(result.user))throw Error('Capo registrato. Riapri il lotto per vedere l’entrata.');
+    if(result.baseRevision===cloudRevision&&result.lot?.id===lotId&&Array.isArray(result.products)){
+     sewingApplyResult(result);
+     cloudUser=result.user;
+    }else{
+     const snapshot=await cloudRequest();
+     if(!sameScreen(snapshot.user))throw Error('Capo registrato. Riapri il lotto per vedere l’entrata.');
+     cloudAccept(snapshot,false);
+    }
+   }else{
+    cloudAccept(result,false);
+   }
   }catch(error){
    if(!typeId)throw error;
    cloudAccept(await cloudRequest(),false);
