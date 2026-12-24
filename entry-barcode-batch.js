@@ -126,13 +126,34 @@
    <label>Proprietà<select id="entryBatchOwner" data-native-select><option value="">${keep}</option><option value="client">Proprietà cliente</option><option value="rental">Noleggio Mycroclean</option></select></label>
    ${standalone?'':'<label><input id="entryBatchRelabel" type="checkbox"> Da etichettare (solo nuovi)</label><p>Ai capi nuovi vengono assegnati cliente, reparto e percorso del lotto.</p>'}
    <div class="tools"><button type="button" class="btn" id="entryBatchSave">${standalone?'Trasferisci tutti':'Registra tutti'}</button><button type="button" class="btn secondary" id="entryBatchCancel">Annulla</button></div>`);
-  const el=id=>document.getElementById(id),input=el('entryBatchInput');let repeated=0,overflow=0,invalid=0;
-  function refresh(){
+  const el=id=>document.getElementById(id),input=el('entryBatchInput'),list=el('entryBatchList');
+  let repeated=0,overflow=0,invalid=0;
+  function updateCount(){
    el('entryBatchCount').textContent=codes.length+' codici distinti'+(repeated?' · '+repeated+' duplicati ignorati':'')+(invalid?' · '+invalid+' non validi':'')+(overflow?' · '+overflow+' oltre il limite, da scansionare in una nuova lista':'');
-   el('entryBatchList').innerHTML=codes.map((c,n)=>'<li>'+esc(c)+' <button type="button" class="link" data-remove-code="'+n+'">Rimuovi</button></li>').join('');
-   for(const b of el('entryBatchList').querySelectorAll('[data-remove-code]'))b.onclick=()=>{codes.splice(Number(b.dataset.removeCode),1);refresh();input.focus()};
   }
-  function add(raw){const result=appendCodes(codes,raw);repeated+=result.repeated;invalid+=result.invalid;overflow+=result.overflow;input.value='';refresh();input.focus()}
+  list.onclick=event=>{
+   const button=event.target.closest('button[data-remove-code]');
+   if(!button)return;
+   codes.splice(codes.indexOf(button.dataset.removeCode),1);
+   button.closest('li').remove();
+   updateCount();input.focus({preventScroll:true});
+  };
+  function add(raw){
+   const previousCount=codes.length,result=appendCodes(codes,raw);
+   repeated+=result.repeated;invalid+=result.invalid;overflow+=result.overflow;
+   if(codes.length>previousCount){
+    const newRows=document.createDocumentFragment();
+    for(const code of codes.slice(previousCount)){
+     const row=document.createElement('li'),remove=document.createElement('button');
+     remove.type='button';remove.className='link';remove.textContent='Rimuovi';
+     remove.dataset.removeCode=code;
+     row.append(code+' ',remove);newRows.append(row);
+    }
+    list.append(newRows);
+   }
+   input.value='';updateCount();
+   if(document.activeElement!==input)input.focus({preventScroll:true});
+  }
   input.onkeydown=e=>{if(e.isComposing||!['Enter','Tab'].includes(e.key))return;if(e.key==='Tab'&&!input.value.trim())return;e.preventDefault();e.stopPropagation();add(input.value)};
   input.onpaste=e=>{const text=e.clipboardData?.getData('text')||'';if(/[\r\n\t]/.test(text)){e.preventDefault();add(text)}};
   el('entryBatchAdd').onclick=()=>add(input.value);
@@ -180,7 +201,7 @@
    const batch={id:crypto.randomUUID(),owner:email,lotId,route:transferOnly?null:washChoice,processingId:transferOnly?null:processing.id,mode:transferOnly?'transferOnly':'entry',choice:{typeId,rental:rental==='rental',relabel:!!el('entryBatchRelabel')?.checked,owner:email,existingOnly,...(transfer?{transfer}:{})},items:codes.map(code=>({id:crypto.randomUUID(),code,state:'queued',message:''}))};
    void submit(batch,false);
   };
-  refresh();input.focus();
+  updateCount();input.focus();
  }
  // Transfer-only lists use the same validated write from a lot and from product consultation.
  async function submitTransferOnly(batch,resume){

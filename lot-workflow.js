@@ -357,8 +357,27 @@ async function acquireLotProductWithType(lotId,code,processing){
  const alreadyPending=!!pending&&current.rows.some(r=>r.code===canonical);
  if(!alreadyPending){
   try{
-   const result=await lotAtomicRequest('lot_acquire',{lot_id:lotId,code,processing_id:processing.id});
-   cloudAccept(result,false);
+   const owner=cloudUser?.email;
+   const compact=activeScanJob?.entryBatchId&&activeScanJob.lotId===lotId&&
+     activeScanJob.batchEntryChoice?.owner===owner&&activeScanJob.washChoice?.includes('|');
+   const result=await lotAtomicRequest('lot_acquire',{lot_id:lotId,code,processing_id:processing.id,
+     ...(compact?{response_scope:'entry_batch_lot'}:{})});
+   if(result.db){
+    cloudAccept(result,false);
+   }else if(compact){
+    const checkContext=user=>user?.email===owner&&cloudUser?.email===owner&&current?.id===lotId&&stage==='Entrata';
+    if(!checkContext(result.user))throw Error('Capo registrato. Riapri il lotto per vedere l’entrata.');
+    if(result.baseRevision===cloudRevision&&result.lot?.id===lotId&&Array.isArray(result.products)){
+     sewingApplyResult(result);
+     cloudUser=result.user;
+    }else{
+     const snapshot=await cloudRequest();
+     if(!checkContext(snapshot.user))throw Error('Capo registrato. Riapri il lotto per vedere l’entrata.');
+     cloudAccept(snapshot,false);
+    }
+   }else{
+    cloudAccept(result,false);
+   }
   }catch(error){
    if(!typeId)throw error;
    cloudAccept(await cloudRequest(),false);
