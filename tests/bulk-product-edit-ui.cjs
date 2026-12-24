@@ -3,6 +3,10 @@ const context={updateProductSelection(){},FormData:class{constructor(form){this.
 let p=context.productEditPatch({apply:['size'],size:'U',client:'DO NOT CHANGE',NOTE:''});assert.equal(JSON.stringify(p),'{"size":"U"}');
 p=context.productEditPatch({apply:['estimatedBirthDate','NOTE'],estimatedBirthDate:'2020-02-29',NOTE:''});assert.equal(p.estimatedBirthDate,'2020-02-29');assert.equal(p.NOTE,'');
 assert.throws(()=>context.productEditPatch({apply:[]}),/Spunta/);assert.throws(()=>context.productEditPatch({apply:['size'],size:''}),/Seleziona/);
+assert.equal(JSON.stringify(context.productEditPatch({apply:['LOTTO'],LOTTO:' 0007-A '})), '{"LOTTO":"0007-A"}');
+assert.equal(JSON.stringify(context.productEditPatch({apply:['LOTTO'],LOTTO:''})), '{"LOTTO":""}');
+assert.equal(JSON.stringify(context.productEditPatch({apply:['NOTE'],LOTTO:'0007-A',NOTE:'Nota'})), '{"NOTE":"Nota"}');
+assert.match(context.productEditControl('LOTTO','Lotto identificativo del prodotto'),/<input name="LOTTO" type="text"/);
 const rentalRef={clientId:'client-a',contractId:'contract-a'};
 p=context.productEditPatch({apply:['airtableOrderId','rentalContract'],airtableOrderId:'recA',rentalContract:JSON.stringify(rentalRef),name:'DO NOT CHANGE'});
 assert.deepEqual(JSON.parse(JSON.stringify(p)),{airtableOrderId:'recA',rentalContract:rentalRef});

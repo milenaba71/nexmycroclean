@@ -1,6 +1,6 @@
 /* Explicit field patches; stable product IDs and selection across pages. */
 let productEditPending=[],productEditBusy=false,productEditContext=null;
-const productEditFields=[['client','Cliente / azienda'],['dept','Reparto'],['type','Tipo prodotto'],['size','Taglia'],['color','Colore'],['name','Nome utilizzatore'],['ARMADIO','Armadio'],['POSIZIONE','Posizione'],['ESTERNA','Etichetta esterna'],['estimatedBirthDate','Data presunta nascita indumento'],['personalization','Data di personalizzazione'],['NOTE','Note']];
+const productEditFields=[['client','Cliente / azienda'],['dept','Reparto'],['type','Tipo prodotto'],['size','Taglia'],['color','Colore'],['name','Nome utilizzatore'],['ARMADIO','Armadio'],['POSIZIONE','Posizione'],['ESTERNA','Etichetta esterna'],['LOTTO','Lotto identificativo del prodotto'],['estimatedBirthDate','Data presunta nascita indumento'],['personalization','Data di personalizzazione'],['NOTE','Note']];
 const productEditLinks={airtableOrderId:'Ordine cliente / CO (Airtable)',rentalContract:'Contratto di noleggio'};
 const productEditRemoveLink='__remove__';
 const selectionBeforeBulkEdit=updateProductSelection;
@@ -45,7 +45,7 @@ async function productEditDialog(ids,onComplete){
  const fields=productEditFields.slice(0,2);
  if(canEditCO)fields.push(['airtableOrderId',productEditLinks.airtableOrderId]);
  if(canEditRental)fields.push(['rentalContract',productEditLinks.rentalContract]);
- fields.push(...productEditFields.slice(2));
+ fields.push(...productEditFields.slice(2).filter(([key])=>key!=='LOTTO'||!productEditContext));
  try{
   const owner=cloudUser?.email;
   await cloudFlush();

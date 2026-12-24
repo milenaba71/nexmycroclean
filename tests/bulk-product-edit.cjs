@@ -129,4 +129,29 @@ r=await call(['rental-one','rental-two','legacy-order'],{airtableOrderId:'',rent
 assert.equal(r.unchanged_ids.length,3);
 assert.equal(r.revision,8);
 console.log('PASS bulk Airtable and rental links, valid scheduled/active contracts, stock removal, permissions, customer and allocation guards, atomic skips, revision and retry');
+const previousDefinition=(await pg.query("select pg_get_functiondef('laundry_private.edit_selected_products(text[],jsonb,bigint)'::regprocedure) def")).rows[0].def;
+await pg.exec(fs.readFileSync('supabase/migrations/20261224091211_bulk_product_lot_field.sql','utf8'));
+const previousProducts=await Promise.all(['one','two','three'].map(readProduct));
+const workflow=(await pg.query('select data from laundry_lots')).rows;
+r=await call(['one','two'],{LOTTO:'0007-A'},8);
+assert.deepEqual(r.updated_ids.sort(),['one','two']);
+for(const [i,id] of ['one','two'].entries()){
+ assert.deepEqual(await readProduct(id),{...previousProducts[i],raw:{...previousProducts[i].raw,LOTTO:'0007-A'}});
+}
+assert.deepEqual(await readProduct('three'),previousProducts[2]);
+assert.deepEqual((await pg.query('select data from laundry_lots')).rows,workflow);
+assert.equal((await pg.query("select count(*)::int n from laundry_audit where action='product_bulk_edit' and details->'patch'->>'LOTTO'='0007-A'")).rows[0].n,2);
+assert.deepEqual((await call(['one','two'],{LOTTO:'0007-A'},9)).unchanged_ids.sort(),['one','two']);
+await assert.rejects(call(['one'],{LOTTO:7},9),/INVALID_PRODUCT_PATCH/);
+await assert.rejects(call(['one'],{LOTTO:'x'.repeat(151)},9),/INVALID_PRODUCT_PATCH/);
+await assert.rejects(call(['one'],{LOTTO:'Altro'},8),/REVISION_CONFLICT/);
+await pg.exec("select set_config('test.denied_cap','products_manage',false)");
+await assert.rejects(call(['one'],{LOTTO:'Altro'},9),/FORBIDDEN/);
+await pg.exec("select set_config('test.denied_cap','',false)");
+r=await call(['one'],{LOTTO:''},9);
+assert.equal((await readProduct('one')).raw.LOTTO,'');
+assert.equal((await readProduct('two')).raw.LOTTO,'0007-A');
+await pg.exec(previousDefinition);
+await assert.rejects(call(['one'],{LOTTO:'Altro'},10),/INVALID_PRODUCT_PATCH/);
+console.log('PASS bulk product lot set, clear, audit, permission, revision, production membership and rollback');
 await pg.close();})().catch(e=>{console.error(e);process.exit(1)});
