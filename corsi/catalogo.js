@@ -1,13 +1,13 @@
 const courses=[
  ["generale", "Guida generale", "In Vista reparto apri Il mio lavoro per le attività assegnate. Usa Istruzioni, chat e scorciatoie e passa al Gestionale ufficio se abilitato.", "11:59", 54, "clean-room-operatore"],
- ["entrata", "Controllo in entrata", "Scansione multipla da pagina 17, trasferimento fuori lotto da pagina 24. A pagina 44 cerca un codice presente solo in anagrafica.", "12:42", 44, "controllo-entrata"],
- ["uscita", "Controllo in uscita", "Verifica chi ha lavorato il capo. Scarti con uscita diretta a pagina 23 e verifica individuale a pagina 32.", "9:14", 32, "uscita-operatore"],
+ ["entrata", "Controllo in entrata", "Scansione multipla e trasferimenti da pagina 17. A pagina 45 riprendi una lista e a pagina 46 segnala un rilavaggio.", "13:21", 46, "controllo-entrata"],
+ ["uscita", "Controllo in uscita", "Scarti a pagina 23 e verifica individuale a pagina 32. Da pagina 33 conferma il rilavaggio registrato su carta e verifica l’uscita.", "10:24", 36, "uscita-operatore"],
  ['cucito','Reparto cucito','Apri Riparazioni in Vista reparto, verifica codice e utilizzatore, applica le etichette e registra il lavoro per lo storico dei tempi.','4:36',18,'cucito-operatore'],
  ["noleggio", "Noleggio e sostituzioni", "Dalla richiesta alla consegna del sostitutivo. Da pagina 47 verifica la decorrenza e collega più prodotti al contratto.", "13:29", 48, "piegatura-operatore"],
  ["caricanoleggi", "Come caricare contratti di noleggio, dotazioni e scorte", "Crea il contratto, inserisci le quantità concordate, collega i capi e prepara la scorta per le sostituzioni.", "4 min"],
  ["piegatura", "Piegatura", "Registra la piegatura e verifica le uscite automatiche. Da pagina 21 controlla i lotti misti per reparto.", "4:50", 22, "piegatura-acqua"],
  ["qualita", "Controllo qualità", "Controlla i campioni e registra gli esiti. Da pagina 19 verifica le autorizzazioni e il singolo capo.", "4:17", 20, "qualita"],
- ["lavaggio", "Lavaggio e carrelli", "Controlla quando è stato creato il carrello, aggiungi note, unisci carichi e consulta lo storico.", "1:37", 9],
+ ["lavaggio", "Lavaggio e carrelli", "Unisci i carichi e consulta lo storico dei carrelli. Da pagina 10 verifica come registrare i rilavaggi su carta.", "2:12", 11],
  ["acqua", "Reparto acqua", "Verifica macchine e carrelli disponibili. Da pagina 8 leggi il riepilogo di piegatura del reparto Acqua.", "2:01", 9],
  ["asciugatura", "Asciugatura", "Verifica la data del carrello, il programma e gli essiccatoi disponibili. Gestisci arresti e riavvii.", "1:44", 8],
  ["magazzino", "Magazzino e arrivi", "Registra lo sporco ricevuto e apri il lotto collegato.", "1:16", 7],
@@ -23,12 +23,12 @@ const courses=[
  ["pianificazione", "Pianificazione della produzione", "In Produzione verifica turni, assenze e postazioni abilitate. Assegna le fasi e controlla il residuo di ciascuna fase.", "1:16", 7],
  ["macchine", "Programmi e macchine", "Imposta capacità e durata dei programmi. Verifica la compatibilità delle macchine e i collegamenti con le lavorazioni di entrata.", "1:14", 7],
  ["anagrafiche", "Clienti e anagrafiche", "Crea schede e reparti. Controlla i collegamenti e le conseguenze prima di cancellare un cliente.", "1:47", 8],
- ["prodotti", "Gestione prodotti", "Gestisci scorte ed etichette. Da pagina 10 abbina ordini e contratti, verifica la decorrenza e stampa il Data Matrix.", "3:00", 12],
+ ["prodotti", "Gestione prodotti", "Gestisci scorte, etichette e contratti. Da pagina 13 modifica il campo Lotto su più schede prodotto.", "3:40", 14],
  ["codifica", "Codifica prodotti e piegatura", "Registra il codice e verifica il reparto di piegatura. Da pagina 14 prova il Data Matrix e leggi il riepilogo di un lotto misto.", "3:25", 16],
  ["ordini", "Ordini clienti e Airtable", "Abbina il cliente, apri il lotto e confronta gli articoli ordinati con le quantità residue dei Pick.", "1:42", 8],
  ["resi", "Mancanti e resi", "Segnala un mancante, registra un reso e rimetti in servizio un capo.", "1:07", 6],
  ["sacchetti", "Magazzino sacchetti", "Registra movimenti e imposta i consumi per confezione.", "1:14", 7],
- ["report", "Report e statistiche", "Controlla i dati del lotto, stampa con o senza note e rientra dal report nel gestionale.", "1:35", 8],
+ ["report", "Report e statistiche", "Stampa i dati del lotto con o senza note. A pagina 9 distingui i capi segnalati dai cicli di rilavaggio completati.", "1:53", 9],
  ["utenti", "Utenti e permessi", "Configura i profili e controlla le abilitazioni operative.", "1:14", 7]
 ];
 
